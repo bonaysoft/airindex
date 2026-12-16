@@ -1,6 +1,6 @@
 import { z } from 'zod'
 
-export const browserCookie = z.object({
+export const cookieRecord = z.object({
   name: z.string(),
   value: z.string(),
   domain: z.string(),
@@ -8,7 +8,7 @@ export const browserCookie = z.object({
   hostOnly: z.boolean().optional(),
   expirationDate: z.number().optional(),
 })
-export type BrowserCookie = z.infer<typeof browserCookie>
+export type BrowserCookie = z.infer<typeof cookieRecord>
 export type SignedIn = (host: string) => Record<string, string>
 
 export function cookieReader(cookies: BrowserCookie[], now = Date.now()): SignedIn {

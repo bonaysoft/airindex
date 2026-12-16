@@ -20,6 +20,7 @@ Feature: Sign in to sites through the browser with CookieCloud
     Then a refreshed session of the same account keeps outstanding links working
     And another account revokes outstanding links, and a site without a session is shown as signed out
     And an existing indexer for the platform is adopted with its ID, name, exit and state
+    And an upload no newer than the last sync, or one whose session cannot be used, signs nothing out
 
   @cookiecloud/manual-only
   Scenario: Only sites that cannot sync are added by hand

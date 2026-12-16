@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto'
 import { z } from 'zod'
-import { browserCookie } from '../cookies'
+import { cookieRecord } from '../cookies'
 
 export const cryptoType = z.enum(['legacy', 'aes-128-cbc-fixed'])
 export type CryptoType = z.infer<typeof cryptoType>
@@ -10,9 +10,9 @@ export const upload = z.object({
   crypto_type: cryptoType.default('legacy'),
 })
 export const snapshot = z.object({
-  cookie_data: z.record(z.string(), z.array(browserCookie)),
+  cookie_data: z.record(z.string(), z.array(cookieRecord)),
   local_storage_data: z.record(z.string(), z.unknown()).optional(),
-  update_time: z.string().optional(),
+  update_time: z.coerce.date(),
 })
 export type Snapshot = z.infer<typeof snapshot>
 

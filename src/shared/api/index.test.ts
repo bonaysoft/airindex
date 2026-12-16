@@ -1,5 +1,5 @@
 import { afterEach, expect, test, vi } from 'vitest'
-import { resolveTrack } from './index'
+import { createSync, resolveTrack } from './index'
 
 afterEach(() => {
   vi.unstubAllGlobals()
@@ -42,4 +42,11 @@ test('[spec: music/selection] preserve refusal details and reject unrelated down
   await expect(resolveTrack(item, 'standard')).rejects.toMatchObject({ status: 409, message: '仅提供试听' })
   await expect(resolveTrack(item, 'exhigh')).rejects.toThrow('无法读取服务器响应')
   await expect(resolveTrack(item, 'lossless')).rejects.toThrow('无法读取服务器响应')
+})
+
+test('[spec: cookiecloud/privacy] read the one-time sync key from its creation response', async () => {
+  const key = { id: 'key', password: 'secret', exit: 'home', endpoint: 'https://example.org/cookiecloud' }
+  const network = mock(Response.json(key, { status: 201 }))
+  expect(await createSync('home')).toEqual(key)
+  expect(JSON.parse(String(network.mock.calls[0][1].body))).toEqual({ exit: 'home' })
 })

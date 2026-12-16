@@ -221,7 +221,7 @@ export const syncsQuery = queryOptions({
 export const createSync = (exit: string) =>
   request(
     '/admin/cookie-syncs',
-    z.object({ id: z.string(), password: z.string(), endpoint: z.string(), exit }),
+    z.object({ id: z.string(), password: z.string(), endpoint: z.string(), exit: z.string() }),
     'POST',
     { exit },
   )

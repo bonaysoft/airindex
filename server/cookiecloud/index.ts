@@ -51,12 +51,13 @@ cookieCloud.post('/update', bodyLimit({ maxSize: MAX_UPLOAD }), async (c) => {
   const { row, password } = await find(c, uuid)
   const data = await opened(row, password, encrypted, crypto_type)
   const now = Date.now()
-  await c.env.DB.prepare(
-    'UPDATE cookie_syncs SET payload_encrypted=?,crypto_type=?,synced_at=?,updated_at=? WHERE id=? AND deleted_at IS NULL',
+  const taken = data.update_time.getTime()
+  const fresh = await c.env.DB.prepare(
+    'UPDATE cookie_syncs SET payload_encrypted=?,crypto_type=?,synced_at=?,updated_at=? WHERE id=? AND deleted_at IS NULL AND (synced_at IS NULL OR synced_at<?) RETURNING id',
   )
-    .bind(encrypted, crypto_type, now, now, row.id)
-    .run()
-  await apply(c, { id: row.id, exit: row.exit_name }, Object.values(data.cookie_data).flat())
+    .bind(encrypted, crypto_type, Math.min(taken, now), now, row.id, taken)
+    .first()
+  if (fresh) await apply(c, { id: row.id, exit: row.exit_name }, Object.values(data.cookie_data).flat())
   return c.json({ action: 'done' })
 })
 cookieCloud.on(['GET', 'POST'], '/get/:uuid', async (c) => {

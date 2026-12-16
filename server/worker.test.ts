@@ -16,7 +16,13 @@ vi.mock('../artifacts/rules.json', async (original) => {
 
 const provider = vi.hoisted(() => ({
   deezer: vi.fn(async () => [{ id: '42', title: 'Deezer Song', artists: ['D'] }]),
-  account: vi.fn(async (): Promise<{ externalAccountId: string; displayName: string; avatarUrl: null } | null> => ({ externalAccountId: '123', displayName: 'Music', avatarUrl: null })),
+  account: vi.fn(
+    async (): Promise<{ externalAccountId: string; displayName: string; avatarUrl: null } | null> => ({
+      externalAccountId: '123',
+      displayName: 'Music',
+      avatarUrl: null,
+    }),
+  ),
   qq: vi.fn(async () => [{ id: '42', title: 'QQ Song', artists: ['X', 'Y'], album: 'Album', durationMs: 123000 }]),
   kuwo: vi.fn(async () => [{ id: '42', title: 'Kuwo Song', artists: ['Z'] }]),
   resolve: vi.fn(async () => ({
@@ -65,6 +71,7 @@ type SyncKey = { id: string; password: string }
 async function syncKey(cookie: string, exit = 'direct') {
   return (await (await call('/admin/cookie-syncs', { exit }, '', cookie)).json()) as SyncKey
 }
+let clock = Date.now() - 3_600_000
 function upload(
   key: SyncKey,
   jar: Record<string, Record<string, string>>,
@@ -83,7 +90,7 @@ function upload(
     ]),
   )
   const passphrase = CryptoJS.MD5(`${key.id}-${password}`).toString().substring(0, 16)
-  const snapshot = JSON.stringify({ cookie_data, update_time: new Date().toISOString() })
+  const snapshot = JSON.stringify({ cookie_data, update_time: new Date(++clock).toISOString() })
   const encrypted =
     type === 'legacy'
       ? CryptoJS.AES.encrypt(snapshot, passphrase).toString()
@@ -1454,4 +1461,32 @@ test('[spec: cookiecloud/privacy] reveal no password or session and sign out on 
   expect((await upload(key, { 'music.163.com': { MUSIC_U: 'browser-session' } })).status).toBe(404)
   expect((await listed(cookie)).find((s) => s.id === 'netease')).toMatchObject({ connected: false })
   expect((await listed(cookie)).find((s) => s.id === 'netease')?.sync).toBeUndefined()
+})
+test('[spec: cookiecloud/auto-enable] a tracker session that passes its login test becomes an enabled indexer', async () => {
+  const { cookie, home, listed } = await privateSetup()
+  const key = await syncKey(cookie, 'home')
+  await upload(key, { 'proaudiotorrents.org': { sid: 'controlled-home' }, 'other.example': { sid: 'controlled-home' } })
+  expect(await listed()).toMatchObject([
+    { platform: privatePlatform, exit: 'home', enabled: true, connected: true, sync: key.id },
+  ])
+  for (const [input] of home.fetch.mock.calls) expect(new URL(String(input)).hostname).toBe('proaudiotorrents.org')
+})
+test('[spec: cookiecloud/refresh] an upload not newer than the last sync changes nothing', async () => {
+  const cookie = await owner()
+  const key = await syncKey(cookie)
+  const jar = { 'music.163.com': { MUSIC_U: 'first' } }
+  const stale = (await upload(key, jar)) && clock
+  expect((await upload(key, { 'music.163.com': { MUSIC_U: 'second' } })).status).toBe(200)
+  provider.account.mockClear()
+  clock = stale - 1
+  expect(await (await upload(key, {})).json()).toEqual({ action: 'done' })
+  expect(provider.account).not.toHaveBeenCalled()
+  expect((await listed(cookie)).find((s) => s.id === 'netease')).toMatchObject({ connected: true, sync: key.id })
+})
+test('[spec: cookiecloud/refresh] an unusable tracker cookie set keeps the indexer signed in', async () => {
+  const { cookie, listed } = await privateSetup()
+  const key = await syncKey(cookie, 'home')
+  await upload(key, { 'proaudiotorrents.org': { sid: 'controlled-home' } })
+  await upload(key, { 'proaudiotorrents.org': { sid: 'x'.repeat(9000) } })
+  expect(await listed()).toMatchObject([{ platform: privatePlatform, connected: true, sync: key.id }])
 })

@@ -18,6 +18,7 @@ type Sync = { id: string; exit: string }
 function candidates(cookies: BrowserCookie[]) {
   const read = cookieReader(cookies)
   const found: Candidate[] = []
+  const unusable = new Set<string>()
   for (const definition of musicCatalogues) {
     const account = definition.platform.fromCookies?.(read)
     if (account)
@@ -29,9 +30,13 @@ function candidates(cookies: BrowserCookie[]) {
       })
   }
   for (const [platform, rule] of browserSites()) {
+    if (!Object.keys(read(new URL(rule.base).hostname)).length) continue
     const account = browserCookie(rule, read)
-    if (account)
-      found.push({
+    if (!account) {
+      unusable.add(platform)
+      continue
+    }
+    found.push({
         platform,
         name: rule.name ?? platform,
         account,
@@ -41,7 +46,7 @@ function candidates(cookies: BrowserCookie[]) {
         },
       })
   }
-  return found
+  return { found, unusable }
 }
 
 async function settle(c: C, { id: sync, exit }: Sync, candidate: Candidate, all: Row[]) {
@@ -56,7 +61,7 @@ async function settle(c: C, { id: sync, exit }: Sync, candidate: Candidate, all:
   if (row) {
     const kept = saved?.profile.externalAccountId === profile.externalAccountId ? 1 : 0
     const updated = await c.env.DB.prepare(
-      'UPDATE indexers SET cookie_sync_id=?,credentials_encrypted=?,generation=CASE WHEN ? THEN generation ELSE ? END,updated_at=? WHERE id=? AND revision=? AND credentials_encrypted IS ? AND deleted_at IS NULL AND (cookie_sync_id IS NULL OR cookie_sync_id=?) RETURNING id',
+      'UPDATE indexers SET cookie_sync_id=?,credentials_encrypted=?,generation=CASE WHEN ? THEN generation ELSE ? END,updated_at=? WHERE id=? AND revision=? AND credentials_encrypted IS ? AND deleted_at IS NULL AND (cookie_sync_id IS NULL OR cookie_sync_id=?) AND EXISTS(SELECT 1 FROM cookie_syncs WHERE id=? AND deleted_at IS NULL) RETURNING id',
     )
       .bind(
         sync,
@@ -68,14 +73,15 @@ async function settle(c: C, { id: sync, exit }: Sync, candidate: Candidate, all:
         row.revision,
         row.credentials_encrypted,
         sync,
+        sync,
       )
       .first()
     if (!updated) throw new Error('Indexer changed during sync')
     return true
   }
   const id = uuid7()
-  await c.env.DB.prepare(
-    "INSERT INTO indexers(id,platform,name,status,exit_name,revision,generation,credentials_encrypted,cookie_sync_id,created_at,updated_at) VALUES(?,?,?,'enabled',?,?,?,?,?,?,?) ON CONFLICT DO NOTHING",
+  const inserted = await c.env.DB.prepare(
+    "INSERT INTO indexers(id,platform,name,status,exit_name,revision,generation,credentials_encrypted,cookie_sync_id,created_at,updated_at) SELECT ?,?,?,'enabled',?,?,?,?,?,?,? WHERE EXISTS(SELECT 1 FROM cookie_syncs WHERE id=? AND deleted_at IS NULL) ON CONFLICT DO NOTHING",
   )
     .bind(
       id,
@@ -88,30 +94,32 @@ async function settle(c: C, { id: sync, exit }: Sync, candidate: Candidate, all:
       sync,
       now,
       now,
+      sync,
     )
     .run()
-  return true
+  return inserted.meta.changes > 0
 }
 
 export async function apply(c: C, target: Sync, cookies: BrowserCookie[]) {
   const sync = target.id
-  const found = candidates(cookies)
+  const { found, unusable } = candidates(cookies)
   const all = await rows(c)
   const results = await Promise.allSettled(found.map((candidate) => settle(c, target, candidate, all)))
-  const present = new Set(found.map((candidate) => candidate.platform))
+  const present = new Set([...found.map((candidate) => candidate.platform), ...unusable])
   const gone = all.filter((r) => r.cookie_sync_id === sync && r.credentials_encrypted && !present.has(r.platform))
   for (const row of gone)
     await c.env.DB.prepare(
-      'UPDATE indexers SET credentials_encrypted=NULL,generation=?,updated_at=? WHERE id=? AND cookie_sync_id=? AND deleted_at IS NULL',
+      'UPDATE indexers SET credentials_encrypted=NULL,generation=?,updated_at=? WHERE id=? AND cookie_sync_id=? AND credentials_encrypted IS ? AND deleted_at IS NULL',
     )
-      .bind(random(), Date.now(), row.id, sync)
+      .bind(random(), Date.now(), row.id, sync, row.credentials_encrypted)
       .run()
   console.log(
     JSON.stringify({
       event: 'cookiecloud.sync',
       sites: found.length,
       updated: results.filter((r) => r.status === 'fulfilled' && r.value).length,
-      rejected: results.filter((r) => r.status === 'rejected').length,
+      rejected: found.filter((_, i) => results[i].status === 'rejected').map((candidate) => candidate.platform),
+      unusable: [...unusable],
       signedOut: gone.length,
     }),
   )
