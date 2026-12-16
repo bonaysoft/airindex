@@ -1,6 +1,6 @@
 name = "airindex"
 main = "./server/worker.ts"
-compatibility_date = "2026-12-01"
+compatibility_date = "2026-11-01"
 compatibility_flags = ["nodejs_compat", "global_fetch_strictly_public"]
 workers_dev = false
 preview_urls = true
