@@ -71,14 +71,9 @@ const track = z.object({
 export const quality = z.enum(['standard', 'exhigh', 'lossless', 'hires'])
 export type Quality = z.infer<typeof quality>
 export type Track = z.infer<typeof track>
-export async function resolveTrack(item: Pick<Track, 'source' | 'id' | 'durationMs' | 'title'>, selected: Quality) {
-  return request('/admin/tracks', track.pick({ url: true }), 'POST', {
-    source: item.source,
-    trackId: item.id,
-    title: item.title,
-    quality: selected,
-    durationMs: item.durationMs ?? undefined,
-  })
+export async function resolveTrack(item: Pick<Track, 'url'>, selected: Quality) {
+  const token = new URL(item.url, location.origin).pathname.slice('/dl/'.length)
+  return request('/admin/tracks', track.pick({ url: true }), 'POST', { token, quality: selected })
 }
 
 const results = z.object({ items: z.array(track), failed: z.array(z.string()) })

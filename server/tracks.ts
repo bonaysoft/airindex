@@ -27,16 +27,24 @@ async function link(c: C, data: Omit<Ticket, 'exp'>) {
   const token = await seal(c, 'track', { ...data, exp: Date.now() + 900000 })
   return new URL(`/dl/${token}`, c.req.url).href
 }
-export async function resolve(c: C, id: string, input: Track, title?: string) {
-  const { provider, generation } = await session(c, id)
-  const resource = await provider.resolve(input)
-  return { ...resource, headers: {}, url: await link(c, { id, input, generation, resource, title }) }
-}
-export async function download(c: C) {
-  const ticket = await open<Ticket>(c, 'track', c.req.param('token') ?? '')
+async function authorized(c: C, token: string) {
+  const ticket = await open<Ticket>(c, 'track', token)
   if (ticket.exp <= Date.now()) throw new HTTPException(410)
   const { provider, generation } = await session(c, ticket.id)
   if (generation !== ticket.generation) throw new HTTPException(410)
+  return { ticket, provider }
+}
+
+const selection = z.object({ token: z.string().min(1).max(16000), quality: track.shape.quality }).strict()
+export async function resolve(c: C) {
+  const { token, quality } = selection.parse(await c.req.json())
+  const { provider, ticket } = await authorized(c, token)
+  const input = { ...ticket.input, quality }
+  const resource = await provider.resolve(input)
+  return c.json({ quality: resource.quality, url: await link(c, { ...ticket, input, resource }) })
+}
+export async function download(c: C) {
+  const { provider, ticket } = await authorized(c, c.req.param('token') ?? '')
   const r = ticket.resource ?? (await provider.resolve(ticket.input))
   const tags = ticket.tags && supportsMusicFileTagging(r.extension) ? ticket.tags : null
   const h = new Headers({

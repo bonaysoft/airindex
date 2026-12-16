@@ -5,7 +5,7 @@ import { z } from 'zod'
 import { admin, auth, client, digest, type Env, random } from './auth'
 import { MusicResourceUnavailableError } from './providers'
 import { connect, login, loginBody, sources } from './sources'
-import { download, find, index, resolve, track } from './tracks'
+import { download, find, index, resolve } from './tracks'
 
 const app = new Hono<Env>()
 const problems: Record<string, string> = {
@@ -89,13 +89,7 @@ app.delete('/admin/keys/:id', async (c) => {
   return c.json({ ok: true })
 })
 app.get('/admin/sources', async (c) => c.json({ sources: await sources(c) }))
-app.post('/admin/tracks', async (c) => {
-  const { source, title, ...input } = track
-    .extend({ source: z.string(), title: z.string().max(512).optional() })
-    .parse(await c.req.json())
-  const resource = await resolve(c, source, input, title)
-  return c.json({ url: resource.url, quality: resource.quality })
-})
+app.post('/admin/tracks', resolve)
 app.get('/admin/search', async (c) => c.json(await find(c)))
 app.delete('/admin/sources/:id', async (c) => {
   await c.env.DB.prepare('DELETE FROM sources WHERE id=?').bind(c.req.param('id')).run()

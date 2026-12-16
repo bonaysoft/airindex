@@ -176,7 +176,12 @@ test('[spec: music/admin] start PKCE with Workers-compatible redirect handling',
 
 test('[spec: music/selection] fresh grant selects lossless and keeps platform URL private', async () => {
   const cookie = `__Host-index=${await seal({ env } as C, 'owner', { name: 'Owner', sub: 'owner', exp: Date.now() / 1000 + 600 })}`
-  const input = { source: 'netease', trackId: '42', quality: 'lossless' }
+  const results = (await (await call('/admin/search?q=test&source=netease', undefined, '', cookie)).json()) as {
+    items: { url: string }[]
+  }
+  const token = new URL(results.items[0].url).pathname.slice('/dl/'.length)
+  const input = { token, quality: 'lossless' }
+  expect((await call('/admin/tracks', { ...input, token: 'bad' }, '', cookie)).status).toBe(401)
   expect((await call('/admin/tracks', input)).status).toBe(401)
   const response = await call('/admin/tracks', input, '', cookie)
   expect(response.status).toBe(200)

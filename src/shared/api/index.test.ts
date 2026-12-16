@@ -77,11 +77,8 @@ test('[spec: music/selection] request the chosen track and quality on every clic
     expect(path).toBe('/admin/tracks')
     expect(init.method).toBe('POST')
     expect(JSON.parse(String(init.body))).toEqual({
-      source: 'netease',
-      trackId: '42',
-      title: 'Song',
+      token: 'old',
       quality: i === 0 ? 'lossless' : 'hires',
-      durationMs: 142000,
     })
   }
 })
@@ -92,7 +89,7 @@ test('[spec: music/selection] preserve refusal details and reject unrelated down
     Response.json({ url: 'https://invalid.example.org/dl/test' }),
     Response.json({ url: '/admin/me' }),
   )
-  const item = { source: 'netease', id: '42', title: 'Song' }
+  const item = { url: '/dl/old' }
   await expect(resolveTrack(item, 'standard')).rejects.toMatchObject({ status: 409, message: '仅提供试听' })
   await expect(resolveTrack(item, 'exhigh')).rejects.toThrow('无法读取服务器响应')
   await expect(resolveTrack(item, 'lossless')).rejects.toThrow('无法读取服务器响应')
