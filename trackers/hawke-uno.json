@@ -1,0 +1,11 @@
+{
+  "origin": "https://hawke.uno/",
+  "patches": [
+    {
+      "path": "search.fields.title.filters.0",
+      "value": {
+        "name": "unwrapgroup"
+      }
+    }
+  ]
+}

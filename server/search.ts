@@ -1,7 +1,7 @@
 import { HTTPException } from 'hono/http-exception'
 import { z } from 'zod'
 import type { C } from './auth'
-import { accepts, directOnly, type Release, searchSite } from './cardigann'
+import { accepts, directOnly, type Release, searchSite, site } from './cardigann'
 import { TrackerLoginError } from './cardigann/transport'
 import { music } from './definitions'
 import { connection, type rows } from './indexers'
@@ -75,7 +75,7 @@ export async function matches(c: C) {
     return (
       c.req.query('t') !== 'music' &&
       !prefix &&
-      (!cat.length || categories(r.platform).some((m) => accepts(cat, m.code)))
+      (!cat.length || site(r.platform).upstream || categories(r.platform).some((m) => accepts(cat, m.code)))
     )
   })
   const expired: string[] = []

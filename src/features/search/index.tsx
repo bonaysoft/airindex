@@ -61,7 +61,7 @@ function Result({ track, source, selected }: { track: Track; source: string; sel
           <span>{[source, stats].filter(Boolean).join(' · ')}</span>
         </div>
         <a className="btn" href={track.url}>
-          {track.delivery === 'magnet' ? '打开磁力链接' : '下载种子'}
+          {track.requiresAction ? '确认取种' : track.delivery === 'magnet' ? '打开磁力链接' : '下载种子'}
         </a>
       </li>
     )

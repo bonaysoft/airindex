@@ -1,5 +1,5 @@
 import { headerRule, loginFields, loginRule } from './login.ts'
-import { balancedGroup, regex, render, type Vars } from './templates.ts'
+import { regex, render, type Vars } from './templates.ts'
 
 export { regex, render, type Vars } from './templates.ts'
 
@@ -31,6 +31,7 @@ const filters = z
         'validfilename',
         'validate',
         'htmldecode',
+        'unwrapgroup',
         'timeparse',
       ]),
       args: z.union([scalar, z.array(scalar)]).optional(),
@@ -119,7 +120,23 @@ const definition = z.object({
 export type Field = z.output<typeof field>
 export type Filters = z.output<typeof filters>
 type Failure = 'login' | 'search' | 'download'
-export function compile(input: unknown, report?: (stage: Failure, detail: string) => void) {
+function publicHost(base: URL) {
+  return (
+    !base.port &&
+    /^([a-z0-9-]+[.])+[a-z]{2,}$/.test(base.hostname) &&
+    !/[.](local|internal|localhost|i2p|onion|test|invalid)$/.test(base.hostname)
+  )
+}
+type Policy = {
+  probe?: string
+  route?: 'local' | 'i2p' | 'http'
+  action?: 'thanks' | 'comment' | 'login'
+  mirrors?: 'archive'
+  optionalApiKey?: boolean
+  localAnonymous?: boolean
+  privateHash?: boolean
+}
+export function compile(input: unknown, report?: (stage: Failure, detail: string) => void, policy: Policy = {}) {
   function fail(stage: Failure, detail: string) {
     report?.(stage, detail)
     return undefined
@@ -136,9 +153,13 @@ export function compile(input: unknown, report?: (stage: Failure, detail: string
     )
   }
   const { id, type, links, settings, encoding, caps, search, download, requestDelay } = parsed.data
-  let login =
-    parsed.data.login ?? (id === 'milkie' ? loginRule.parse({ method: 'get', path: 'api/v1/torrents' }) : undefined)
-  if ((type !== 'public') !== !!login) return fail('login', '缺少可验证的登录规则')
+  let login = parsed.data.login
+  const { route, action, mirrors, privateHash } = policy
+  if (
+    (type !== 'public') !== !!login &&
+    !(policy.localAnonymous && route === 'local' && type === 'semi-private' && !login)
+  )
+    return fail('login', '缺少可验证的登录规则')
   const vars: Vars = { '.Config.sitelink': links[0], '.True': '1' }
   for (const s of settings)
     if (s.name && s.default !== undefined && ['checkbox', 'select', 'text', 'number'].includes(s.type))
@@ -149,16 +170,19 @@ export function compile(input: unknown, report?: (stage: Failure, detail: string
   )
   const api = configured?.startsWith('https://') ? URL.parse(configured) : null
   const base = URL.parse(api?.origin ?? links[0])
-  if (
-    !base ||
-    base.protocol !== 'https:' ||
-    base.port ||
-    base.username ||
-    base.password ||
-    !/^([a-z0-9-]+[.])+[a-z]{2,}$/.test(base.hostname) ||
-    /[.](local|internal|localhost|i2p|onion|test|invalid)$/.test(base.hostname)
-  )
-    return fail('search', '需要同源 HTTPS 站点')
+  if (!base || base.username || base.password) return fail('search', '站点地址无效')
+  if (route) {
+    if (
+      base.protocol !== 'http:' ||
+      base.href !== links[0] ||
+      !(route === 'local'
+        ? /^[a-z][a-z0-9-]+$/.test(base.hostname) && base.port
+        : route === 'i2p'
+          ? base.hostname.endsWith('.i2p') && !base.port
+          : publicHost(base))
+    )
+      return fail('search', '出口与站点地址不匹配')
+  } else if (base.protocol !== 'https:' || !publicHost(base)) return fail('search', '需要同源 HTTPS 站点')
   if (
     login?.method === 'form' &&
     login.test &&
@@ -174,11 +198,19 @@ export function compile(input: unknown, report?: (stage: Failure, detail: string
     if (!credentials.length) return fail('login', '缺少可配置的认证字段')
     for (const path of [login.test?.path, login.path, login.submitpath])
       if (path && URL.parse(path, base)?.origin !== base.origin) return fail('login', '登录地址跨域')
-    if (!search.fields.download || download?.infohash) return fail('download', '缺少私有种子链接')
-  } else if (id !== 'nekobt' && settings.some((s) => s.name && /^(?:apikey|password|token|cookie)$/i.test(s.name)))
+    if (!privateHash && (!search.fields.download || download?.infohash)) return fail('download', '缺少私有种子链接')
+  } else if (
+    settings.some(
+      (s) =>
+        s.name &&
+        /^(?:apikey|password|token|cookie)$/i.test(s.name) &&
+        !(policy.optionalApiKey && s.name === 'apikey' && !s.default),
+    )
+  )
     return fail('login', '公开站点不能携带凭据')
   if (!search.paths.length || !search.fields.title) return fail('search', '缺少路径或标题')
   if (
+    !action &&
     download?.before &&
     (download.before.method !== 'get' || /comment|thanks|login/i.test(JSON.stringify(download.before)))
   )
@@ -192,9 +224,8 @@ export function compile(input: unknown, report?: (stage: Failure, detail: string
     !download.headers
   )
     return fail('download', '缺少取种规则')
+  if (action && (!login || !download?.before?.path)) return fail('download', '缺少授权操作定义')
   const { fields } = search
-  if (id === 'puntotorrent' && fields._bluray?.selector)
-    fields._bluray.selector = fields._bluray.selector.replaceAll('))a:', ')):')
   if (!(fields.download || fields.magnet || fields.infohash)) return fail('download', '缺少交付字段')
   try {
     for (const p of search.paths) {
@@ -215,8 +246,6 @@ export function compile(input: unknown, report?: (stage: Failure, detail: string
       ...Object.values(fields).map((v) => v.filters),
       ...(download?.selectors ?? []).map((v) => v.filters),
     ].flat()) {
-      if (f.name === 're_replace' && Array.isArray(f.args) && f.args[0] === balancedGroup && f.args[1] === '$1')
-        continue
       if (f.name === 'regexp' || f.name === 're_replace') regex(Array.isArray(f.args) ? f.args[0] : (f.args ?? ''))
     }
   } catch (e) {
@@ -224,7 +253,26 @@ export function compile(input: unknown, report?: (stage: Failure, detail: string
   }
   const categories =
     caps.categorymappings ?? Object.entries(caps.categories ?? {}).map(([id, cat]) => ({ id, cat, desc: id }))
-  return { fields: credentials, login, base: base.href, vars, encoding, categories, search, download, requestDelay }
+  return {
+    id,
+    probe: policy.probe,
+    route,
+    action,
+    mirrors,
+    privateHash,
+    fields: credentials,
+    login,
+    base: base.href,
+    vars,
+    encoding,
+    categories,
+    search,
+    download,
+    requestDelay,
+  }
 }
 type Compiled = NonNullable<ReturnType<typeof compile>>
-export type Rule = Omit<Compiled, 'categories'> & { categories: (Compiled['categories'][number] & { code: number })[] }
+export type Rule = Omit<Compiled, 'categories'> & {
+  upstream?: boolean
+  categories: (Compiled['categories'][number] & { code: number })[]
+}

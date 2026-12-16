@@ -7,6 +7,12 @@ import { musicFetch } from './network'
 import type { ConnectorAuthTransition } from './providers'
 import app from './worker'
 
+vi.mock('../artifacts/rules.json', async (original) => {
+  const { default: rules } = await original<{ default: Record<string, unknown> }>()
+  const { upstreamRules } = await import('../scripts/upstream.mjs')
+  return { default: { ...rules, ...upstreamRules('[{"id":"sample","url":"https://proxy.example.org/1/api"}]') } }
+})
+
 const provider = vi.hoisted(() => ({
   login: vi.fn(
     async (): Promise<ConnectorAuthTransition> => ({
@@ -349,9 +355,11 @@ function change(cookie: string, id: string, enabled?: boolean) {
 test('[spec: indexers/add] tests and cancellation create nothing, only a successful proof saves', async () => {
   const { cookie, key } = await fresh()
   const list = async () => (await call('/admin/sources', undefined, '', cookie)).json()
-  expect(await list()).toMatchObject({
-    sources: [],
-    directory: [
+  const initial = (await list()) as { sources: unknown[]; directory: { type: string; id: string }[] }
+  expect(initial.sources).toEqual([])
+  expect(initial.directory).toContainEqual(expect.objectContaining({ id: 'bt:Torznab:0:sample', type: 'site' }))
+  expect(initial.directory.filter((v) => v.type === 'music')).toMatchObject(
+    [
       'netease',
       'qqmusic',
       'kuwo',
@@ -381,7 +389,7 @@ test('[spec: indexers/add] tests and cancellation create nothing, only a success
       'wikimediacommons',
       'opengameart',
     ].map((id) => ({ id })),
-  })
+  )
   expect(await (await call('/api?t=music&q=test', undefined, key)).text()).not.toContain('<item>')
   expect(provider.qq).not.toHaveBeenCalled()
   expect(provider.kuwo).not.toHaveBeenCalled()
@@ -1215,5 +1223,78 @@ test('[spec: cardigann/ratios] pinned NexusPHP and UNIT3D credentials, search, T
     expect(feed).toContain('name="uploadvolumefactor" value="2"')
     const path = new URL(/enclosure url="([^"]+)"/.exec(feed)![1]).pathname
     expect(await (await call(path)).text()).toBe(torrent)
+  }
+})
+
+test('[spec: cardigann/routes] local anonymous indexers require an allowed exit at probe, save and query time', async () => {
+  const { cookie, key } = await fresh()
+  const platform = 'bt:Jackett:0:bitmagnet'
+  const hash = 'a'.repeat(40)
+  const fetch = vi.fn(async (href: string) => {
+    expect(href).toMatch(/^http:\/\/bitmagnet:3333\/torznab\/api\?/)
+    return new Response('<rss><channel><item><title>Ubuntu</title><guid>' + hash + '</guid></item></channel></rss>')
+  })
+  Object.assign(env, { EXIT_HOME: { fetch }, TRACKER_ROUTES: { bitmagnet: ['home'] } })
+  const probe = (exit: string) =>
+    call('/admin/indexer-tests', { name: 'Lab', platform, exit, probe: 'Ubuntu' }, '', cookie)
+  expect((await probe('direct')).status).toBe(400)
+  expect(fetch).not.toHaveBeenCalled()
+  const tested = await probe('home')
+  expect(tested.status).toBe(200)
+  const proof = await tested.json()
+  Object.assign(env, { TRACKER_ROUTES: {} })
+  expect((await call('/admin/indexers', proof, '', cookie)).status).toBe(400)
+  Object.assign(env, { TRACKER_ROUTES: { bitmagnet: ['home'] } })
+  const created = await call('/admin/indexers', proof, '', cookie)
+  expect(created.status).toBe(201)
+  const { id } = (await created.json()) as { id: string }
+  expect((await call('/admin/exits/' + id, { exit: 'direct' }, '', cookie)).status).toBe(400)
+  const query = () => call('/api?t=search&q=Ubuntu&indexer=' + id, undefined, key)
+  expect(await (await query()).text()).toContain(hash)
+  Object.assign(env, { TRACKER_ROUTES: {} })
+  expect((await query()).status).toBeGreaterThanOrEqual(400)
+  expect(fetch).toHaveBeenCalledTimes(2)
+})
+
+test('[spec: cardigann/upstream] a configured bridge flows through signed delivery and rejects a changed endpoint', async () => {
+  const { cookie, key } = await fresh()
+  const platform = 'bt:Torznab:0:sample'
+  const endpoint = 'https://proxy.example.org/1/api'
+  const apiKey = 'private-bridge-key'
+  const { site } = await import('./cardigann/registry')
+  const rule = site(platform)
+  const fetch = vi.fn(async (input: string) => {
+    const url = new URL(input)
+    if (url.origin !== 'https://proxy.example.org' || url.searchParams.get('apikey') !== apiKey)
+      return new Response(null, { status: 401 })
+    if (url.pathname === '/1/download') return new Response(torrent)
+    if (url.searchParams.get('t') === 'caps')
+      return new Response('<caps><searching><search available="yes"/></searching></caps>')
+    return new Response(
+      '<rss><channel><item><title>Ubuntu</title><category>4020</category><link>/1/download?id=opaque&amp;apikey=' +
+        apiKey +
+        '</link></item></channel></rss>',
+    )
+  })
+  Object.assign(env, { EXIT_HOME: { fetch } })
+  const body = { platform, account: { apikey: apiKey }, exit: 'home', name: 'Sample', probe: 'Ubuntu' }
+  const tested = await call('/admin/indexer-tests', body, '', cookie)
+  expect(tested.status).toBe(200)
+  const created = await call('/admin/indexers', await tested.json(), '', cookie)
+  expect(created.status).toBe(201)
+  const { id } = (await created.json()) as { id: string }
+  const query = () => call('/api?t=search&q=Ubuntu&cat=4020&indexer=' + id, undefined, key)
+  const feed = await (await query()).text()
+  expect(feed).not.toMatch(/proxy.example|opaque|private-bridge-key/)
+  const path = new URL(/enclosure url="([^"]+)"/.exec(feed)![1]).pathname
+  expect(await (await call(path)).text()).toBe(torrent)
+  fetch.mockClear()
+  try {
+    rule.base = 'https://other.example.org/1/api'
+    expect((await query()).status).toBeGreaterThanOrEqual(400)
+    expect((await call(path)).status).toBeGreaterThanOrEqual(400)
+    expect(fetch).not.toHaveBeenCalled()
+  } finally {
+    rule.base = endpoint
   }
 })

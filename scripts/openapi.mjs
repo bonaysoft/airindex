@@ -15,7 +15,7 @@ const downloadHeaders={'Content-Disposition':header,'Content-Length':{schema:{ty
 const paths={
   '/api':{get:{
     operationId:'getFeed',summary:'Discover capabilities or search for music and torrents',tags:['Torznab'],
-    description:'t=caps advertises enabled capabilities by instance. t=movie and t=tvsearch filter titles with q within the requested categories. Only tvsearch accepts season and ep. Use t=music or t=search with q or a combination of artist, album and track (1–160 characters). source filters by platform or UUID. indexer selects an exact saved ID. t=search includes public, semi-private and private trackers. Authenticated tracker results omit upstream URLs and magnets. Sign in again on the indexer if its session expires. cat accepts comma-separated Torznab category IDs. Torrent items carry available details, date, byte size, categories, seeders, leechers and magneturl. Optional downloadvolumefactor and uploadvolumefactor attributes give traffic multipliers. A download factor of 0 means freeleech and an upload factor of 2 means double upload credit. t=music returns recordings at the requested quality. Follow enclosure.url to download. A partial response names failed catalogues in X-Failed-Sources.',
+    description:'t=caps advertises enabled capabilities by instance. t=movie and t=tvsearch filter titles with q within the requested categories. Only tvsearch accepts season and ep. Use t=music or t=search with q or a combination of artist, album and track (1–160 characters). source filters by platform or UUID. indexer selects an exact saved ID. t=search includes public, semi-private and private trackers. Authenticated tracker results omit upstream URLs and magnets. Sign in again on the indexer if its session expires. cat accepts comma-separated Torznab category IDs. Torrent items carry available details, date, byte size, categories, seeders, leechers and magneturl. Optional downloadvolumefactor and uploadvolumefactor attributes give traffic multipliers. A download factor of 0 means freeleech and an upload factor of 2 means double upload credit. t=music returns recordings at the requested quality. Follow enclosure.url to download. A requiresaction attribute (thanks, comment, login) indicates interactive administrator confirmation. A partial response names failed catalogues in X-Failed-Sources.',
     security:[{clientKey:[]},{queryKey:[]}],
     parameters:[
       param('t',{type:'string',enum:['caps','music','search','movie','tvsearch']},true),
@@ -32,12 +32,20 @@ const paths={
     security:[],operationId:'getAudio',summary:'Fetch an authorized recording, torrent or magnet redirect',tags:['Delivery'],
     description:'Treat the entire signed URL as a secret. Refresh by searching again after 15 minutes or a provider account change. Tagged files are served in full.',
     parameters:[param('token',string,true,'path'),param('Range',string,false,'header')],
-    responses:{200:reply('Recording or torrent',{...audio,'application/x-bittorrent':{}},downloadHeaders),302:reply('Magnet URI',undefined,{Location:header}),206:reply('Byte range',audio,{...downloadHeaders,'Content-Range':header}),...errors(401,404,409,410,416,502,503)}
+    responses:{200:reply('Recording, torrent or approval page',{'text/html':{schema:string},...audio,'application/x-bittorrent':{}},downloadHeaders),302:reply('Magnet URI',undefined,{Location:header}),206:reply('Byte range',audio,{...downloadHeaders,'Content-Range':header}),...errors(401,404,409,410,416,502,503)}
+  },post:{
+    operationId:'createTorrentApproval',summary:'Confirm a single tracker action and fetch its torrent',tags:['Delivery'],
+    security:[{adminSession:[]}],parameters:[param('token',string,true,'path'),param('Origin',string,true,'header')],
+    requestBody:{required:true,content:{'application/x-www-form-urlencoded':{schema:{oneOf:['thanks','comment','login'].map(action=>{
+      const keys=action==='login'?['username','password']:action==='comment'?['comment']:[]
+      return {type:'object',additionalProperties:false,required:['action',...keys],properties:{action:{const:action},...Object.fromEntries(keys.map(k=>[k,string]))}}
+    })}}}},
+    responses:{200:reply('Torrent',{'application/x-bittorrent':{}}),...errors(400,401,403,409,410,502,503)}
   }}
 }
 const actual=app.routes.filter(r=>r.method!=='ALL'&&!['/admin/','/auth/','/health'].some(prefix=>r.path.startsWith(prefix))).map(r=>r.method+' '+r.path.replace(/:(\w+)/g,'{$1}'))
-assert.deepEqual(actual.sort(),Object.keys(paths).map(path=>'GET '+path).sort())
-const contract={openapi:'3.1.0',info:{title:'Music index',version:'2.0.0'},paths,components:{securitySchemes:{
-clientKey:{type:'http',scheme:'bearer'},queryKey:{type:'apiKey',in:'query',name:'apikey'}
+assert.deepEqual(actual.sort(),Object.entries(paths).flatMap(([path,ops])=>Object.keys(ops).map(op=>op.toUpperCase()+' '+path)).sort())
+const contract={openapi:'3.1.0',info:{title:'Resource index',version:'2.0.0'},paths,components:{securitySchemes:{
+adminSession:{type:'apiKey',in:'cookie',name:'__Host-index'},clientKey:{type:'http',scheme:'bearer'},queryKey:{type:'apiKey',in:'query',name:'apikey'}
 }}}
 writeFileSync(process.argv[2]??'docs/index-protocol.json',JSON.stringify(contract,null,2)+'\n')

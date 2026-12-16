@@ -1,12 +1,21 @@
 import { HTTPException } from 'hono/http-exception'
 import { z } from 'zod'
-import { type C, open, random, seal } from './auth'
+import { type C, digest, open, random, seal } from './auth'
 import { directOnly, searchSite, site } from './cardigann'
+import { lookupSite } from './cardigann/registry'
 import { authenticate } from './cardigann/session'
 import { music } from './definitions'
-import { checkExit, exitInput, withExit } from './network'
+import { allowedTrackerExits, checkExit, exitInput, withExit } from './network'
 import type { ConnectedMusicAccount } from './providers'
-
+export function assertTrackerExit(c: C, platform: string, exit: string) {
+  if (!platform.startsWith('bt:')) return
+  const rule = lookupSite(platform)
+  if (
+    !rule ||
+    (rule.route ? !allowedTrackerExits(c, rule.id).includes(exit) : directOnly(platform) && exit !== 'direct')
+  )
+    throw new HTTPException(400)
+}
 export class AccountMismatch extends HTTPException {
   constructor() {
     super(409, { message: '账号验证失败，请重新连接账号。' })
@@ -33,18 +42,32 @@ export async function instance(c: C, id: string, status: 404 | 410 = 404) {
   return row
 }
 export async function connection(c: C, row: Row) {
-  return row.credentials_encrypted ? open<Connection>(c, `source:${row.id}`, row.credentials_encrypted) : null
+  if (!row.credentials_encrypted) return null
+  const saved = await open<Connection>(c, `source:${row.id}`, row.credentials_encrypted)
+  if (row.platform.startsWith('bt:')) {
+    const rule = lookupSite(row.platform)
+    if (
+      !rule ||
+      (saved.profile.externalAccountId !== row.platform &&
+        saved.profile.externalAccountId !== (await digest(rule.base)))
+    )
+      return null
+  }
+  return saved
 }
 export async function trackerConnection(platform: string, input: unknown): Promise<Connection> {
   const rule = site(platform)
   if (!rule.login) throw new HTTPException(400)
   const account = await authenticate(rule, input)
-  return { account, profile: { displayName: '站点已登录', externalAccountId: platform, avatarUrl: null } }
+  return {
+    account,
+    profile: { displayName: '站点已登录', externalAccountId: await digest(rule.base), avatarUrl: null },
+  }
 }
 export async function view(c: C, row: Row) {
   const profile = (await connection(c, row))?.profile
   const definition = row.platform.startsWith('bt:') ? undefined : music(row.platform)
-  const tracker = definition ? undefined : site(row.platform)
+  const tracker = definition ? undefined : lookupSite(row.platform)
   const method = tracker?.login?.method
   const { importable, fields, required, qualities } = definition ?? {
     importable: !!method,
@@ -60,10 +83,11 @@ export async function view(c: C, row: Row) {
     exit: row.exit_name,
     enabled: row.status === 'enabled',
     connected: !!profile,
+    probe: tracker?.probe,
     auth: method,
     probeOnConnect: tracker?.login && !tracker.login.test ? true : undefined,
     account: profile?.displayName,
-    search: row.status === 'enabled' && (!method || !!profile),
+    search: row.status === 'enabled' && !!(definition || tracker) && (!method || !!profile),
     qr: authModes?.includes('qr'),
     authModes,
     importable,
@@ -93,12 +117,12 @@ export async function testIndexer(c: C) {
   if ('id' in input) {
     const row = await instance(c, input.id)
     if (row.platform.startsWith('bt:')) {
-      if (directOnly(row.platform) && row.exit_name !== 'direct') throw new HTTPException(403)
+      assertTrackerExit(c, row.platform, row.exit_name)
       return withExit(
         c,
         row.exit_name,
         async () => {
-          const location = await checkExit(c, row.exit_name)
+          const location = site(row.platform).route ? {} : await checkExit(c, row.exit_name)
           if (
             !(await searchSite(row.platform, input.probe ?? 'Ubuntu', [], true, (await connection(c, row))?.account))
               .length
@@ -131,8 +155,8 @@ export async function testIndexer(c: C) {
   }
   const { platform, exit, name, account, login, probe } = input
   if (platform.startsWith('bt:')) {
-    if (login !== undefined || (directOnly(platform) && (exit !== 'direct' || account !== undefined)))
-      throw new HTTPException(400)
+    assertTrackerExit(c, platform, exit)
+    if (login !== undefined || (!site(platform).login && account !== undefined)) throw new HTTPException(400)
     return withExit(c, exit, async () => {
       const value = site(platform).login ? await trackerConnection(platform, account) : null
       const results = await searchSite(platform, probe ?? 'Ubuntu', [], true, value?.account)
@@ -177,6 +201,7 @@ export async function create(c: C) {
     .parse(await c.req.json())
   const { id, platform, name, exit, credentials, exp } = await open<Tested>(c, 'tested', token)
   if (exp <= Date.now()) throw new HTTPException(410)
+  assertTrackerExit(c, platform, exit)
   const now = Date.now()
   const row = await withExit(c, exit, async () =>
     c.env.DB.prepare(

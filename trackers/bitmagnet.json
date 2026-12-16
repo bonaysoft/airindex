@@ -1,0 +1,13 @@
+{
+  "origin": "http://127.0.0.1:3333/",
+  "route": "local",
+  "patches": [
+    {
+      "path": "links",
+      "value": [
+        "http://bitmagnet:3333/"
+      ]
+    }
+  ],
+  "localAnonymous": true
+}

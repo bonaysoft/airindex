@@ -3,7 +3,7 @@ import dayjs from 'dayjs'
 import custom from 'dayjs/plugin/customParseFormat'
 import utc from 'dayjs/plugin/utc'
 import type { Field, Filters } from './rules'
-import { balancedGroup, regex, render, unwrapGroup, type Vars } from './templates'
+import { regex, render, unwrapGroup, type Vars } from './templates'
 
 dayjs.extend(custom)
 dayjs.extend(utc)
@@ -72,8 +72,14 @@ export function filter(value: string, filters: Filters, vars: Vars) {
       case 'replace':
         value = value.replaceAll(a, () => b)
         break
+      case 'unwrapgroup':
+        value = unwrapGroup(value)
+        break
       case 're_replace':
-        value = a === balancedGroup && b === '$1' ? unwrapGroup(value) : value.replace(regex(a), b)
+        value = value.replace(
+          regex(a),
+          b.replaceAll('$0', () => '$&'),
+        )
         break
       case 'regexp': {
         const m = regex(a).exec(value)

@@ -1,14 +1,16 @@
 import { useQuery } from '@tanstack/react-query'
 import { useState } from 'react'
-import { accessLabels, catalog, matches, platformId, reasons } from '../../../shared/catalog'
+import { accessLabels, catalog, type Entry, matches, platformId, reasons } from '../../../shared/catalog'
 import { type Definition, request } from '../../shared/api'
 import { Button, Loading, Problem } from '../../shared/ui'
 
 export function Sites({
+  routes,
   query,
   onlySites,
   choose,
 }: {
+  routes: Record<string, string[]>
   query: string
   onlySites: boolean
   choose: (d: Definition) => void
@@ -21,6 +23,16 @@ export function Sites({
   })
   if (error) return <Problem error={error} retry={() => refetch()} />
   if (!data) return <Loading label="正在加载站点…" />
+  function ready(item: Entry) {
+    return item.reason === 'supported' && (!item.route || !!routes[platformId(item)]?.length)
+  }
+  function status(item: Entry) {
+    if (item.route && !ready(item))
+      return '需配置 ' + { http: 'HTTP', local: '内网', i2p: 'I2P' }[item.route] + ' 专用出口'
+    if (item.action) return '取种需确认' + { thanks: '致谢', comment: '评论', login: '重新登录' }[item.action]
+    if (item.privateHash) return '仅交付磁链 · 需登录'
+    return reasons[item.reason]
+  }
   const sites = data.sites.filter((group) => matches(group, query, onlySites ? access : ''))
   return (
     <>
@@ -43,7 +55,7 @@ export function Sites({
       )}
       <small role="status">
         {sites.length
-          ? `${sites.length} 个站点 · ${sites.filter((g) => g.some((i) => i.reason === 'supported')).length} 个可添加`
+          ? `${sites.length} 个站点 · ${sites.filter((g) => g.some(ready)).length} 个可添加`
           : '没有匹配的站点。'}
       </small>
       {sites.slice(0, limit).map((group) => {
@@ -53,7 +65,7 @@ export function Sites({
             <summary style={{ cursor: 'pointer' }}>
               {site.name} · {accessLabels[site.access]}
               <br />
-              <small>{reasons[site.reason]}</small>
+              <small>{status(site)}</small>
             </summary>
             {group.map((item, i) => (
               <div key={item.source + item.path}>
@@ -61,14 +73,19 @@ export function Sites({
                   {i === 0 ? '所选版本' : '其他版本'} · {item.source}
                   {item.version ? ` v${item.version}` : ''} · {item.revision.slice(0, 12)}
                   <br />
-                  {item.path} · {accessLabels[item.access]} · {reasons[item.reason]}
+                  {item.path} · {accessLabels[item.access]} · {status(item)}
                   {item.diagnostic && ` · ${item.diagnostic}`}
                 </small>
-                {item.reason === 'supported' && (
+                {item.route && !ready(item) && <small>请在 TRACKER_ROUTES 为 {item.id} 指定可信隧道。</small>}
+                {ready(item) && (
                   <Button
                     onClick={() =>
                       choose({
                         id: platformId(item),
+                        probe: item.probe,
+                        action: item.action,
+                        route: item.route,
+                        allowedExits: item.route ? routes[platformId(item)] : undefined,
                         name: item.name,
                         type: 'site',
                         qr: false,

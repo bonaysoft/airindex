@@ -43,6 +43,10 @@ export const accountQuery = queryOptions({
 export const quality = z.enum(['standard', 'exhigh', 'lossless', 'hires'])
 export type Quality = z.infer<typeof quality>
 const capabilities = {
+  probe: z.string().optional(),
+  allowedExits: z.array(z.string()).optional(),
+  route: z.enum(['http', 'local', 'i2p']).optional(),
+  action: z.enum(['thanks', 'comment', 'login']).optional(),
   auth: z.enum(['get', 'post', 'form', 'cookie']).optional(),
   importable: z.boolean(),
   fields: z.array(z.string()),
@@ -71,7 +75,12 @@ const definition = z.object({
   qr: z.boolean(),
 })
 export type Definition = z.infer<typeof definition>
-const sources = z.object({ sources: z.array(source), directory: z.array(definition), exits: z.array(z.string()) })
+const sources = z.object({
+  routes: z.record(z.string(), z.array(z.string())).default({}),
+  sources: z.array(source),
+  directory: z.array(definition),
+  exits: z.array(z.string()),
+})
 export const testIndexer = (input: {
   platform: string
   name: string
@@ -83,7 +92,7 @@ export const testIndexer = (input: {
 export const diagnoseIndexer = (id: string, probe?: string) =>
   request(
     '/admin/indexer-tests',
-    z.object({ id: z.string(), exit: z.string(), region: z.string(), colo: z.string() }),
+    z.object({ id: z.string(), exit: z.string(), region: z.string().optional(), colo: z.string().optional() }),
     'POST',
     { id, probe },
   )
@@ -114,6 +123,7 @@ const track = z.object({
   published: z.string().optional(),
   seeders: z.number().optional(),
   leechers: z.number().optional(),
+  requiresAction: z.enum(['thanks', 'comment', 'login']).optional(),
   downloadVolumeFactor: z.number().optional(),
   uploadVolumeFactor: z.number().optional(),
   durationMs: z.number().nullish(),
@@ -214,6 +224,7 @@ const sourceRoute = z.object({
   id: z.string().min(1),
   name: z.string().min(1),
   exit,
+  allowedExits: z.array(z.string()).optional(),
   directOnly: z.boolean().optional(),
 })
 export type SourceRoute = z.infer<typeof sourceRoute>
