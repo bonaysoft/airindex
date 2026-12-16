@@ -64,7 +64,7 @@ Feature: Find music and retrieve an authorized full recording
   Scenario: Route a source through a chosen network
     Given an administrator and an available Cloudflare Tunnel
     When the administrator tests that exit and assigns it to an audio source
-    Then the provider's login, search, authorization, file checks and download use that exit
+    Then the provider's login, search, authorization and file checks use that exit, and so does its download, except a provider whose signed recording files are served to any network, such as NetEase, which downloads them directly and says so beside its exit
     And simultaneous searches of other providers keep their own routes
     And a refreshed sign-in preserves the chosen network
     And a missing or failed tunnel never falls back to a direct connection

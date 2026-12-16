@@ -52,6 +52,7 @@ const capabilities = {
   fields: z.array(z.string()),
   required: z.boolean(),
   qualities: z.array(quality),
+  directMedia: z.boolean().optional(),
 }
 const source = z.object({
   ...capabilities,

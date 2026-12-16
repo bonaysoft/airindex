@@ -18,7 +18,7 @@ import { Input } from '@/shared/ui/input'
 import { Label } from '@/shared/ui/label'
 import { NativeSelect, NativeSelectOption } from '@/shared/ui/native-select'
 import { Credentials, SignInMethod } from './credentials'
-import { accountFrom, complete, exitLabel, signInFields } from './model'
+import { accountFrom, complete, directMediaHint, exitLabel, signInFields } from './model'
 
 export function ExitChoice({
   source,
@@ -26,7 +26,7 @@ export function ExitChoice({
   allowed,
   done,
 }: {
-  source: Pick<Source, 'id' | 'name' | 'exit'>
+  source: Pick<Source, 'id' | 'name' | 'exit' | 'directMedia'>
   exits: string[]
   allowed: string[]
   done: () => void
@@ -68,6 +68,7 @@ export function ExitChoice({
           {save.isPending ? '保存中…' : '更换'}
         </Button>
       </div>
+      {source.directMedia && <p className="text-muted-foreground text-xs">{directMediaHint}</p>}
       {missing && <p className="text-destructive text-xs">这个出口已经不存在，请换一个。在更换前它不会改用直连。</p>}
       {save.error && <Problem error={save.error} />}
     </div>

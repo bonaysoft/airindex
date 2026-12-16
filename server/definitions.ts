@@ -31,6 +31,7 @@ export const directory = [...definitions.values()].map((d) => ({
     : {}),
   browserSync: d.type === 'music' && !!d.platform.browser,
   signIn: d.type === 'music' ? d.platform.browser?.signIn : undefined,
+  directMedia: d.type === 'music' && d.platform.directMediaHost ? true : undefined,
 }))
 export function music(id: string) {
   const definition = definitions.get(id)

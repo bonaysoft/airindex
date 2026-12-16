@@ -420,6 +420,29 @@ test('[spec: music/egress] tunnel loss cannot send audio directly, and reassignm
   }
 })
 
+test('[spec: music/egress] NetEase recordings come straight from its CDN while everything else uses the exit', async () => {
+  const cookie = await owner()
+  const recording = new Uint8Array(64).fill(0x55)
+  recording.set([0xff, 0xfb, 0x90, 0x64])
+  const audio = () => new Response(recording, { headers: { 'Content-Type': 'audio/mpeg' } })
+  const tunnel = vi.fn(async (_url: string) => audio())
+  Object.assign(env, { EXIT_HOME: { fetch: tunnel } })
+  expect((await call('/admin/exits/netease', { exit: 'home' }, '', cookie)).status).toBe(200)
+  const feed = await (await call('/api?t=music&q=Song&source=netease&quality=standard')).text()
+  const path = new URL(feed.match(/enclosure url="([^"]+)"/)?.[1] ?? '').pathname
+  const direct = vi.spyOn(globalThis, 'fetch').mockImplementation(async () => audio())
+  try {
+    for (const url of ['https://m701.music.126.net/a/b.mp3', 'https://music.163.com/song/media/outer/url']) {
+      provider.resolve.mockResolvedValueOnce({ url, headers: {}, extension: 'mp3', contentType: 'audio/mpeg' })
+      expect((await call(path)).status).toBe(200)
+    }
+    expect(direct.mock.calls.map(([url]) => String(url))).toEqual(['https://m701.music.126.net/a/b.mp3'])
+    expect(tunnel.mock.calls.map(([url]) => String(url))).toEqual(['https://music.163.com/song/media/outer/url'])
+  } finally {
+    direct.mockRestore()
+  }
+})
+
 async function fresh() {
   db.exec(
     'DROP TABLE indexers; DROP TABLE cookie_syncs; DROP VIEW new_installation; DROP TABLE sources; DROP TABLE source_exits; DROP TABLE client_keys',

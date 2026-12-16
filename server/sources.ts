@@ -9,7 +9,12 @@ import { currentRevision } from './network'
 export async function session(c: C, id: string) {
   const row = await instance(c, id, 410)
   const value = await connection(c, row)
-  return { generation: row.generation, provider: music(row.platform).platform.open(value?.account ?? null) }
+  const { platform } = music(row.platform)
+  return {
+    generation: row.generation,
+    directMediaHost: platform.directMediaHost,
+    provider: platform.open(value?.account ?? null),
+  }
 }
 async function save(c: C, id: string, value: Connection) {
   const cipher = await seal(c, `source:${id}`, value)

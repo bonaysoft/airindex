@@ -12,7 +12,7 @@ import { NativeSelect, NativeSelectOption } from '@/shared/ui/native-select'
 import { Switch } from '@/shared/ui/switch'
 import { catalog } from '../../../shared/catalog'
 import { Credentials, SignInMethod } from './credentials'
-import { accountFrom, complete, exitLabel, signInFields } from './model'
+import { accountFrom, complete, directMediaHint, exitLabel, signInFields } from './model'
 import { definitionRow, type Filter, filters, kindLabels, siteRow, visible } from './rows'
 
 const PAGE = 60
@@ -216,6 +216,7 @@ function Setup({
               </NativeSelectOption>
             ))}
           </NativeSelect>
+          {definition.directMedia && <p className="text-muted-foreground text-xs">{directMediaHint}</p>}
           {definition.route && <p className="text-muted-foreground text-xs">这个站点只能使用部署时为它授权的出口。</p>}
         </div>
         {definition.action && (
