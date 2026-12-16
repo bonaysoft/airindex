@@ -66,7 +66,7 @@ const definition = z.strictObject({
 })
 
 export const maxBytes = 128 * 1024
-export function inspect(bytes: Uint8Array) {
+export function inspect(bytes: Uint8Array, accept?: (definition: unknown) => boolean) {
   if (bytes.length > maxBytes) throw Error('Definition too large')
   const doc = parseDocument(new TextDecoder('utf-8', { fatal: true }).decode(bytes), {
     schema: 'core',
@@ -86,5 +86,11 @@ export function inspect(bytes: Uint8Array) {
     )
   checkFilters(result.data)
   const { id, name, type, login, download } = result.data
-  return { id, name, access: type, reason: login ? 'login' : download ? 'download' : 'search' } as const
+  const supported = !login && type === 'public' && accept?.(result.data)
+  return {
+    id,
+    name,
+    access: type,
+    reason: supported ? 'supported' : login ? 'login' : download ? 'download' : 'search',
+  } as const
 }

@@ -1,15 +1,31 @@
 import { HTTPException } from 'hono/http-exception'
 import { z } from 'zod'
 import type { C } from './auth'
+import { accepts, type Release, searchSite } from './cardigann'
 import { music } from './definitions'
 import { connection, rows } from './indexers'
 import { currentRevision, withExit } from './network'
 import type { SearchTrack } from './providers'
 
 export const sourceId = z.enum(['netease', 'qqmusic', 'kuwo'])
-type Match = { source: string; platform: string; generation: string; revision: string; track: SearchTrack }
-async function catalogue(c: C, row: Awaited<ReturnType<typeof rows>>[number], q: string): Promise<Match[]> {
+type Match = { source: string; platform: string; generation: string; revision: string; track: SearchTrack | Release }
+async function catalogue(
+  c: C,
+  row: Awaited<ReturnType<typeof rows>>[number],
+  q: string,
+  cat: number[],
+): Promise<Match[]> {
   const { id: source, platform, generation } = row
+  if (platform.startsWith('bt:')) {
+    if (row.exit_name !== 'direct') throw new HTTPException(403)
+    return (await searchSite(platform, q, cat)).map((track) => ({
+      source,
+      platform,
+      generation,
+      revision: currentRevision(),
+      track,
+    }))
+  }
   const tracks = await music(platform).search((await connection(c, row))?.account ?? null, q)
   const unique = new Map(tracks.map((t) => [t.id, t]))
   return [...unique.values()]
@@ -33,12 +49,25 @@ export async function matches(c: C) {
   const prefix = /^(netease|qqmusic|kuwo):(?:track:)?[\w-]+$/.exec(q)?.[1]
   if (prefix && platform && prefix !== platform) throw new HTTPException(400)
   const selected = platform ?? prefix ?? (!exact && /^\d+$/.test(q) ? 'netease' : undefined)
+  const cat =
+    z
+      .string()
+      .regex(/^\d{4}(,\d{4}){0,30}$/)
+      .optional()
+      .parse(c.req.query('cat'))
+      ?.split(',')
+      .map(Number) ?? []
   const active = (await rows(c)).filter(
-    (r) => r.status === 'enabled' && (!exact || r.id === exact) && (!selected || r.platform === selected),
+    (r) =>
+      r.status === 'enabled' &&
+      (!exact || r.id === exact) &&
+      (r.platform.startsWith('bt:')
+        ? c.req.query('t') !== 'music' && !platform && !prefix
+        : accepts(cat, 3000) && (!selected || r.platform === selected)),
   )
   if (!active.length) return { hits: [], failed: [] }
   const pages = await Promise.allSettled(
-    active.map((row) => withExit(c, row.exit_name, () => catalogue(c, row, q), row.revision)),
+    active.map((row) => withExit(c, row.exit_name, () => catalogue(c, row, q, cat), row.revision)),
   )
   const failed: string[] = []
   const lists = pages.map((page, i) => {

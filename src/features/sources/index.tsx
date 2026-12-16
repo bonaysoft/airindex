@@ -203,6 +203,7 @@ function Setup({
   back,
 }: Modal & { definition: Definition; exits: string[]; back: () => void }) {
   const [name, setName] = useState(definition.name)
+  const [probe, setProbe] = useState(definition.id.endsWith(':internetarchive') ? 'Big Buck Bunny' : 'Ubuntu')
   const [exit, setExit] = useState('direct')
   const [mode, setMode] = useState<'public' | 'qr' | 'import'>('public')
   const [attempt, setAttempt] = useState(0)
@@ -219,7 +220,14 @@ function Setup({
           throw new RequestError(400, '请粘贴有效的账号数据。')
         }
       }
-      return testIndexer({ name, platform: definition.id, exit, account, login })
+      return testIndexer({
+        name,
+        platform: definition.id,
+        exit,
+        account,
+        login,
+        probe: definition.type === 'site' ? probe : undefined,
+      })
     },
   })
   const save = useMutation({ gcTime: 0, mutationFn: saveIndexer, onSuccess: done })
@@ -259,39 +267,56 @@ function Setup({
             ))}
           </select>
         </label>
-        <div className="switch">
-          <Button
-            aria-pressed={mode === 'public'}
-            onClick={() => {
-              reset()
-              setLogin(undefined)
-              setMode('public')
-            }}
-          >
-            不登录
-          </Button>
-          {definition.qr && (
+        {definition.type === 'site' && (
+          <label>
+            测试关键词
+            <input
+              required
+              maxLength={160}
+              value={probe}
+              onChange={(e) => {
+                reset()
+                setProbe(e.target.value)
+              }}
+            />
+            <small>输入该站点收录的公开授权资源名称。测试找到结果后即可保存。</small>
+          </label>
+        )}
+        {definition.type === 'music' && (
+          <div className="switch">
             <Button
-              aria-pressed={mode === 'qr'}
+              aria-pressed={mode === 'public'}
               onClick={() => {
                 reset()
-                setMode('qr')
+                setLogin(undefined)
+                setMode('public')
               }}
             >
-              扫码登录
+              不登录
             </Button>
-          )}
-          <Button
-            aria-pressed={mode === 'import'}
-            onClick={() => {
-              reset()
-              setLogin(undefined)
-              setMode('import')
-            }}
-          >
-            导入账号
-          </Button>
-        </div>
+            {definition.qr && (
+              <Button
+                aria-pressed={mode === 'qr'}
+                onClick={() => {
+                  reset()
+                  setMode('qr')
+                }}
+              >
+                扫码登录
+              </Button>
+            )}
+            <Button
+              aria-pressed={mode === 'import'}
+              onClick={() => {
+                reset()
+                setLogin(undefined)
+                setMode('import')
+              }}
+            >
+              导入账号
+            </Button>
+          </div>
+        )}
         {mode === 'qr' &&
           (login ? (
             <Status connected />
@@ -330,7 +355,13 @@ function Setup({
         ) : (
           <Button
             className="primary"
-            disabled={busy || !name.trim() || (mode === 'qr' && !login) || (mode === 'import' && !text.trim())}
+            disabled={
+              busy ||
+              !name.trim() ||
+              (definition.type === 'site' && !probe.trim()) ||
+              (mode === 'qr' && !login) ||
+              (mode === 'import' && !text.trim())
+            }
             onClick={() => check.mutate()}
           >
             {busy ? '测试中…' : '测试'}
@@ -349,7 +380,15 @@ function Directory({ directory, exits, close, done }: Modal & { directory: Defin
     (d) => (!type || type === d.type) && [d.name, d.id].some((n) => n.toLowerCase().includes(q.trim().toLowerCase())),
   )
   if (chosen)
-    return <Setup definition={chosen} exits={exits} close={close} done={done} back={() => choose(undefined)} />
+    return (
+      <Setup
+        definition={chosen}
+        exits={chosen.type === 'site' ? ['direct'] : exits}
+        close={close}
+        done={done}
+        back={() => choose(undefined)}
+      />
+    )
   return (
     <Dialog title="添加索引器" close={close}>
       <div className="fields">
@@ -373,7 +412,7 @@ function Directory({ directory, exits, close, done }: Modal & { directory: Defin
             <ArrowRight aria-hidden />
           </Button>
         ))}
-        {type !== 'music' && <Sites query={q} onlySites={type === 'site'} />}
+        {type !== 'music' && <Sites choose={choose} query={q} onlySites={type === 'site'} />}
         {!items.length && type === 'music' && <p>没有匹配的索引器。</p>}
       </div>
     </Dialog>
@@ -408,7 +447,9 @@ function Manage({ source, close, done }: Modal & { source: Source }) {
           </label>
           <div className="row">
             <Status connected={source.connected} />
-            <Button onClick={() => setMode('account')}>{source.connected ? '断开账号' : '连接账号'}</Button>
+            {!source.platform.startsWith('bt:') && (
+              <Button onClick={() => setMode('account')}>{source.connected ? '断开账号' : '连接账号'}</Button>
+            )}
           </div>
           <a className="text-link" href="/?page=exits">
             网络出口 · {source.exit === 'direct' ? '直连' : source.exit} <ArrowRight aria-hidden />
@@ -467,7 +508,7 @@ export function Sources({ selected }: { selected: string | null }) {
       ) : !data ? (
         <Loading />
       ) : !data.sources.length ? (
-        <p className="panel center">还没有索引器，添加后即可搜索音乐。</p>
+        <p className="panel center">还没有索引器，添加后即可搜索。</p>
       ) : (
         <ul className="panel sources">
           {data.sources.map((s) => (
@@ -476,8 +517,9 @@ export function Sources({ selected }: { selected: string | null }) {
               <div>
                 <strong>{s.name}</strong>
                 <span>
-                  {data.directory.find((d) => d.id === s.platform)?.name} · {s.exit === 'direct' ? '直连' : s.exit} ·{' '}
-                  {s.account || '未登录'}
+                  {data.directory.find((d) => d.id === s.platform)?.name ?? s.platform.split(':').at(-1)} ·{' '}
+                  {s.exit === 'direct' ? '直连' : s.exit} ·{' '}
+                  {s.platform.startsWith('bt:') ? '公开站点' : s.account || '未登录'}
                 </span>
               </div>
               <span className={s.enabled ? 'status live' : 'status'}>

@@ -8,11 +8,11 @@
     "/api": {
       "get": {
         "operationId": "getFeed",
-        "summary": "Discover capabilities or search for music",
+        "summary": "Discover capabilities or search for music and public torrents",
         "tags": [
           "Torznab"
         ],
-        "description": "t=caps advertises capabilities. Use t=music or t=search with q or a combination of artist, album and track (1–160 characters). source filters by platform or UUID. indexer selects an exact saved ID. Each item identifies one source, recording and requested quality. Follow enclosure.url to download. A partial response names failed catalogues in X-Failed-Sources.",
+        "description": "t=caps advertises capabilities. Use t=music or t=search with q or a combination of artist, album and track (1–160 characters). source filters by platform or UUID. indexer selects an exact saved ID. t=search includes public trackers. cat accepts comma-separated Torznab category IDs. Torrent items carry available details, date, byte size, categories, seeders, leechers and magneturl. t=music returns recordings at the requested quality. Follow enclosure.url to download. A partial response names failed catalogues in X-Failed-Sources.",
         "security": [
           {
             "clientKey": []
@@ -97,6 +97,15 @@
             "required": false
           },
           {
+            "name": "cat",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9]{4}(,[0-9]{4}){0,30}$"
+            },
+            "required": false
+          },
+          {
             "name": "quality",
             "in": "query",
             "schema": {
@@ -133,7 +142,7 @@
         ],
         "responses": {
           "200": {
-            "description": "Capabilities or audio releases",
+            "description": "Capabilities or releases",
             "headers": {
               "Request-Id": {
                 "schema": {
@@ -335,7 +344,7 @@
       "get": {
         "security": [],
         "operationId": "getAudio",
-        "summary": "Fetch an authorized recording",
+        "summary": "Fetch an authorized recording, torrent or magnet redirect",
         "tags": [
           "Delivery"
         ],
@@ -360,7 +369,7 @@
         ],
         "responses": {
           "200": {
-            "description": "Full recording",
+            "description": "Recording or torrent",
             "headers": {
               "Request-Id": {
                 "schema": {
@@ -385,7 +394,8 @@
             },
             "content": {
               "audio/*": {},
-              "application/octet-stream": {}
+              "application/octet-stream": {},
+              "application/x-bittorrent": {}
             }
           },
           "206": {
@@ -420,6 +430,21 @@
             "content": {
               "audio/*": {},
               "application/octet-stream": {}
+            }
+          },
+          "302": {
+            "description": "Magnet URI",
+            "headers": {
+              "Request-Id": {
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Location": {
+                "schema": {
+                  "type": "string"
+                }
+              }
             }
           },
           "401": {

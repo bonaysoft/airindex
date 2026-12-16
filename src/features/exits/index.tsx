@@ -134,7 +134,7 @@ export function Exits() {
             </header>
             <ul className="panel">
               {data.sources.map((source) => (
-                <Assignment key={source.id} source={source} exits={data.exits} />
+                <Assignment key={source.id} source={source} exits={source.directOnly ? ['direct'] : data.exits} />
               ))}
             </ul>
           </section>

@@ -1,10 +1,18 @@
 import { useQuery } from '@tanstack/react-query'
 import { useState } from 'react'
-import { accessLabels, catalog, matches, reasons } from '../../../shared/catalog'
-import { request } from '../../shared/api'
+import { accessLabels, catalog, matches, platformId, reasons } from '../../../shared/catalog'
+import { type Definition, request } from '../../shared/api'
 import { Button, Loading, Problem } from '../../shared/ui'
 
-export function Sites({ query, onlySites }: { query: string; onlySites: boolean }) {
+export function Sites({
+  query,
+  onlySites,
+  choose,
+}: {
+  query: string
+  onlySites: boolean
+  choose: (d: Definition) => void
+}) {
   const [access, setAccess] = useState('')
   const [limit, setLimit] = useState(20)
   const { data, error, refetch } = useQuery({
@@ -33,7 +41,11 @@ export function Sites({ query, onlySites }: { query: string; onlySites: boolean 
           ))}
         </select>
       )}
-      <small role="status">{sites.length ? `${sites.length} 个站点 · 仅供查看` : '没有匹配的站点。'}</small>
+      <small role="status">
+        {sites.length
+          ? `${sites.length} 个站点 · ${sites.filter((g) => g.some((i) => i.reason === 'supported')).length} 个可添加`
+          : '没有匹配的站点。'}
+      </small>
       {sites.slice(0, limit).map((group) => {
         const site = group[0]
         return (
@@ -51,6 +63,12 @@ export function Sites({ query, onlySites }: { query: string; onlySites: boolean 
                   <br />
                   {item.path} · {accessLabels[item.access]} · {reasons[item.reason]}
                 </small>
+                {item.reason === 'supported' && (
+                  <Button onClick={() => choose({ id: platformId(item), name: item.name, type: 'site', qr: false })}>
+                    添加 {item.source.split('/')[0]}
+                    {item.version ? ' v' + item.version : ''}
+                  </Button>
+                )}
               </div>
             ))}
           </details>

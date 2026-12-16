@@ -1,6 +1,7 @@
 import { HTTPException } from 'hono/http-exception'
 import { z } from 'zod'
 import { type C, open, random, seal } from './auth'
+import { searchSite } from './cardigann'
 import { music } from './definitions'
 import { exitInput, withExit } from './network'
 import type { ConnectedMusicAccount } from './providers'
@@ -30,7 +31,7 @@ export async function connection(c: C, row: Row) {
 }
 export async function view(c: C, row: Row) {
   const profile = (await connection(c, row))?.profile
-  const authModes = music(row.platform).platform.accountAuth?.modes
+  const authModes = row.platform.startsWith('bt:') ? undefined : music(row.platform).platform.accountAuth?.modes
   return {
     id: row.id,
     platform: row.platform,
@@ -50,6 +51,7 @@ const draft = exitInput.extend({
   platform: z.string(),
   name,
   account: z.unknown().optional(),
+  probe: z.string().trim().min(1).max(160).optional(),
   login: z.string().optional(),
 })
 type Tested = { id: string; platform: string; exit: string; name: string; credentials: string | null; exp: number }
@@ -59,7 +61,22 @@ function uuid7() {
   return `${time.slice(0, 8)}-${time.slice(8)}-7${uuid.slice(15)}`
 }
 export async function testIndexer(c: C) {
-  const { platform, exit, name, account, login } = draft.parse(await c.req.json())
+  const { platform, exit, name, account, login, probe } = draft.parse(await c.req.json())
+  if (platform.startsWith('bt:')) {
+    if (exit !== 'direct' || login !== undefined || account !== undefined) throw new HTTPException(400)
+    const results = await searchSite(platform, probe ?? 'Ubuntu', [], true)
+    if (!results.length) throw new HTTPException(502)
+    return {
+      token: await seal(c, 'tested', {
+        id: uuid7(),
+        platform,
+        exit,
+        name,
+        credentials: null,
+        exp: Date.now() + 600000,
+      }),
+    }
+  }
   const definition = music(platform)
   return withExit(c, exit, async () => {
     let value: Connection | null = null

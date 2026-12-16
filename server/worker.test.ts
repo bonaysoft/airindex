@@ -430,3 +430,114 @@ test('[spec: indexers/add] scanned credentials stay private and tied to the test
   expect(saved).toMatchObject({ account: 'Scanned', exit: 'home' })
   expect(JSON.stringify(saved)).not.toMatch(/private-id|scan-secret/)
 })
+
+const linux = 'bt:Jackett:0:linuxtracker'
+const archive = 'bt:Prowlarr:11:internetarchive'
+const hash = '1234567890abcdef1234567890abcdef12345678'
+const html =
+  '<table class="torrent-table"><tbody><tr><td><a class="torrent-name" href="/torrents/' +
+  hash +
+  '/">Ubuntu</a></td><td><span class="category-badge">Ubuntu</span></td><td>Oct 30, 2026</td><td>2 MiB</td><td class="seeds">3</td><td class="leeches">0</td></tr></tbody></table>'
+const docs = {
+  response: {
+    docs: [
+      {
+        identifier: 'bunny',
+        title: 'Big Buck Bunny',
+        mediatype: 'movies',
+        item_size: 100,
+        publicdate: '2021-10-18T08:30:29Z',
+      },
+    ],
+  },
+}
+const torrent = 'd4:infod6:lengthi1e4:name1:x12:piece lengthi1e6:pieces20:12345678901234567890ee'
+async function trackers() {
+  const { cookie, key } = await fresh()
+  const upstream = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+    const url = new URL(String(input))
+    if (url.hostname === 'linuxtracker.org') return new Response(html)
+    if (url.pathname === '/advancedsearch.php') return Response.json(docs)
+    return new Response(torrent)
+  })
+  async function save(platform: string) {
+    const test = await call('/admin/indexer-tests', { platform, name: platform, exit: 'direct' }, '', cookie)
+    expect(test.status).toBe(200)
+    const result = await call('/admin/indexers', await test.json(), '', cookie)
+    expect(result.status).toBe(201)
+    return ((await result.json()) as { id: string }).id
+  }
+  return { cookie, key, upstream, save }
+}
+test('[spec: public-trackers/add] each pinned origin can produce an independent tested instance', async () => {
+  const { cookie, save, upstream } = await trackers()
+  try {
+    const id = await save(linux)
+    expect(await save(archive)).not.toBe(id)
+    expect(await (await call('/admin/sources', undefined, '', cookie)).json()).toMatchObject({
+      sources: expect.arrayContaining([
+        expect.objectContaining({ platform: linux, search: true }),
+        expect.objectContaining({ platform: archive, search: true }),
+      ]),
+    })
+    for (const extra of [{ account: ['private'] }, { exit: 'lan' }, { login: 'token' }])
+      expect(
+        (await call('/admin/indexer-tests', { platform: linux, name: 'test', exit: 'direct', ...extra }, '', cookie))
+          .status,
+      ).toBe(400)
+    expect(upstream).toHaveBeenCalledTimes(2)
+  } finally {
+    upstream.mockRestore()
+  }
+})
+test('[spec: public-trackers/results] return actual fields, signed delivery, omit constant counts, revoke on disable', async () => {
+  const { cookie, key, save, upstream } = await trackers()
+  try {
+    const id = await save(linux)
+    await save(archive)
+    const feed = await (await call('/api?t=search&q=Ubuntu&cat=4000', undefined, key)).text()
+    for (const value of [
+      'Ubuntu',
+      'Fri, 30 Oct 2026 07:00:00 GMT',
+      '2097152',
+      '4020',
+      'name="seeders" value="3"',
+      'name="leechers" value="0"',
+      'https://linuxtracker.org/torrents/' + hash,
+    ])
+      expect(feed).toContain(value)
+    const path = new URL(/enclosure url="([^"]+)"/.exec(feed)![1]).pathname
+    expect((await call(path)).headers.get('location')).toBe('magnet:?xt=urn:btih:' + hash)
+    await change(cookie, id, false)
+    expect((await call(path)).status).toBe(410)
+    const page = await (await call('/api?t=search&q=Big%20Buck%20Bunny&cat=2000', undefined, key)).text()
+    expect(page).not.toContain('seeders')
+    expect(page).not.toContain('leechers')
+    expect(page).toContain('Big Buck Bunny')
+    const href = new URL(/enclosure url="([^"]+)"/.exec(page)![1]).pathname
+    expect(await (await call(href)).text()).toBe(torrent)
+    upstream.mockResolvedValueOnce(new Response('<html>Error</html>'))
+    expect((await call(href)).status).toBe(502)
+  } finally {
+    upstream.mockRestore()
+  }
+})
+test('[spec: public-trackers/boundary] isolate failures without sending client headers or following a private redirect', async () => {
+  const { key, save, upstream } = await trackers()
+  try {
+    const id = await save(linux)
+    await save(archive)
+    upstream.mockImplementation(async (input, init) => {
+      expect(init?.redirect).toBe('manual')
+      expect([...new Headers(init?.headers).keys()]).toEqual([])
+      if (String(input).startsWith('https://linuxtracker.org/')) return Response.redirect('https://127.0.0.1/')
+      return Response.json(docs)
+    })
+    const result = await call('/api?t=search&q=bunny', undefined, key)
+    expect(result.headers.get('X-Failed-Sources')).toBe(id)
+    expect(await result.text()).toContain('Big Buck Bunny')
+    expect(upstream).toHaveBeenCalledTimes(4)
+  } finally {
+    upstream.mockRestore()
+  }
+})
