@@ -12,7 +12,7 @@ const song = {
   album: { name: '叶惠美' },
   interval: 269,
 }
-const track = { id: mid, title: '晴天', artists: ['周杰伦'], album: '叶惠美', durationMs: 269000 }
+const track = { id: mid, title: '晴天', artists: ['周杰伦'], album: '叶惠美', durationMs: 269000, qualities: [] }
 const rpc = (data: unknown) => Response.json({ code: 0, req: { code: 0, data } })
 const desktop = (list: unknown[]) => rpc({ body: { song: { list } } })
 const publicSongs = (itemlist: unknown[]) => Response.json({ code: 0, data: { song: { itemlist } } })
@@ -46,7 +46,10 @@ describe('QQ Music search', () => {
       .mockRejectedValueOnce(new Error('Offline'))
     vi.stubGlobal('fetch', fetch)
     const term = '晴天 & +?'
-    expect(await searchQQ(account, term)).toEqual([track, { id: next, title: '歌', artists: ['甲', '乙'] }])
+    expect(await searchQQ(account, term)).toEqual([
+      track,
+      { id: next, title: '歌', artists: ['甲', '乙'], qualities: [] },
+    ])
     const [url, init] = fetch.mock.calls[1]!
     expect(new URL(String(url)).searchParams.get('key')).toBe(term)
     expect(new Headers(init?.headers).has('cookie')).toBe(false)
@@ -83,6 +86,51 @@ describe('QQ Music search', () => {
     expect(await searchQQ(null, `qqmusic:track:${mid}`)).toEqual([track])
     expect(await searchQQ(null, '001RkhxD1qzbNx')).toEqual([])
     expect(JSON.parse(String(fetch.mock.calls[0]?.[1]?.body)).req.param).toEqual({ song_mid: mid })
+  })
+
+  it('[spec: music/search-retrievable] offers each song only at the files the account may retrieve', async () => {
+    const free = { ...song, file: { media_mid: 'free0000000001', size_128mp3: 1, size_320mp3: 2, size_flac: 3 } }
+    const paid = { ...song, mid: '001RkhxD1qzbNx', file: { media_mid: 'paid0000000001', size_128mp3: 1, size_flac: 0 } }
+    const trial = { ...song, mid: '002RkhxD1qzbNx', file: { media_mid: 'tria0000000001', size_128mp3: 1 } }
+    const granted = (filename: string) => ({ songmid: mid, result: 0, purl: `${filename}?vkey=fake` })
+    const fetch = vi
+      .fn<typeof globalThis.fetch>()
+      .mockResolvedValueOnce(desktop([free, paid, trial]))
+      .mockResolvedValueOnce(
+        rpc({
+          midurlinfo: [
+            granted('M500free0000000001.mp3'),
+            granted('M800free0000000001.mp3'),
+            { songmid: mid, result: 104003, purl: '' },
+            { songmid: paid.mid, result: 104003, purl: '' },
+            { ...granted('M500tria0000000001.mp3'), pneed: 1 },
+          ],
+        }),
+      )
+    vi.stubGlobal('fetch', fetch)
+    expect((await searchQQ(account, '晴天')).map(({ id, qualities }) => [id, qualities])).toEqual([
+      [mid, ['standard', 'exhigh']],
+      [paid.mid, []],
+      [trial.mid, []],
+    ])
+    const body = JSON.parse(String(fetch.mock.calls[1]?.[1]?.body))
+    expect(body.req).toMatchObject({ method: 'UrlGetVkey', param: { uin: account.musicId } })
+    expect(body.req.param.filename).toEqual([
+      'M500free0000000001.mp3',
+      'M800free0000000001.mp3',
+      'F000free0000000001.flac',
+      'M500paid0000000001.mp3',
+      'M500tria0000000001.mp3',
+    ])
+  })
+
+  it('[spec: music/search-retrievable] offers nothing to retrieve without a signed-in account', async () => {
+    const fetch = vi
+      .fn<typeof globalThis.fetch>()
+      .mockResolvedValueOnce(rpc({ track_info: { ...song, file: { media_mid: 'free0000000001', size_128mp3: 1 } } }))
+    vi.stubGlobal('fetch', fetch)
+    expect(await searchQQ(null, mid)).toEqual([track])
+    expect(fetch).toHaveBeenCalledTimes(1)
   })
 
   it('distinguishes a genuine miss from a malformed reply or an upstream refusal', async () => {

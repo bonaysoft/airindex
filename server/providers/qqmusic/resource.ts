@@ -10,7 +10,7 @@ import { type QqMusicConnection, qqMusicCall, qqMusicUnavailable, signedOut, son
 
 const NO_PERMISSION = 104003
 
-const FILES = {
+export const FILES = {
   standard: { prefix: 'M500', extension: 'mp3', contentType: 'audio/mpeg', size: 'size_128mp3' },
   exhigh: { prefix: 'M800', extension: 'mp3', contentType: 'audio/mpeg', size: 'size_320mp3' },
   lossless: { prefix: 'F000', extension: 'flac', contentType: 'audio/flac', size: 'size_flac' },
