@@ -74,7 +74,9 @@ test('[spec: music/retrieve] stream authorized audio and refuse tampering', asyn
   const feed = await (await call('/api?t=music&q=Song')).text()
   const url = new URL(feed.match(/enclosure url="([^"]+)"/)?.[1] ?? '')
   expect((await call(`${url.pathname}x`)).status).toBe(401)
-  const upstream = vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response('audio'))
+  const upstream = vi
+    .spyOn(globalThis, 'fetch')
+    .mockResolvedValue(new Response('audio', { headers: { 'Content-Type': 'audio/mpeg' } }))
   try {
     expect(await (await call(url.pathname, undefined, '')).text()).toBe('audio')
     await call('/v1/netease/import', { account: ['secret'] })
@@ -104,6 +106,25 @@ test('[spec: music/admin] start PKCE with Workers-compatible redirect handling',
     expect(response.status).toBe(302)
     expect(response.headers.get('location')).toContain('code_challenge_method=S256')
     expect(fetcher).toHaveBeenCalledWith(origin + '/.well-known/openid-configuration', { redirect: 'manual' })
+  } finally {
+    fetcher.mockRestore()
+  }
+})
+
+test('[spec: music/selection] fresh grant selects lossless and keeps platform URL private', async () => {
+  const cookie =
+    '__Host-index=' + (await seal({ env } as C, 'owner', { name: 'Owner', sub: 'owner', exp: Date.now() / 1000 + 600 }))
+  const input = { source: 'netease', trackId: '42', quality: 'lossless' }
+  expect((await call('/admin/tracks', input)).status).toBe(401)
+  const response = await call('/admin/tracks', input, '', cookie)
+  expect(response.status).toBe(200)
+  const data = (await response.json()) as { url: string }
+  expect(provider.resolve).toHaveBeenCalledWith({ trackId: '42', quality: 'lossless' })
+  expect(data.url).toMatch(/^https:\/\/example\.org\/dl\//)
+  expect(data.url).not.toContain('recording')
+  const fetcher = vi.spyOn(globalThis, 'fetch').mockResolvedValue(Response.json({ error: 'Access denied' }))
+  try {
+    expect((await call(new URL(data.url).pathname)).status).toBe(502)
   } finally {
     fetcher.mockRestore()
   }

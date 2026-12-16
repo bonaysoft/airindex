@@ -35,3 +35,15 @@ Feature: Find music and retrieve an authorized full recording
     Given an authorized administrator
     When they search the catalogue and inspect a source
     Then they can download a result and configure the client connection
+
+  @music/reconnect
+  Scenario: Continue a QR session after an intermittent upstream error
+    Given a listener is waiting for scan confirmation
+    When a transient upstream failure interrupts polling
+    Then the same QR session can continue within a bounded number of attempts
+
+  @music/selection
+  Scenario: Resolve a recording at the selected quality
+    Given a listener has found a recording
+    When they choose its quality and request a download
+    Then a fresh link opens for that recording or the reason it cannot be retrieved is shown

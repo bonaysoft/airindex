@@ -1,7 +1,16 @@
-import { useQuery } from '@tanstack/react-query'
-import { ArrowRight, Disc3, Download, Search } from 'lucide-react'
-import { type Source, searchQuery, sourcesQuery } from '../../shared/api'
-import { Loading, Problem, Status } from '../../shared/ui'
+import { useMutation, useQuery } from '@tanstack/react-query'
+import { ArrowRight, Disc3, Download, LoaderCircle, Search } from 'lucide-react'
+import { useState } from 'react'
+import {
+  type Quality,
+  quality,
+  resolveTrack,
+  type Source,
+  searchQuery,
+  sourcesQuery,
+  type Track,
+} from '../../shared/api'
+import { Button, Loading, Problem, Status } from '../../shared/ui'
 
 function time(ms?: number | null) {
   if (!ms || ms <= 0) return '—'
@@ -9,7 +18,43 @@ function time(ms?: number | null) {
   return `${Math.floor(seconds / 60)}∶${String(seconds % 60).padStart(2, '0')}`
 }
 
-function Results({ q, sources }: { q: string; sources: Source[] }) {
+const qualities: Record<Quality, string> = { standard: '标准', exhigh: '极高', lossless: '无损', hires: 'Hi-Res' }
+function Result({ track, source, selected }: { track: Track; source: string; selected: Quality }) {
+  const download = useMutation({
+    mutationFn: () => resolveTrack(track, selected),
+    gcTime: 0,
+    onSuccess: ({ url }) => {
+      const link = document.createElement('a')
+      link.href = url
+      link.download = ''
+      link.click()
+    },
+  })
+  return (
+    <li className="track">
+      <Disc3 className="art" aria-hidden />
+      <div>
+        <strong>{track.title}</strong>
+        <span>{track.artists.join(' / ')}</span>
+      </div>
+      <span className="album">{track.album ?? '—'}</span>
+      <span className="platform">{source}</span>
+      <time>{time(track.durationMs)}</time>
+      <Button
+        className="icon"
+        aria-label={`下载 ${track.title}`}
+        title={`下载 · ${qualities[selected]}`}
+        disabled={download.isPending}
+        onClick={() => download.mutate()}
+      >
+        {download.isPending ? <LoaderCircle className="spin" aria-hidden /> : <Download aria-hidden />}
+      </Button>
+      {download.error && <Problem error={download.error} />}
+    </li>
+  )
+}
+
+function Results({ q, sources, selected }: { q: string; sources: Source[]; selected: Quality }) {
   const { data, error, refetch, isFetching } = useQuery(searchQuery(q))
   return (
     <section>
@@ -28,19 +73,12 @@ function Results({ q, sources }: { q: string; sources: Source[] }) {
       ) : (
         <ul className="panel results">
           {data.items.map((track) => (
-            <li className="track" key={`${track.source}/${track.id}`}>
-              <Disc3 className="art" aria-hidden />
-              <div>
-                <strong>{track.title}</strong>
-                <span>{track.artists.join(' / ')}</span>
-              </div>
-              <span className="album">{track.album ?? '—'}</span>
-              <span className="platform">{sources.find((s) => s.id === track.source)?.name ?? track.source}</span>
-              <time>{time(track.durationMs)}</time>
-              <a className="btn icon" aria-label={`下载 ${track.title}`} title="下载" download href={track.url}>
-                <Download aria-hidden />
-              </a>
-            </li>
+            <Result
+              key={`${track.source}/${track.id}/${selected}`}
+              track={track}
+              selected={selected}
+              source={sources.find((s) => s.id === track.source)?.name ?? track.source}
+            />
           ))}
         </ul>
       )}
@@ -48,7 +86,15 @@ function Results({ q, sources }: { q: string; sources: Source[] }) {
   )
 }
 
-export function SearchPage({ q }: { q: string }) {
+export function SearchPage({ q, initialQuality }: { q: string; initialQuality: Quality }) {
+  const [selected, setSelected] = useState(initialQuality)
+  function changeQuality(value: string) {
+    const current = quality.parse(value)
+    const url = new URL(location.href)
+    url.searchParams.set('quality', current)
+    history.replaceState(history.state, '', url)
+    setSelected(current)
+  }
   const { data, error, refetch } = useQuery(sourcesQuery)
   const searchable = data?.sources.filter((s) => s.search)
   return (
@@ -59,6 +105,7 @@ export function SearchPage({ q }: { q: string }) {
         <search>
           <form action="/" method="get">
             <Search aria-hidden />
+            <input type="hidden" name="quality" value={selected} />
             <input
               type="search"
               name="q"
@@ -74,22 +121,34 @@ export function SearchPage({ q }: { q: string }) {
             </button>
           </form>
         </search>
-        {searchable && (
-          <p>
-            {searchable.length ? (
-              `搜索范围 · ${searchable.map((s) => s.name).join('、')}`
-            ) : (
-              <a href="/?page=sources">连接支持搜索的音源 →</a>
-            )}
-          </p>
-        )}
+        <div className="row search-meta">
+          {searchable && (
+            <p>
+              {searchable.length ? (
+                `搜索范围 · ${searchable.map((s) => s.name).join('、')}`
+              ) : (
+                <a href="/?page=sources">连接支持搜索的音源 →</a>
+              )}
+            </p>
+          )}
+          <label>
+            音质
+            <select name="quality" value={selected} onChange={(e) => changeQuality(e.currentTarget.value)}>
+              {quality.options.map((v) => (
+                <option key={v} value={v}>
+                  {qualities[v]}
+                </option>
+              ))}
+            </select>
+          </label>
+        </div>
       </section>
       {error ? (
         <Problem error={error} retry={refetch} />
       ) : !data ? (
         <Loading />
       ) : q && searchable?.length ? (
-        <Results q={q} sources={data.sources} />
+        <Results q={q} sources={data.sources} selected={selected} />
       ) : (
         <section>
           <header className="row">

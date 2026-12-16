@@ -8,9 +8,22 @@ import { connect, login, loginBody, session, sources } from './sources'
 import { download, find, index, resolve, track } from './tracks'
 
 const app = new Hono<Env>()
+const problems: Record<string, string> = {
+  membership_required: '此曲需要有效会员。',
+  purchase_required: '此曲需要单独购买。',
+  trial_only: '当前账号只能试听，无法下载完整文件。',
+  region_restricted: '此曲在当前地区不可用。',
+  authentication_required: '请先连接音源或重新登录。',
+  removed_or_unlicensed: '此曲已下架或暂未获授权。',
+  risk_control: '平台暂时限制了访问，请稍后重试。',
+  rate_limited: '请求过于频繁，请稍后再试。',
+}
 app.onError((e, c) => {
   if (e instanceof MusicResourceUnavailableError)
-    return c.json({ error: 'Track unavailable', availability: e.availability }, 409)
+    return c.json(
+      { error: problems[e.availability.reason ?? ''] ?? '当前音源无法提供完整歌曲。', availability: e.availability },
+      409,
+    )
   const status = e instanceof HTTPException ? e.status : e instanceof z.ZodError || e instanceof SyntaxError ? 400 : 502
   return c.json(
     {
@@ -32,6 +45,7 @@ app.onError((e, c) => {
 app.use('*', bodyLimit({ maxSize: 256 * 1024 }))
 app.use('*', async (c, next) => {
   const path = c.req.path
+  c.header('Request-Id', crypto.randomUUID())
   c.header('Cache-Control', 'private, no-store')
   c.header('Referrer-Policy', 'no-referrer')
   c.header('X-Content-Type-Options', 'nosniff')
@@ -65,6 +79,13 @@ app.delete('/admin/keys/:id', async (c) => {
   return c.json({ ok: true })
 })
 app.get('/admin/sources', async (c) => c.json({ sources: await sources(c) }))
+app.post('/admin/tracks', async (c) => {
+  const { source, title, ...input } = track
+    .extend({ source: z.string(), title: z.string().max(512).optional() })
+    .parse(await c.req.json())
+  const resource = await resolve(c, source, input, title)
+  return c.json({ url: resource.url, quality: resource.quality })
+})
 app.get('/admin/search', async (c) => c.json({ items: await find(c) }))
 app.delete('/admin/sources/:id', async (c) => {
   await c.env.DB.prepare('DELETE FROM sources WHERE id=?').bind(c.req.param('id')).run()

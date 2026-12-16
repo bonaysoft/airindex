@@ -2,6 +2,7 @@ import { z } from 'zod'
 import { Clients } from '../features/clients'
 import { SearchPage } from '../features/search'
 import { Sources } from '../features/sources'
+import { quality } from '../shared/api'
 
 const params = new URLSearchParams(location.search)
 export const route = z.enum(['search', 'sources', 'clients']).safeParse(params.get('page') ?? 'search').data
@@ -13,7 +14,8 @@ export function ConsoleRoute({ endpoint }: { endpoint: string }) {
     .trim()
     .max(160)
     .safeParse(params.get('q') ?? '')
-  if (!route || !q.success)
+  const selected = quality.safeParse(params.get('quality') ?? 'standard')
+  if (!route || !q.success || !selected.success)
     return (
       <>
         <h1>链接无效</h1>
@@ -22,5 +24,5 @@ export function ConsoleRoute({ endpoint }: { endpoint: string }) {
         </a>
       </>
     )
-  return <SearchPage q={q.data} />
+  return <SearchPage q={q.data} initialQuality={selected.data} />
 }

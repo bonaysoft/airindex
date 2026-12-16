@@ -1,3 +1,4 @@
+import { XMLBuilder } from 'fast-xml-parser'
 import { HTTPException } from 'hono/http-exception'
 import { z } from 'zod'
 import { identity } from '../shared/identity'
@@ -22,10 +23,10 @@ async function link(c: C, data: Omit<Ticket, 'exp'>) {
   const token = await seal(c, 'track', { ...data, exp: Date.now() + 900000 })
   return new URL(`/dl/${token}`, c.req.url).href
 }
-export async function resolve(c: C, id: string, input: Track) {
+export async function resolve(c: C, id: string, input: Track, title?: string) {
   const { provider, generation } = await session(c, id)
   const resource = await provider.resolve(input)
-  return { ...resource, headers: {}, url: await link(c, { id, input, generation, resource }) }
+  return { ...resource, headers: {}, url: await link(c, { id, input, generation, resource, title }) }
 }
 export async function download(c: C) {
   const ticket = await open<Ticket>(c, 'track', c.req.param('token') ?? '')
@@ -37,7 +38,8 @@ export async function download(c: C) {
   const range = c.req.header('Range')
   if (range) headers.set('Range', range)
   const audio = await fetch(r.url, { headers, method: c.req.method, redirect: 'manual' })
-  if (!audio.ok) {
+  const mime = audio.headers.get('content-type')?.split(';')[0]?.toLowerCase()
+  if (!audio.ok || mime?.startsWith('text/') || mime === 'application/json' || mime === 'application/xml') {
     await audio.body?.cancel()
     throw new HTTPException(audio.status === 416 ? 416 : 502)
   }
@@ -76,34 +78,47 @@ export async function find(c: C) {
     })),
   )
 }
-const xmlEscape = (s: string) =>
-  s.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;').replaceAll('"', '&quot;')
+const xml = new XMLBuilder({ ignoreAttributes: false, suppressEmptyNode: true })
+const attribute = (name: string, value: string) => ({ '@_name': name, '@_value': value })
 export async function index(c: C) {
   const t = c.req.query('t')
   if (t === 'caps')
     return c.body(
-      '<caps><searching><search available="yes" supportedParams="q"/><music-search available="yes" supportedParams="q,artist,album,track"/></searching><categories><category id="3000" name="Audio"/></categories></caps>',
+      xml.build({
+        caps: {
+          searching: {
+            search: { '@_available': 'yes', '@_supportedParams': 'q' },
+            'music-search': { '@_available': 'yes', '@_supportedParams': 'q,artist,album,track' },
+          },
+          categories: { category: { '@_id': 3000, '@_name': 'Audio' } },
+        },
+      }),
       200,
       { 'Content-Type': 'application/xml' },
     )
   if (t !== 'music' && t !== 'search') throw new HTTPException(400)
   const items = await find(c)
-  const xml = items
-    .map(
-      (v) =>
-        '<item><title>' +
-        xmlEscape(`${v.artists.join(', ')} - ${v.title}`) +
-        '</title><guid isPermaLink="false">' +
-        identity(v.source, v.id) +
-        '</guid><enclosure url="' +
-        xmlEscape(v.url) +
-        '" type="audio/mpeg"/><torznab:attr name="category" value="3000"/><torznab:attr name="protocol" value="http"/></item>',
-    )
-    .join('')
+  const quality = track.shape.quality.parse(c.req.query('quality'))
+  const mime = quality === 'hires' || quality === 'lossless' ? 'audio/flac' : 'audio/mpeg'
+  const channel = {
+    title: 'Music',
+    link: new URL('/', c.req.url).href,
+    description: 'Music search',
+    item: items.map((v) => ({
+      title: [v.artists.join(', '), v.title].filter(Boolean).join(' - '),
+      guid: { '@_isPermaLink': 'false', '#text': identity(v.source, v.id) },
+      enclosure: { '@_url': v.url, '@_type': mime },
+      'torznab:attr': [
+        attribute('category', '3000'),
+        attribute('protocol', 'http'),
+        attribute('artist', v.artists.join(', ')),
+        attribute('album', v.album ?? ''),
+        attribute('quality', quality),
+      ],
+    })),
+  }
   return c.body(
-    '<rss version="2.0" xmlns:torznab="http://torznab.com/schemas/2015/feed"><channel><title>Music</title>' +
-      xml +
-      '</channel></rss>',
+    xml.build({ rss: { '@_version': '2.0', '@_xmlns:torznab': 'http://torznab.com/schemas/2015/feed', channel } }),
     200,
     { 'Content-Type': 'application/rss+xml; charset=utf-8' },
   )

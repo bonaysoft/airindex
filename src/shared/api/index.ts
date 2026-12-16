@@ -68,6 +68,19 @@ const track = z.object({
     return url.origin === location.origin && url.protocol === location.protocol && url.pathname.startsWith('/dl/')
   }),
 })
+export const quality = z.enum(['standard', 'exhigh', 'lossless', 'hires'])
+export type Quality = z.infer<typeof quality>
+export type Track = z.infer<typeof track>
+export async function resolveTrack(item: Pick<Track, 'source' | 'id' | 'durationMs' | 'title'>, selected: Quality) {
+  return request('/admin/tracks', track.pick({ url: true }), 'POST', {
+    source: item.source,
+    trackId: item.id,
+    title: item.title,
+    quality: selected,
+    durationMs: item.durationMs ?? undefined,
+  })
+}
+
 const results = z.object({ items: z.array(track) })
 export const searchQuery = (q: string) =>
   queryOptions({
@@ -104,6 +117,30 @@ const auth = z.discriminatedUnion('status', [
   z.object({ status: z.literal('failed') }),
 ])
 export const startAuth = (id: string, signal: AbortSignal) => request(`${path(id)}/auth`, auth, 'POST', {}, signal)
-export const pollAuth = (id: string, state: string, signal: AbortSignal) =>
-  request(`${path(id)}/poll`, auth, 'POST', { state }, signal)
+function delay(signal: AbortSignal) {
+  return new Promise<void>((resolve, reject) => {
+    signal.throwIfAborted()
+    function cancel() {
+      clearTimeout(timer)
+      reject(signal.reason)
+    }
+    const timer = setTimeout(() => {
+      signal.removeEventListener('abort', cancel)
+      resolve()
+    }, 2500)
+    signal.addEventListener('abort', cancel, { once: true })
+  })
+}
+
+export async function pollAuth(id: string, state: string, signal: AbortSignal) {
+  for (let attempt = 0; ; attempt++) {
+    signal.throwIfAborted()
+    try {
+      return await request(`${path(id)}/poll`, auth, 'POST', { state }, signal)
+    } catch (error) {
+      if (attempt >= 2 || !(error instanceof RequestError) || ![502, 503, 504].includes(error.status)) throw error
+      await delay(signal)
+    }
+  }
+}
 export const logout = () => request('/auth/logout', z.object({ ok: z.literal(true) }), 'POST')
