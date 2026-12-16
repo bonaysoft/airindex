@@ -8,23 +8,11 @@ import { inspect, maxBytes } from '../server/cardigann/inspect.ts'
 import { compile } from '../server/cardigann/rules.ts'
 import { catalog, platformId } from '../shared/catalog.ts'
 
-const releases = [
-  {
-    source: 'Jackett/Jackett',
-    revision: '41885e31d1bb89aca04fd5fcb3f5560e1e9f91da',
-    sha256: 'e1716d135bd2ea15046d3a918e8ac97ee195dbee22236cca06a4200ff950594f',
-    count: 592,
-  },
-  {
-    source: 'Prowlarr/Indexers',
-    revision: '84efb4528e4121d43a692200a43c6be836dd8376',
-    sha256: '02ac4e39a32ee0a9ddcc7a09f20866d5c24614806439b3dddf82f6aa370b7a14',
-    count: 587,
-  },
-]
+import lock from '../trackers.lock.json' with { type: 'json' }
+export const releases = lock.releases
 const hash = (bytes) => createHash('sha256').update(bytes).digest('hex')
 
-async function download({ source, revision }) {
+export async function download({ source, revision }) {
   const response = await fetch('https://codeload.github.com/' + source + '/tar.gz/' + revision, {
     signal: AbortSignal.timeout(60000),
   })
@@ -68,10 +56,11 @@ export async function inventory({ source, revision, sha256, count }, bytes, code
     for await (const chunk of file) chunks.push(chunk)
     const body = Buffer.concat(chunks)
     try {
-      let rule, problem
+      let rule, problem, patched
       const version = Number(match[1] ?? 0)
       const meta = inspect(body, (raw) => {
-        const { input, policy } = registry.apply(raw, source, version)
+        const { input, policy, original } = registry.apply(raw, source, version)
+        patched = original
         rule = compile(
           input,
           (reason, diagnostic) => {
@@ -84,6 +73,7 @@ export async function inventory({ source, revision, sha256, count }, bytes, code
       })
       entries.push({
         ...meta,
+        patched,
         ...problem,
         probe: rule?.probe,
         route: rule?.route,
@@ -102,7 +92,8 @@ export async function inventory({ source, revision, sha256, count }, bytes, code
       throw Error(path, { cause: error })
     }
   }
-  if (!count || entries.length !== count) throw Error(source + ' unexpected count ' + entries.length)
+  if (!entries.length || (count !== undefined && entries.length !== count))
+    throw Error(source + ' unexpected count ' + entries.length)
   return entries
 }
 
@@ -133,11 +124,11 @@ export function summarize(batches) {
   return catalog.parse({ releases: reports, sites })
 }
 
-export async function update(dir, load = download) {
+export async function buildCatalog(pins, load = download) {
   const codes = new Map()
   const batches = []
   const registry = adapters()
-  for (const pin of releases) batches.push({ pin, entries: await inventory(pin, await load(pin), codes, registry) })
+  for (const pin of pins) batches.push({ pin, entries: await inventory(pin, await load(pin), codes, registry) })
   registry.verify()
   const data = summarize(batches)
   const rules = Object.fromEntries(
@@ -148,6 +139,13 @@ export async function update(dir, load = download) {
       mapping.code = codes.get(mapping.cat)
       if (!mapping.code) throw Error('Unknown category ' + mapping.cat)
     }
+  return { data, rules, batches }
+}
+
+export async function update(dir, load = download) {
+  if (!releases.every((pin) => Number.isSafeInteger(pin.count) && pin.count > 0))
+    throw Error('Unverified definition count')
+  const { data, rules } = await buildCatalog(releases, load)
   Object.assign(rules, upstreamRules(process.env.TRACKER_UPSTREAMS))
   await publish(dir, data, rules)
   console.table(

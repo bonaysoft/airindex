@@ -2,7 +2,7 @@
 
 Baseline `d23d400`. The numbers below describe specific upstream responses and pinned definitions. Site availability, permissions and search rankings can change.
 
-## Compatibility
+## Compatibility at `2242338`
 
 | Source | Definitions | Parsed | Compiled versions | Distinct compatible sites | Live evidence |
 | --- | ---: | ---: | ---: | ---: | --- |
@@ -10,7 +10,7 @@ Baseline `d23d400`. The numbers below describe specific upstream responses and p
 | Prowlarr/Indexers `84efb4528e41` | 587 | 587 | 587 | 586 | Internet Archive v11 JSON |
 | Combined | 1,179 | 1,179 | 1,179 | 594 | 2 public, 0 private |
 
-The directory groups 594 site IDs, retaining 585 alternate versions. The compiled versions comprise 166 public, 118 semi-private and 895 private definitions for 86, 60 and 448 sites respectively. Fifteen sites require a dedicated exit and twelve need an interactive approval. One requires both. Controlled responses exercise the pinned OurBits and 0dayfiles API definitions through Torznab and HDSky POST delivery. Testing requires a configured route when indicated. Saving still requires a successful probe. The [directory table](../README.md#cardigann-站点目录) counts each incompatible version once by its first unsupported operation.
+The directory groups 594 site IDs, retaining 585 alternate versions. The compiled versions comprise 166 public, 118 semi-private and 895 private definitions for 86, 60 and 448 sites respectively. Fifteen sites require a dedicated exit and twelve need an interactive approval. One requires both. Controlled responses exercise the pinned OurBits and 0dayfiles API definitions through Torznab and HDSky POST delivery. Testing requires a configured route when indicated. Saving still requires a successful probe. See the [current lock](../trackers.lock.json) for updated counts.
 
 [Music checks](../README.md#music-source-checks) cover 28 adapters against fixtures. At `3b2ad27`, 14 returned local live results and 15 returned preview results. Kugou succeeded only on preview (30). Migu, Bilibili audio and 5sing failed their preview probes (409). Ten lacked credentials. Of the 15, three refused anonymous retrieval, eight offered no authorized file and four delivered complete files. Preview playback durations were 277.80 s (Audius), 249.72 s (ccMixter), 60.696 s (Commons) and 172.02 s (OpenGameArt). Byte counts matched the local table.
 

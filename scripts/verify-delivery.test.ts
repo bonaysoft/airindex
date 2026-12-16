@@ -1,20 +1,20 @@
 import { readFileSync } from 'node:fs'
 import { expect, test } from 'vitest'
+import lock from '../trackers.lock.json'
+import { snapshot } from './sync/plan.mjs'
 import { catalog } from '../shared/catalog'
 
 test('[spec: delivery/catalog] reconcile the pinned releases with the configurable directory', () => {
   const { releases, sites } = catalog.parse(JSON.parse(readFileSync('artifacts/cardigann.json', 'utf8')))
-  expect(sites).toHaveLength(594)
+  expect(snapshot({ releases, sites })).toEqual(lock)
+  expect(sites).toHaveLength(lock.sites)
   const files = sites.flat()
-  expect(files).toHaveLength(1179)
-  const report = readFileSync('spec/delivery.md', 'utf8')
+  expect(files).toHaveLength(lock.releases.reduce((sum, r) => sum + r.count, 0))
   for (const release of releases) {
     const parsed = files.filter((file) => file.source === release.source)
     const compatible = parsed.filter((file) => file.reason === 'supported')
     const unique = new Set(compatible.map((file) => file.id))
-    const pin = [release.source, '`' + release.revision.slice(0, 12) + '`'].join(' ')
-    const row = [pin, release.total, parsed.length, compatible.length, unique.size]
-    expect(report).toContain('| ' + row.join(' | ') + ' |')
+    expect(unique.size).toBe(lock.releases.find((p) => p.source === release.source)!.sites)
     expect(parsed).toHaveLength(release.total)
     expect(parsed.every((file) => file.revision === release.revision)).toBe(true)
     for (const [reason, count] of Object.entries({ ...release.incompatible, supported: release.supported })) {
@@ -22,8 +22,8 @@ test('[spec: delivery/catalog] reconcile the pinned releases with the configurab
     }
   }
   const supported = files.filter((file) => file.reason === 'supported')
-  expect(supported).toHaveLength(1179)
-  for (const [access, count] of Object.entries({ public: 86, private: 448, 'semi-private': 60 })) {
+  expect(supported).toHaveLength(lock.releases.reduce((sum, r) => sum + r.count, 0))
+  for (const [access, count] of Object.entries(lock.access)) {
     expect(new Set(supported.filter((file) => file.access === access).map((file) => file.id)).size).toBe(count)
   }
 })
@@ -45,5 +45,5 @@ test('[spec: cardigann/inventory] only compiled definitions have an executable e
     expect(rule.action).toBe(v.action)
     if (!rule.action) expect(rule.download?.before?.method ?? 'get').toBe('get')
   }
-  expect(sites.filter((group) => group.some((v) => v.reason === 'supported'))).toHaveLength(594)
+  expect(sites.filter((group) => group.some((v) => v.reason === 'supported'))).toHaveLength(lock.sites)
 })

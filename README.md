@@ -4,7 +4,7 @@ Air Index is a self-hosted Torznab indexer for Cloudflare Workers. Connect sourc
 
 **Available today** — Choose from 28 music catalogues and retrieve authorized recordings through signed links. See the [per-source checks](#music-source-checks) for access requirements and current limitations.
 
-Public BitTorrent trackers support Torznab search, magnet links and torrent delivery. Of 594 site IDs, 86 public, 60 semi-private and 448 private sites have compatible rules. Live checks covered two public sites. Form and Cookie sessions were exercised on controlled private trackers.
+Public BitTorrent trackers support Torznab search, magnet links and torrent delivery. See the [current directory counts](trackers.lock.json) and [automatic update policy](#自动同步站点). Live checks covered two public sites. Form and Cookie sessions were exercised on controlled private trackers.
 
 See the [product scope](spec/README.md), [release evidence and reproduction steps](spec/delivery.md) and [architecture decisions](docs/adr/).
 
@@ -108,12 +108,7 @@ pnpm run deploy
 
 每个实例运行 `pnpm build` 时从 GitHub 下载两个固定提交的归档，校验 SHA-256、定义数量和 YAML 结构。仅将目录元数据发布为静态文件 `/cardigann.json`，其中包含各来源的完整提交、文件路径和校验值。公开认证字段名，不会发布 YAML、请求模板或凭据值。相同 ID 优先选 Jackett，同源优先选较高的数字版本，最后按路径升序选取。重复数为文件数减去唯一 ID 数。每份定义只统计首个不兼容原因，展开版本可查看具体原因。
 
-| 来源 | 提交前缀 | 文件 | 源内重复 | 规则兼容 | 缺登录 | 缺下载 | 缺搜索 |
-| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| Jackett/Jackett | 41885e31d1bb | 592 | 0 | 592 | 0 | 0 | 0 |
-| Prowlarr/Indexers | 84efb4528e41 | 587 | 1 | 587 | 0 | 0 | 0 |
-
-固定目录的 594 个站点均能编译。目录按当前部署可用的出口显示可添加数量。编译通过无法保证站点在线或账号有权限。
+当前来源、固定提交、归档摘要和数量见 [trackers.lock.json](trackers.lock.json)。目录按当前部署可用的出口显示可添加数量。编译通过无法保证站点在线或账号有权限。
 
 - 15 个 HTTP、内网或 I2P 站点需要[指定可信出口](#为特殊站点指定网络出口)。缺少授权时不能直连。HTTP 在出口到站点之间仍是明文。
 - 12 个站点在取种前需要致谢、评论或重新登录。其中 Drugari 同时要求专用出口。客户端可通过 Torznab 的 `requiresaction` 判断。管理员打开签名链接后须逐次确认。失败请重新搜索获取新票据，重复提交不会再次执行。评论和密码不保存。
@@ -125,7 +120,15 @@ pnpm run deploy
 
 规则兼容数表示固定版本能编译成受限规则，站点在线状态以实例测试为准。Worker 单独打包规则，按定义请求搜索页并在取件时解析详情。默认仅允许同源 HTTPS，Internet Archive 取种还允许其编号镜像的种子路径。搜索页上限 2 MiB，v1 种子上限 4 MiB。客户端使用 `t=search`、`cat`（逗号分隔的 Torznab 分类）、`offset` 和 `limit` 在定义返回的页面中查询。种子链接有效期 15 分钟，磁力链接通过 `magneturl` 或 302 返回。站点未提供的数据和固定占位人数不计入结果。
 
-合并后共 594 个站点，585 份重复。更新时在 `scripts/catalog.mjs` 同时修改提交、核实过的归档 SHA-256 和文件数，运行 `node scripts/catalog.mjs` 核对统计后再构建。任一来源失败都会在替换旧目录前终止。若 GitHub 重新打包使校验改变，先核实提交和内容再更新校验值。
+### 自动同步站点
+
+GitHub Actions 的 **Tracker sync** 每天 UTC 05:23 检查 Jackett 和 Prowlarr 默认分支。也可在 Actions 中手动运行，勾选 `dry_run` 只输出变更计划。本地使用 Node 24 执行 `node scripts/sync/plan.mjs`，返回 `null` 表示无需更新。
+
+有变化时，机器人在 `automation/tracker-catalog` 分支创建或更新同一个 PR，只提交 `trackers.lock.json`。PR 列出新增、修改、删除的站点和需要审核的版本。检查包括完整构建、测试、接口契约和对应提交的 Workers Builds 预览。全部通过且主干与候选提交未变时自动合并。发布后再次核对生产目录的 SHA-256 和健康状态。发布验证失败会让工作流报错，不自动回滚。
+
+删除来源版本、已有站点的登录配置或凭据去向改变（包括下载路径及其依赖字段）、下载前置操作变化、适配器覆盖字段发生变化、出现不兼容指令时，PR 标题带有 `[Review]`，不自动合并。公共站点不带凭据的普通域名轮换允许自动更新。若需手动接管，请将 PR 转为草稿。上游归档无法下载时本次运行报错，不替换可用版本。
+
+自部署仓库需启用 Actions，允许 GitHub Actions 创建 PR，并为主干和分支启用 Workers Builds。在 GitHub 的 Rulesets 为 `main` 启用必需状态检查，选中对应的 Workers Builds 检查和 “Require branches to be up to date before merging”，不要让同步机器人绕过规则。缺少该规则时只提 PR。默认从 `wrangler.toml` 的 Worker 名称和自定义域名推导预览检查名与生产地址。可用仓库变量 `TRACKER_PREVIEW_CHECK` 和 `TRACKER_PRODUCTION_URL` 覆盖。工作流使用 GitHub 内置令牌，无需配置个人令牌。同步范围是两套 YAML 目录。外部原生索引器由部署者自行配置。
 
 本地运行 `node scripts/catalog.mjs rollback && cp artifacts/cardigann.json dist/` 可将已有构建恢复至上一次不同的目录。干净构建环境没有本地备份，需还原上一次的固定版本配置并重新构建。目录更新和回滚不访问 D1，不会改动已保存的实例。
 
