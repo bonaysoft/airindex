@@ -22,7 +22,7 @@ const paths={
       ...['q','artist','album','track'].map(k=>param(k)),
       param('source',{oneOf:[{type:'string',enum:sourceId.options},{type:'string',format:'uuid'}]}),
       ...['season','ep'].map(k=>param(k,{type:'string',pattern:'^[0-9]{1,4}$'})),
-      param('indexer',{type:'string',format:'uuid'}),param('cat',{type:'string',pattern:'^[0-9]{4}(,[0-9]{4}){0,30}$'}),
+      param('indexer',{oneOf:[{type:'string',enum:sourceId.options},{type:'string',format:'uuid'}]}),param('cat',{type:'string',pattern:'^[0-9]{4}(,[0-9]{4}){0,30}$'}),
       param('quality',{type:'string',enum:['standard','exhigh','lossless']}),
       param('offset',{type:'integer',minimum:0,default:0}),param('limit',{type:'integer',minimum:1,maximum:300,default:100})
     ],

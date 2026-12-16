@@ -10,7 +10,7 @@ const selector = z.union([sourceId, z.uuidv7()]).optional()
 
 export async function enabled(c: C) {
   const filter = selector.parse(c.req.query('source'))
-  const requested = z.uuidv7().optional().parse(c.req.query('indexer'))
+  const requested = selector.parse(c.req.query('indexer'))
   const platform = sourceId.safeParse(filter).data
   if (requested && filter && !platform && requested !== filter) throw new HTTPException(400)
   const exact = requested ?? (platform ? undefined : filter)

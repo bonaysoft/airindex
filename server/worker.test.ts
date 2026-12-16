@@ -973,6 +973,14 @@ test('[spec: private-trackers/privacy] omit secrets from output and reject forei
   }
 })
 
+test('[spec: torznab/capabilities] preserve exact selection of original music instance IDs', async () => {
+  const caps = await (await call('/api?t=caps&indexer=netease')).text()
+  expect(caps).toContain('<music-search available="yes"')
+  const feed = await (await call('/api?t=music&q=Song&indexer=netease')).text()
+  expect(feed).toContain('netease:track:42')
+  expect(provider.qq).not.toHaveBeenCalled()
+})
+
 test('[spec: torznab/capabilities] advertise enabled categories per instance', async () => {
   const { cookie, key, save, upstream } = await trackers()
   const caps = async (query = '') => (await call('/api?t=caps' + query, undefined, key)).text()
