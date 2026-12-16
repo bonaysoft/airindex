@@ -131,7 +131,7 @@ export function preview(checks, name) {
     (c) => c.name === name && (c.details_url ?? c.html_url)?.startsWith('https://dash.cloudflare.com/'),
   )
   if (!run || run.status !== 'completed') return false
-  if (run.conclusion !== 'success') throw Error('Worker preview failed')
+  if (run.conclusion !== 'success') throw Error('Worker build failed')
   return true
 }
 export async function merge(number, head, check, request = api) {
@@ -157,7 +157,15 @@ export async function merge(number, head, check, request = api) {
   const result = await request('pulls/' + number + '/merge', 'PUT', { sha: head, merge_method: 'squash' })
   if (!result.merged) throw Error('Not merged')
   console.log('Merged ' + result.sha)
-  return true
+  return result.sha
+}
+export async function deployed(sha, check, request = api) {
+  if (!/^[a-f0-9]{40}$/.test(sha)) throw Error('Missing merge commit')
+  const { check_runs } = await request('commits/' + sha + '/check-runs?per_page=100')
+  return preview(
+    check_runs.filter((run) => run.head_sha === sha && run.app?.slug === 'cloudflare-workers-and-pages'),
+    check,
+  )
 }
 export async function live(origin, digest, read = fetch, log = console.log) {
   const url = new URL(origin)
@@ -177,7 +185,9 @@ export async function live(origin, digest, read = fetch, log = console.log) {
   }
   const catalog = await get('/cardigann.json')
   if (!catalog.ok) return false
-  const actual = createHash('sha256').update(new Uint8Array(await catalog.arrayBuffer())).digest('hex')
+  const actual = createHash('sha256')
+    .update(new Uint8Array(await catalog.arrayBuffer()))
+    .digest('hex')
   log('Catalogue SHA-256 ' + actual + ' expected ' + digest)
   if (actual !== digest) return false
   const health = await get('/health')
@@ -197,7 +207,7 @@ async function until(label, test) {
   throw Error(label + ' timed out')
 }
 if (import.meta.main) {
-  const { PLAN, PR, HEAD, DIGEST } = process.env
+  const { PLAN, PR, HEAD, MERGED } = process.env
   const config = () => deployment(readFileSync('wrangler.toml', 'utf8'), process.env)
   switch (process.argv[2]) {
     case 'publish': {
@@ -212,18 +222,24 @@ if (import.meta.main) {
     }
     case 'merge': {
       const { check } = config()
-      await until('Preview', () => merge(PR, HEAD, check))
+      await until('Preview', async () => {
+        const sha = await merge(PR, HEAD, check)
+        if (sha) output('merged', sha)
+        return sha
+      })
       break
     }
+    case 'live':
     case 'probe': {
       const { origin } = config()
-      const digest = createHash('sha256').update(readFileSync('artifacts/cardigann.json')).digest('hex')
-      if (!(await live(origin, digest))) throw Error('Production verification failed')
+      const digest = createHash('sha256').update(readFileSync('dist/cardigann.json')).digest('hex')
+      if (process.argv[2] === 'live') await until('Production', () => live(origin, digest))
+      else if (!(await live(origin, digest))) throw Error('Production verification failed')
       break
     }
-    case 'live': {
-      const { origin } = config()
-      await until('Production', () => live(origin, DIGEST))
+    case 'deployed': {
+      const { check } = config()
+      await until('Production deployment ' + MERGED, () => deployed(MERGED, check))
       break
     }
     default:

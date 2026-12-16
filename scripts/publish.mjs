@@ -14,6 +14,16 @@ try {
   if (!process.argv.includes('--dry-run'))
     run('d1', 'migrations', 'apply', 'airindex', '--remote', ...(preview ? ['--preview'] : []))
   run(preview ? 'preview' : 'deploy', '--config', file, ...(process.argv.includes('--dry-run') ? ['--dry-run'] : []))
+  if (
+    !preview &&
+    !process.argv.includes('--dry-run') &&
+    (process.env.TRACKER_PRODUCTION_URL || /custom_domain\s*=\s*true/.test(readFileSync(file, 'utf8')))
+  ) {
+    execFileSync(process.execPath, ['scripts/sync/github.mjs', 'live'], {
+      stdio: 'inherit',
+      env: { ...process.env, PRODUCTION: process.env.TRACKER_PRODUCTION_URL ?? '' },
+    })
+  }
 } finally {
   rmSync(file, { force: true })
 }

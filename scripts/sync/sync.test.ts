@@ -188,7 +188,7 @@ test('[spec: cardigann/publish] block a late base change or missing server-side 
     await expect(merge(3, 'head', name, api)).rejects.toThrow('Main changed')
     expect(api.mock.calls.some(([path]) => path.endsWith('/merge'))).toBe(false)
     current = 'base'
-    expect(await merge(3, 'head', name, api)).toBe(true)
+    expect(await merge(3, 'head', name, api)).toBe('new')
   } finally {
     vi.unstubAllEnvs()
   }
@@ -197,7 +197,9 @@ test('[spec: cardigann/publish] block a late base change or missing server-side 
 test('[spec: cardigann/publish] diagnose stale or blocked responses without logging response bodies', async () => {
   const digest = sha256('expected')
   const log = vi.fn()
-  const read = vi.fn().mockResolvedValueOnce(new Response('secret', { status: 403 }))
+  const read = vi
+    .fn()
+    .mockResolvedValueOnce(new Response('secret', { status: 403 }))
     .mockResolvedValueOnce(new Response('stale'))
     .mockResolvedValueOnce(new Response('expected'))
     .mockResolvedValueOnce(new Response('secret'))
@@ -208,4 +210,24 @@ test('[spec: cardigann/publish] diagnose stale or blocked responses without logg
   expect(log).toHaveBeenCalledWith(expect.stringContaining(sha256('stale')))
   expect(log).toHaveBeenCalledWith('Worker healthy false')
   expect(JSON.stringify(log.mock.calls)).not.toContain('secret')
+})
+
+test('[spec: cardigann/publish] require the Cloudflare deployment for the exact merge SHA', async () => {
+  const { deployed } = await import('./github.mjs')
+  const sha = 'a'.repeat(40)
+  const name = 'Workers Builds: example'
+  const run = {
+    name,
+    app: { slug: 'cloudflare-workers-and-pages' },
+    head_sha: sha,
+    details_url: 'https://dash.cloudflare.com/example',
+    status: 'completed',
+    conclusion: 'success',
+  }
+  const check = (delta: object) => deployed(sha, name, async () => ({ check_runs: [{ ...run, ...delta }] }))
+  expect(await check({})).toBe(true)
+  expect(await check({ head_sha: 'b'.repeat(40) })).toBe(false)
+  expect(await check({ app: { slug: 'other' } })).toBe(false)
+  await expect(check({ conclusion: 'failure' })).rejects.toThrow()
+  await expect(deployed('', name)).rejects.toThrow()
 })
