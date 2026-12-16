@@ -1,12 +1,14 @@
 import { z } from 'zod'
 import { Clients } from '../features/clients'
+import { Exits } from '../features/exits'
 import { SearchPage } from '../features/search'
 import { Sources } from '../features/sources'
 import { quality } from '../shared/api'
 
 const params = new URLSearchParams(location.search)
-export const route = z.enum(['search', 'sources', 'clients']).safeParse(params.get('page') ?? 'search').data
+export const route = z.enum(['search', 'sources', 'exits', 'clients']).safeParse(params.get('page') ?? 'search').data
 export function ConsoleRoute({ endpoint }: { endpoint: string }) {
+  if (route === 'exits') return <Exits />
   if (route === 'clients') return <Clients endpoint={endpoint} />
   if (route === 'sources') return <Sources selected={params.get('source')} />
   const q = z

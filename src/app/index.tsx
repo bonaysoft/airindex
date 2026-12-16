@@ -1,5 +1,5 @@
 import { useMutation, useQuery } from '@tanstack/react-query'
-import { ArrowRight, AudioLines, KeyRound, LogOut, Radio, Search } from 'lucide-react'
+import { ArrowRight, AudioLines, KeyRound, LogOut, Network, Radio, Search } from 'lucide-react'
 import { ConsoleRoute, route } from '../routes'
 import { accountQuery, logout, RequestError } from '../shared/api'
 import { brand, repository } from '../shared/config'
@@ -57,6 +57,10 @@ export function App() {
             <a aria-current={route === 'sources' ? 'page' : undefined} href="/?page=sources">
               <Radio aria-hidden />
               音源
+            </a>
+            <a aria-current={route === 'exits' ? 'page' : undefined} href="/?page=exits">
+              <Network aria-hidden />
+              网络出口
             </a>
             <a aria-current={route === 'clients' ? 'page' : undefined} href="/?page=clients">
               <KeyRound aria-hidden />

@@ -3,8 +3,10 @@ import { bodyLimit } from 'hono/body-limit'
 import { HTTPException } from 'hono/http-exception'
 import { z } from 'zod'
 import { admin, auth, client, digest, type Env, random } from './auth'
+import { assigned, checkExit, exitInput, exits, setExit, withSource } from './network'
 import { MusicResourceUnavailableError } from './providers'
-import { connect, login, loginBody, sources } from './sources'
+import { sourceId } from './search'
+import { connect, login, loginBody, names, sources } from './sources'
 import { download, find, index, resolve } from './tracks'
 
 const app = new Hono<Env>()
@@ -88,6 +90,26 @@ app.delete('/admin/keys/:id', async (c) => {
   await c.env.DB.prepare('DELETE FROM client_keys WHERE id=?').bind(c.req.param('id')).run()
   return c.json({ ok: true })
 })
+app.get('/admin/exits', async (c) =>
+  c.json({
+    exits: exits(c),
+    sources: await Promise.all(
+      sourceId.options.map(async (id) => ({ id, name: names[id], exit: (await assigned(c, id)).name })),
+    ),
+  }),
+)
+app.post('/admin/exits/check', async (c) => {
+  const { exit } = exitInput.parse(await c.req.json())
+  return c.json(await checkExit(c, exit))
+})
+app.post('/admin/exits/:source', async (c) => {
+  const id = sourceId.parse(c.req.param('source'))
+  const { exit } = exitInput.parse(await c.req.json())
+  if (!exits(c).includes(exit)) throw new HTTPException(400)
+  await setExit(c, id, exit)
+  return c.json({ ok: true })
+})
+app.use('/admin/sources/:id/*', (c, next) => withSource(c, sourceId.parse(c.req.param('id')), next))
 app.get('/admin/sources', async (c) => c.json({ sources: await sources(c) }))
 app.post('/admin/tracks', resolve)
 app.get('/admin/search', async (c) => c.json(await find(c)))

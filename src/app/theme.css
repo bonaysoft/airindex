@@ -133,9 +133,6 @@ textarea { width: 100%; display: block; border: 1px solid var(--line); backgroun
   .album { display: none; }
 }
 @media(max-width:630px) {
-  .bar { display: grid; grid-template-columns: 1fr auto; gap: 0; padding-top: 16px; }
-  nav { grid-column: 1/-1; grid-row: 2; justify-content: space-between; gap: 8px; }
-  nav a { min-height: 56px; }
   .body { gap: 28px; padding-block: 28px; }
   .btn { min-height: 44px; padding-inline: 13px; }
   .mark { font-size: 20px; }
@@ -174,4 +171,21 @@ textarea { width: 100%; display: block; border: 1px solid var(--line); backgroun
 @media(max-width:630px) {
   .finder .search-meta { width: 100%; gap: 8px; }
   .search-meta select { min-height: 44px; }
+}
+
+.exit-hint { margin-top: 14px; font-size: 14px; }
+.assignment select { width: min(42%,290px); font: inherit; color: var(--ink); background: var(--bg); border: 1px solid var(--line); border-radius: 10px; padding: 7px 10px; min-height: 40px; }
+.assignment select:not(:disabled) { cursor: pointer; }
+.assignment .btn:disabled:not(.primary) { cursor: default; color: var(--muted); }
+.assignment [role="alert"] { margin-top: 6px; font-size: 14px; color: var(--danger); }
+@media(max-width:700px) {
+  .bar { display: grid; grid-template-columns: 1fr auto; gap: 0; padding-top: 16px; }
+  nav { grid-column: 1/-1; grid-row: 2; justify-content: space-between; gap: 8px; }
+  nav a { min-height: 56px; }
+  .assignment { display:grid; grid-template-columns: minmax(0,1fr) auto; }
+  .assignment>div { grid-column: 1/-1; }
+  .assignment select { width: 100%; min-height: 44px; }
+}
+@media(max-width:380px) {
+  nav a svg, .exits .art { display: none; }
 }

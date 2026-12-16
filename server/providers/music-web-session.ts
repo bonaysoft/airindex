@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { musicFetch } from '../network'
 import { readBoundedBody } from './bounded-body'
 import type { ConnectedMusicAccount } from './ports'
 
@@ -80,7 +81,7 @@ export async function finishMusicWebLogin(
           (cookie.expiresAt === null || cookie.expiresAt > Date.now()),
       )
       .map(({ name, value }) => `${name}=${value}`)
-    const response = await fetch(url, {
+    const response = await musicFetch(url, {
       headers: {
         Accept: 'application/json, text/html',
         ...(requestCookies.length ? { Cookie: requestCookies.join('; ') } : {}),

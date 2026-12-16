@@ -146,3 +146,26 @@ export async function pollAuth(id: string, state: string, signal: AbortSignal) {
   }
 }
 export const logout = () => request('/auth/logout', z.object({ ok: z.literal(true) }), 'POST')
+
+const exit = z.string().min(1)
+const sourceRoute = z.object({ id: z.string().min(1), name: z.string().min(1), exit })
+export type SourceRoute = z.infer<typeof sourceRoute>
+const network = z.object({
+  exits: z.array(exit).refine((ids) => ids.includes('direct')),
+  sources: z.array(sourceRoute),
+})
+export const exitsQuery = queryOptions({
+  queryKey: ['exits'],
+  queryFn: ({ signal }) => request('/admin/exits', network, 'GET', undefined, signal),
+})
+export function setSourceExit(source: string, exit: string) {
+  return request(`/admin/exits/${encodeURIComponent(source)}`, z.object({ ok: z.literal(true) }), 'POST', { exit })
+}
+export function checkExit(exit: string) {
+  return request(
+    '/admin/exits/check',
+    z.object({ region: z.string().regex(/^[A-Z]{2}$/), colo: z.string().regex(/^[A-Z]{3}$/) }),
+    'POST',
+    { exit },
+  )
+}

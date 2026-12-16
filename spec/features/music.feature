@@ -57,3 +57,13 @@ Feature: Find music and retrieve an authorized full recording
     Given a listener has found a recording
     When they choose its quality and request a download
     Then a fresh link opens for that recording or the reason it cannot be retrieved is shown
+
+  @music/egress
+  Scenario: Route a source through a chosen network
+    Given an administrator and an available Cloudflare Tunnel
+    When the administrator tests that exit and assigns it to an audio source
+    Then the provider's login, search, authorization, file checks and download use that exit
+    And simultaneous searches of other providers keep their own routes
+    And replacing a login preserves the chosen network
+    And a missing or failed tunnel never falls back to a direct connection
+    And only the administrator can change routing or probe a configured exit

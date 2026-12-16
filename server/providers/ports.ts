@@ -1,5 +1,3 @@
-import type { MusicProxy } from './music-proxy'
-
 export type ConnectorAuthMode = string
 export interface ConnectorAuthField {
   name: string
@@ -114,15 +112,10 @@ export interface MusicPlatformSession {
   }): Promise<ResolvedMusicResource>
 }
 
-export interface MusicPlatformConnection {
-  proxy: MusicProxy | null
-}
-
 export interface MusicPlatform {
   id: string
   accountAuth?: MusicPlatformAuth
-  acceptsProxy?: boolean
-  open(account: unknown | null, connection?: MusicPlatformConnection): MusicPlatformSession
+  open(account: unknown | null): MusicPlatformSession
 }
 
 export interface MusicTrackAvailabilityResult {

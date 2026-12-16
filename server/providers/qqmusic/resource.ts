@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { musicFetch } from '../../network'
 import type {
   MusicAvailabilityProviderDetails,
   MusicDownloadQuality,
@@ -155,7 +156,7 @@ function qqMusicAudioUrl(path: string, base: string): URL | null {
 async function verifyCompleteFile(url: URL, expectedSize: number): Promise<void> {
   let response: Response
   try {
-    response = await fetch(url, {
+    response = await musicFetch(url, {
       headers: { Range: 'bytes=0-0' },
       redirect: 'manual',
       signal: AbortSignal.timeout(10_000),

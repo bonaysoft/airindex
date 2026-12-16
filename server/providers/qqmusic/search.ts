@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import type { MusicProxy } from '../music-proxy'
+
 import { musicWebJson } from '../music-web-platform'
 import type { SearchTrack } from '../ports'
 import { MusicResourceUnavailableError } from '../ports'
@@ -71,13 +71,13 @@ async function suggest(term: string, connection: QqMusicConnection): Promise<Sea
   )
 }
 
-export async function searchQQ(account: unknown, q: string, proxy: MusicProxy | null = null): Promise<SearchTrack[]> {
+export async function searchQQ(account: unknown, q: string): Promise<SearchTrack[]> {
   const term = q.trim()
   if (!term) return []
   if (term.length > 300) throw new Error('Music search query is too long.')
-  const connection = qqMusicConnection(musicCredentials.safeParse(account).data ?? null, proxy)
+  const connection = qqMusicConnection(musicCredentials.safeParse(account).data ?? null)
   const id = /^qqmusic:(?:track:)?([a-zA-Z0-9]{14})$/.exec(term)?.[1] ?? /^00[a-zA-Z0-9]{12}$/.exec(term)?.[0]
-  const catalogue = qqMusicConnection(null, proxy)
+  const catalogue = qqMusicConnection(null)
   if (id) {
     const track = await detail(catalogue, id)
     return track ? [track] : []
