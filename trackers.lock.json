@@ -2,8 +2,8 @@
   "releases": [
     {
       "source": "Jackett/Jackett",
-      "revision": "41885e31d1bb89aca04fd5fcb3f5560e1e9f91da",
-      "sha256": "e1716d135bd2ea15046d3a918e8ac97ee195dbee22236cca06a4200ff950594f",
+      "revision": "2781f752686cf00a6dcbe9ffdf0149ee6045b10a",
+      "sha256": "24c7e1499353830aac2203a384d82ae3f3ea32eb9e9b0085cc013b3fbb32dd18",
       "count": 592,
       "sites": 592
     },
