@@ -1,16 +1,14 @@
 import { HTTPException } from 'hono/http-exception'
-import {
-  createMusicPlatformRegistry,
-  type MusicPlatform,
-  type SearchTrack,
-  search,
-  searchKuwo,
-  searchQQ,
-} from './providers'
+import { type MusicPlatform, musicCatalogues, type SearchTrack } from './providers'
 
 type Definition = { id: string; name: string }
 type MusicDefinition = Definition & {
   type: 'music'
+  fields: string[]
+  importable: boolean
+  required: boolean
+  probe: string
+  qualities: string[]
   platform: MusicPlatform
   search: (account: unknown, q: string) => Promise<SearchTrack[]>
 }
@@ -23,16 +21,14 @@ export function registry(entries: (MusicDefinition | SiteDefinition)[]) {
   if (definitions.size !== entries.length) throw new Error('Duplicate indexer definition')
   return definitions
 }
-const platforms = createMusicPlatformRegistry()
-const definitions = registry([
-  { id: 'netease', name: '网易云音乐', type: 'music', platform: platforms.get('netease')!, search },
-  { id: 'qqmusic', name: 'QQ 音乐', type: 'music', platform: platforms.get('qqmusic')!, search: searchQQ },
-  { id: 'kuwo', name: '酷我音乐', type: 'music', platform: platforms.get('kuwo')!, search: searchKuwo },
-])
+const definitions = registry(musicCatalogues)
 export const directory = [...definitions.values()].map((d) => ({
   id: d.id,
   name: d.name,
   type: d.type,
+  ...(d.type === 'music'
+    ? { importable: d.importable, fields: d.fields, required: d.required, qualities: d.qualities }
+    : {}),
   qr: d.type === 'music' && !!d.platform.accountAuth?.modes.includes('qr'),
 }))
 export function music(id: string) {

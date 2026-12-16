@@ -1,0 +1,21 @@
+Feature: Choose a music catalogue by its capabilities
+  @music-1/catalogues
+  Scenario: Search with one of 28 music platforms
+    Given an administrator chooses a platform and its own network exit
+    When they supply any required credentials and search
+    Then results retain that instance and the platform's recording identity
+    And the original three platforms retain their login and quality choices
+
+  @music-1/authorization
+  Scenario: Retrieve only a full recording at an offered quality
+    Given a recording found in one catalogue
+    When the listener selects a quality
+    Then only a download authorized by that catalogue can be retrieved
+    And preview clips, web pages and restricted recordings are excluded from the feed
+
+  @music-1/evidence
+  Scenario: Distinguish an upstream failure from an empty catalogue
+    Given a platform requires credentials or its service fails
+    When a listener searches that platform
+    Then the failure is reported without querying a different catalogue
+    And the verification record distinguishes live checks from fixture tests

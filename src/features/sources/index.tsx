@@ -169,7 +169,7 @@ function Account({ source, close, done }: { source: Source; close: () => void; d
               }}
             >
               <label>
-                账号数据（JSON）
+                账号数据（JSON）{source.fields.length > 0 && source.fields.join('、')}
                 <textarea
                   autoComplete="off"
                   spellCheck={false}
@@ -203,7 +203,7 @@ function Setup({
 }: Modal & { definition: Definition; exits: string[]; back: () => void }) {
   const [name, setName] = useState(definition.name)
   const [exit, setExit] = useState('direct')
-  const [mode, setMode] = useState<'public' | 'qr' | 'import'>('public')
+  const [mode, setMode] = useState<'public' | 'qr' | 'import'>(definition.required ? 'import' : 'public')
   const [attempt, setAttempt] = useState(0)
   const [login, setLogin] = useState<string>()
   const [text, setText] = useState('')
@@ -258,39 +258,41 @@ function Setup({
             ))}
           </select>
         </label>
-        <div className="switch">
-          <Button
-            aria-pressed={mode === 'public'}
-            onClick={() => {
-              reset()
-              setLogin(undefined)
-              setMode('public')
-            }}
-          >
-            不登录
-          </Button>
-          {definition.qr && (
+        {definition.importable && !definition.required && (
+          <div className="switch">
             <Button
-              aria-pressed={mode === 'qr'}
+              aria-pressed={mode === 'public'}
               onClick={() => {
                 reset()
-                setMode('qr')
+                setLogin(undefined)
+                setMode('public')
               }}
             >
-              扫码登录
+              不登录
             </Button>
-          )}
-          <Button
-            aria-pressed={mode === 'import'}
-            onClick={() => {
-              reset()
-              setLogin(undefined)
-              setMode('import')
-            }}
-          >
-            导入账号
-          </Button>
-        </div>
+            {definition.qr && (
+              <Button
+                aria-pressed={mode === 'qr'}
+                onClick={() => {
+                  reset()
+                  setMode('qr')
+                }}
+              >
+                扫码登录
+              </Button>
+            )}
+            <Button
+              aria-pressed={mode === 'import'}
+              onClick={() => {
+                reset()
+                setLogin(undefined)
+                setMode('import')
+              }}
+            >
+              导入账号
+            </Button>
+          </div>
+        )}
         {mode === 'qr' &&
           (login ? (
             <Status connected />
@@ -299,7 +301,7 @@ function Setup({
           ))}
         {mode === 'import' && (
           <label>
-            账号数据（JSON）
+            账号数据（JSON）{definition.fields.length > 0 && definition.fields.join('、')}
             <textarea
               autoComplete="off"
               spellCheck={false}
@@ -404,10 +406,12 @@ function Manage({ source, close, done }: Modal & { source: Source }) {
             启用索引器
             <input type="checkbox" checked={enabled} onChange={(e) => setEnabled(e.target.checked)} />
           </label>
-          <div className="row">
-            <Status connected={source.connected} />
-            <Button onClick={() => setMode('account')}>{source.connected ? '断开账号' : '连接账号'}</Button>
-          </div>
+          {source.importable && (
+            <div className="row">
+              <Status connected={source.connected} />
+              <Button onClick={() => setMode('account')}>{source.connected ? '断开账号' : '连接账号'}</Button>
+            </div>
+          )}
           <a className="text-link" href="/?page=exits">
             网络出口 · {source.exit === 'direct' ? '直连' : source.exit} <ArrowRight aria-hidden />
           </a>
@@ -475,7 +479,7 @@ export function Sources({ selected }: { selected: string | null }) {
                 <strong>{s.name}</strong>
                 <span>
                   {data.directory.find((d) => d.id === s.platform)?.name} · {s.exit === 'direct' ? '直连' : s.exit} ·{' '}
-                  {s.account || '未登录'}
+                  {s.account || (s.importable ? '未登录' : '无需登录')}
                 </span>
               </div>
               <span className={s.enabled ? 'status live' : 'status'}>

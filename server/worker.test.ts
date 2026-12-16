@@ -21,19 +21,26 @@ const provider = vi.hoisted(() => ({
     contentType: 'audio/mpeg',
   })),
 }))
-vi.mock('./providers', async (original) => ({
-  ...(await original<typeof import('./providers')>()),
-  searchQQ: provider.qq,
-  searchKuwo: provider.kuwo,
-  search: async () => [{ id: '42', title: 'Song & <test>', artists: ['Me'] }],
-  createMusicPlatformRegistry: () =>
-    new Map(
-      ['netease', 'qqmusic', 'kuwo'].map((id) => [
-        id,
-        { id, open: () => provider, accountAuth: { modes: ['qr'], start: provider.login } },
-      ]),
+vi.mock('./providers', async (original) => {
+  const real = await original<typeof import('./providers')>()
+  const searches = new Map([
+    ['netease', async () => [{ id: '42', title: 'Song & <test>', artists: ['Me'] }]],
+    ['qqmusic', provider.qq],
+    ['kuwo', provider.kuwo],
+  ])
+  return {
+    ...real,
+    musicCatalogues: real.musicCatalogues.map((d) =>
+      searches.has(d.id)
+        ? {
+            ...d,
+            search: searches.get(d.id),
+            platform: { id: d.id, open: () => provider, accountAuth: { modes: ['qr'], start: provider.login } },
+          }
+        : d,
     ),
-}))
+  }
+})
 let env: Env['Bindings']
 const origin = 'https://example.org'
 const call = (path: string, body?: unknown, key = 'client', cookie = '') =>
@@ -329,7 +336,39 @@ function change(cookie: string, id: string, enabled?: boolean) {
 test('[spec: indexers/add] tests and cancellation create nothing, only a successful proof saves', async () => {
   const { cookie, key } = await fresh()
   const list = async () => (await call('/admin/sources', undefined, '', cookie)).json()
-  expect(await list()).toMatchObject({ sources: [], directory: [{ id: 'netease' }, { id: 'qqmusic' }, { id: 'kuwo' }] })
+  expect(await list()).toMatchObject({
+    sources: [],
+    directory: [
+      'netease',
+      'qqmusic',
+      'kuwo',
+      'kugou',
+      'migu',
+      'qianqian',
+      'bilibili',
+      '5sing',
+      'streetvoice',
+      'bodian',
+      'soda',
+      'moov',
+      'jiosaavn',
+      'joox',
+      'apple',
+      'spotify',
+      'deezer',
+      'qobuz',
+      'tidal',
+      'suno',
+      'youtube',
+      'soundcloud',
+      'audius',
+      'jamendo',
+      'ccmixter',
+      'fma',
+      'wikimediacommons',
+      'opengameart',
+    ].map((id) => ({ id })),
+  })
   expect(await (await call('/api?t=music&q=test', undefined, key)).text()).not.toContain('<item>')
   expect(provider.qq).not.toHaveBeenCalled()
   expect(provider.kuwo).not.toHaveBeenCalled()
@@ -429,4 +468,52 @@ test('[spec: indexers/add] scanned credentials stay private and tied to the test
   const saved = await (await call('/admin/indexers', proof, '', cookie)).json()
   expect(saved).toMatchObject({ account: 'Scanned', exit: 'home' })
   expect(JSON.stringify(saved)).not.toMatch(/private-id|scan-secret/)
+})
+
+test('[spec: music-1/authorization] only a verified original enters the feed and signed file path', async () => {
+  const { cookie, key } = await fresh()
+  const audio = new Uint8Array(8192)
+  audio.set(new TextEncoder().encode('fLaC'))
+  const server = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+    const url = new URL(String(input))
+    if (url.pathname === '/v3.0/tracks/')
+      return Response.json({
+        results: [
+          { id: 1, name: 'Preview', audio: 'https://api.jamendo.com/preview', audiodownload_allowed: false },
+          { id: 2, name: 'Original', audiodownload: 'https://api.jamendo.com/original', audiodownload_allowed: true },
+        ],
+      })
+    expect(url.pathname).toBe('/original')
+    const range = new Headers(init?.headers).get('Range')
+    return new Response(range ? audio.slice(0, 4096) : audio, {
+      status: range ? 206 : 200,
+      headers: {
+        'Content-Type': 'audio/flac',
+        'Content-Length': range ? '4096' : '8192',
+        ...(range ? { 'Content-Range': 'bytes 0-4095/8192' } : {}),
+      },
+    })
+  })
+  try {
+    const input = { platform: 'jamendo', name: 'Jamendo', exit: 'direct', account: { clientId: 'secret-client-id' } }
+    const proof = await (await call('/admin/indexer-tests', input, '', cookie)).json()
+    const { id } = (await (await call('/admin/indexers', proof, '', cookie)).json()) as { id: string }
+    const list = (await (await call('/admin/search?q=test&source=jamendo', undefined, '', cookie)).json()) as {
+      items: { url?: string }[]
+    }
+    expect(list.items[0]).not.toHaveProperty('url')
+    expect(list.items[1].url).toBeTruthy()
+    expect(JSON.stringify(list)).not.toMatch(/api\.jamendo|secret-client-id|verified/)
+    const path = '/api?t=music&q=test&source=jamendo'
+    const feed = await (await call(path, undefined, key)).text()
+    expect(feed).toContain(`${id}:track:2:lossless`)
+    expect(feed).not.toMatch(/Preview|api\.jamendo|secret-client-id/)
+    expect(await (await call(`${path}&quality=standard`, undefined, key)).text()).not.toContain('<item>')
+    const url = new URL(list.items[1].url!)
+    expect(new Uint8Array(await (await call(url.pathname)).arrayBuffer())).toEqual(audio)
+    server.mockResolvedValueOnce(new Response('<html>login</html>', { headers: { 'Content-Type': 'text/html' } }))
+    expect((await call(url.pathname)).status).toBe(502)
+  } finally {
+    server.mockRestore()
+  }
 })

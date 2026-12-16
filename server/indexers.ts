@@ -30,7 +30,8 @@ export async function connection(c: C, row: Row) {
 }
 export async function view(c: C, row: Row) {
   const profile = (await connection(c, row))?.profile
-  const authModes = music(row.platform).platform.accountAuth?.modes
+  const { platform, importable, fields, required, qualities } = music(row.platform)
+  const authModes = platform.accountAuth?.modes
   return {
     id: row.id,
     platform: row.platform,
@@ -42,6 +43,10 @@ export async function view(c: C, row: Row) {
     search: row.status === 'enabled',
     qr: authModes?.includes('qr'),
     authModes,
+    importable,
+    fields,
+    required,
+    qualities,
   }
 }
 const name = z.string().trim().min(1).max(64)
@@ -73,7 +78,7 @@ export async function testIndexer(c: C) {
       if (!profile) throw new HTTPException(409)
       value = { account, profile }
     }
-    const hits = await definition.search(value?.account ?? null, '晴天')
+    const hits = await definition.search(value?.account ?? null, definition.probe)
     if (!hits.length) throw new HTTPException(502)
     const id = uuid7()
     const credentials = value ? await seal(c, `source:${id}`, value) : null

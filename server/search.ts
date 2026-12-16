@@ -1,12 +1,12 @@
 import { HTTPException } from 'hono/http-exception'
 import { z } from 'zod'
 import type { C } from './auth'
-import { music } from './definitions'
+import { directory, music } from './definitions'
 import { connection, rows } from './indexers'
 import { currentRevision, withExit } from './network'
 import type { SearchTrack } from './providers'
 
-export const sourceId = z.enum(['netease', 'qqmusic', 'kuwo'])
+export const sourceId = z.enum(directory.filter((d) => d.type === 'music').map((d) => d.id))
 type Match = { source: string; platform: string; generation: string; revision: string; track: SearchTrack }
 async function catalogue(c: C, row: Awaited<ReturnType<typeof rows>>[number], q: string): Promise<Match[]> {
   const { id: source, platform, generation } = row
