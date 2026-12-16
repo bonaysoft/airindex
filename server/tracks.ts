@@ -9,7 +9,7 @@ import { type Approval, confirmation, readApproval } from './cardigann/actions'
 import type { Rule } from './cardigann/rules'
 import { music } from './definitions'
 import { assertTrackerExit, connection, instance } from './indexers'
-import { musicFetch, withSource } from './network'
+import { recordingFetch, withSource } from './network'
 import type { ResolvedMusicResource, SearchTrack } from './providers'
 import { matches } from './search'
 import { session } from './sources'
@@ -39,9 +39,9 @@ async function link(c: C, data: Omit<Ticket, 'exp'>) {
 async function authorized(c: C, token: string) {
   const ticket = await open<Ticket>(c, 'track', token)
   if (ticket.exp <= Date.now()) throw new HTTPException(410)
-  const { provider, generation } = await session(c, ticket.id)
+  const { provider, generation, directMediaHost } = await session(c, ticket.id)
   if (generation !== ticket.generation) throw new HTTPException(410)
-  return { ticket, provider }
+  return { ticket, provider, directMediaHost }
 }
 
 const selection = z.object({ token: z.string().min(1).max(16000), quality: track.shape.quality }).strict()
@@ -122,7 +122,7 @@ export async function download(c: C) {
     )
   }
   if (c.req.method === 'POST') throw new HTTPException(400)
-  const { provider, ticket } = await authorized(c, c.req.param('token') ?? '')
+  const { provider, ticket, directMediaHost } = await authorized(c, c.req.param('token') ?? '')
   return withSource(
     c,
     ticket.id,
@@ -137,7 +137,11 @@ export async function download(c: C) {
       const fetchAudio = async (range?: string) => {
         const headers = new Headers(r.headers)
         if (range) headers.set('Range', range)
-        const audio = await musicFetch(r.url, { headers, method: c.req.method, redirect: 'manual' })
+        const audio = await recordingFetch(
+          r.url,
+          { headers, method: c.req.method, redirect: 'manual' },
+          directMediaHost,
+        )
         const mime = audio.headers.get('content-type')?.split(';')[0]?.toLowerCase()
         const changed =
           ticket.input.verified &&

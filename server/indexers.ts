@@ -97,6 +97,7 @@ export async function view(c: C, row: Row) {
     search: row.status === 'enabled' && !!(definition || tracker) && (!method || !!profile),
     browserSync: synced,
     signIn: synced ? (definition?.platform.browser?.signIn ?? tracker?.base) : undefined,
+    directMedia: definition?.platform.directMediaHost ? true : undefined,
     sync: row.cookie_sync_id ?? undefined,
     importable: importable && !synced,
     fields,

@@ -6,7 +6,7 @@ Music platforms and trackers are the same thing to the administrator: an indexer
 
 ## What clients can collect
 
-- **Music.** 13 providers, each able to deliver a full recording. Migu, Qianqian and 5sing need a network exit in mainland China. A result the account may not retrieve has no enclosure and never reaches Torznab. NetEase and QQ Music offer a recording only at the qualities the connected account may retrieve, and NetEase, QQ Music and Kuwo check the account's rights again at retrieval. See the [individual access checks](delivery.md#music-source-checks).
+- **Music.** 13 providers, each able to deliver a full recording. Migu, Qianqian, 5sing and NetEase need a network exit in mainland China; NetEase recordings then download straight from its CDN. A result the account may not retrieve has no enclosure and never reaches Torznab. NetEase and QQ Music offer a recording only at the qualities the connected account may retrieve, and NetEase, QQ Music and Kuwo check the account's rights again at retrieval. See the [individual access checks](delivery.md#music-source-checks).
 - **Public trackers.** The pinned Jackett and Prowlarr definitions cover the public sites in the [current inventory](../trackers.lock.json). Public HTTPS trackers use Direct. HTTP, local and I2P origins require a site-specific exit.
 - **Private trackers.** The same inventory counts private and semi-private sites. Sessions and credentials stay on the server.
 - **Client handoff.** Search supports category filters, movies, TV episodes and music. A client can compare size, date and peer counts when the site supplies them.

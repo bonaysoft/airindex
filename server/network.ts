@@ -145,6 +145,11 @@ export function musicFetch(input: URL | string, init?: RequestInit) {
     throw new HTTPException(403)
   return throughTunnel(tunnel, url.href, { ...init, redirect: 'manual' })
 }
+export function recordingFetch(url: string, init: RequestInit, directMediaHost?: string) {
+  const { protocol, hostname } = new URL(url)
+  if (directMediaHost && protocol === 'https:' && hostname.endsWith(`.${directMediaHost}`)) return fetch(url, init)
+  return musicFetch(url, init)
+}
 async function throughTunnel(tunnel: Tunnel, url: string, options: RequestInit) {
   try {
     const response = await tunnel.fetch(url, options)

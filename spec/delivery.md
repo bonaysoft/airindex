@@ -63,6 +63,8 @@ Migu, Qianqian and 5sing serve full recordings without an account, but only to a
 - **Qianqian** lists only songs that are not member-only, in 320 kbps MP3. The file must match the size Qianqian reports and the song's length.
 - **5sing** lists original songs, covers and accompaniments with the best MP3 the singer uploaded. Its search is plain HTTP, so an exit allows plain HTTP for that host alone. Song files use HTTPS.
 
+NetEase also refuses most licensed recordings to networks outside mainland China, so give it a mainland exit too. Its signed recording files come from its CDN, which serves any network quickly, so those files download directly while sign-in, search and links use the exit. Measured on production on 2026-12-16 with 20 lossless recordings: on Direct 1 downloaded and 19 were refused or failed; with every byte through the mainland tunnel, transfers ran at about 200 KB/s and 4 of 19 then 5 of 12 failed with tunnel handshake timeouts.
+
 Kugou and Bodian are not offered. Kugou releases mainstream songs only to VIP accounts. Bodian finds nothing without its app's account. Neither path could be verified.
 
 Preview through a mainland China tunnel, 2026-12-17. Each source was added on that exit, searched for 晴天, and the first result downloaded in full through its signed link. Sizes include the tags Air Index writes.

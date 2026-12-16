@@ -55,6 +55,7 @@ export type BrowserSignIn = { signIn: string; fromCookies(read: SignedIn): unkno
 export interface MusicPlatform {
   id: string
   browser?: BrowserSignIn
+  directMediaHost?: string
   open(account: unknown | null): MusicPlatformSession
 }
 

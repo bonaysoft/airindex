@@ -13,6 +13,7 @@ import type { NeteasePrivilege, NeteaseSong } from './types'
 
 export const neteaseMusicPlatform: MusicPlatform = {
   id: 'netease',
+  directMediaHost: 'music.126.net',
   browser: {
     signIn: 'https://music.163.com/',
     fromCookies(read) {
