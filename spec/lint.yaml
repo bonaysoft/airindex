@@ -1,3 +1,29 @@
 packs: [project, testing, build, verification, backend, frontend, openapi, database, cf-workers]
 features: spec/features
 tests: ["**/*.test.ts", "**/*.test.tsx"]
+openapi: docs/index-protocol.json
+waivers:
+  - rule: openapi/collection-envelope
+    paths: ["docs/index-protocol.json"]
+    reason: "GET /v1/search returns a single bounded result set. Frozen operation list under r-bc92eb, tracked by bonaysoft/airindex#4."
+  - rule: openapi/create
+    paths: ["docs/index-protocol.json"]
+    reason: "The existing client exchanges POST queries for representations with status 200. Frozen operation list under r-bc92eb, tracked by bonaysoft/airindex#4."
+  - rule: openapi/no-verbs
+    paths: ["docs/index-protocol.json"]
+    reason: "The deployed client transfers its connection at /v1/{id}/import. Frozen operation list under r-bc92eb, tracked by bonaysoft/airindex#4."
+  - rule: openapi/no-version-in-uri
+    paths: ["docs/index-protocol.json"]
+    reason: "The first library client uses the v1 prefix. Frozen operation list under r-bc92eb, tracked by bonaysoft/airindex#4."
+  - rule: openapi/problem-json
+    paths: ["docs/index-protocol.json"]
+    reason: "Torznab and this client expect their existing error bodies. Frozen operation list under r-bc92eb, tracked by bonaysoft/airindex#4."
+  - rule: openapi/request-id
+    paths: ["docs/index-protocol.json"]
+    reason: "Payload rejection runs before request IDs on the original RPCs. Frozen operation list under r-bc92eb, tracked by bonaysoft/airindex#4."
+  - rule: openapi/unauthorized-challenge
+    paths: ["docs/index-protocol.json"]
+    reason: "Existing clients use preconfigured keys or signed URLs. Frozen operation list under r-bc92eb, tracked by bonaysoft/airindex#4."
+  - rule: openapi/plural-collections
+    paths: ["docs/index-protocol.json"]
+    reason: "The API uses the original v1 and dl path segments. Frozen operation list under r-bc92eb, tracked by bonaysoft/airindex#4."

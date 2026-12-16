@@ -11,7 +11,8 @@
     "preview": "node scripts/publish.mjs preview",
     "test": "vitest run",
     "typecheck": "tsc --noEmit -p server/tsconfig.json && tsc --noEmit -p src/tsconfig.json",
-    "verify": "depcruise server/ shared/ src/ --config .dependency-cruiser.cjs && pnpm typecheck && pnpm test && pnpm build && wrangler deploy --dry-run"
+    "verify": "depcruise server/ shared/ src/ --config .dependency-cruiser.cjs && pnpm typecheck && pnpm test && pnpm build && wrangler deploy --dry-run",
+    "contract": "node scripts/openapi.mjs"
   },
   "engines": {
     "node": ">=24"
