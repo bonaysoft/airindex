@@ -1,0 +1,3 @@
+#!/bin/sh
+set -e
+uvx --from "git+https://github.com/saltbo/bstack@8b8cd811b05aaa435c2787f3c65952d0033c35cd#subdirectory=lint" bstack-lint

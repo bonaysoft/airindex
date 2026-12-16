@@ -1,0 +1,1 @@
+A self-hosted music index for people running a personal media library. Clients search sources and retrieve authorized tracks via stable references. The index does not own the media library, match recordings against a metadata service or manage downloads.

@@ -1,0 +1,13 @@
+name: Check
+on: push
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+      - uses: astral-sh/setup-uv@v7
+      - run: uvx --from "git+https://github.com/saltbo/bstack@8b8cd811b05aaa435c2787f3c65952d0033c35cd#subdirectory=lint" bstack-lint
