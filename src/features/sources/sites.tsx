@@ -64,7 +64,20 @@ export function Sites({
                   {item.path} · {accessLabels[item.access]} · {reasons[item.reason]}
                 </small>
                 {item.reason === 'supported' && (
-                  <Button onClick={() => choose({ id: platformId(item), name: item.name, type: 'site', qr: false })}>
+                  <Button
+                    onClick={() =>
+                      choose({
+                        id: platformId(item),
+                        name: item.name,
+                        type: 'site',
+                        qr: false,
+                        importable: false,
+                        required: false,
+                        fields: [],
+                        qualities: [],
+                      })
+                    }
+                  >
                     添加 {item.source.split('/')[0]}
                     {item.version ? ' v' + item.version : ''}
                   </Button>

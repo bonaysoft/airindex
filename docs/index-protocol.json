@@ -77,7 +77,32 @@
                   "enum": [
                     "netease",
                     "qqmusic",
-                    "kuwo"
+                    "kuwo",
+                    "kugou",
+                    "migu",
+                    "qianqian",
+                    "bilibili",
+                    "5sing",
+                    "streetvoice",
+                    "bodian",
+                    "soda",
+                    "moov",
+                    "jiosaavn",
+                    "joox",
+                    "apple",
+                    "spotify",
+                    "deezer",
+                    "qobuz",
+                    "tidal",
+                    "suno",
+                    "youtube",
+                    "soundcloud",
+                    "audius",
+                    "jamendo",
+                    "ccmixter",
+                    "fma",
+                    "wikimediacommons",
+                    "opengameart"
                   ]
                 },
                 {

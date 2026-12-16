@@ -2,7 +2,7 @@
 
 Air Index is a self-hosted Torznab indexer for Cloudflare Workers. Connect sources once in a web console and give each media client a key to search them through one endpoint.
 
-**Available today** — Search NetEase Cloud Music, QQ Music and Kuwo and retrieve authorized audio through signed links.
+**Available today** — Choose from 28 music catalogues and retrieve authorized recordings through signed links. See the [per-source checks](#music-source-checks) for access requirements and current limitations.
 
 Public BitTorrent trackers support Torznab search, magnet links and torrent delivery. Private trackers are listed for inspection only.
 
@@ -15,7 +15,7 @@ Distributed under AGPL-3.0. Includes starter files from saas-web-starter (see LI
 In the administrator console, connect the desired accounts and create a separate access key for each client. Use the Torznab URL shown in the console. Send the key as a Bearer token or in the Torznab apikey parameter. Do not forward the key when following an enclosure.
 
 - GET `/api?t=caps` lists supported parameters and the Audio category.
-- GET `/api?t=music&q=晴天` combines NetEase, QQ Music and Kuwo. Add `source=qqmusic`, `source=kuwo` or `source=netease` to narrow the search. A bare numeric ID selects NetEase. Use a provider prefix for exact lookup, e.g. `q=kuwo:track:51685512`.
+- GET `/api?t=music&q=晴天` searches enabled instances. Add `source=qqmusic`, `source=kuwo` or `source=netease` to narrow the search. A bare numeric ID selects NetEase. Use a provider prefix for exact lookup, e.g. `q=kuwo:track:51685512`.
 - Each RSS item describes a requested quality. The GUID is `source:track:id:quality`. Set `quality=standard` to ask for a single rendition per recording. Kuwo supports standard only. The provider decides availability at download time. Pagination uses offset and limit over the current result set.
 - Follow the signed `/dl/{token}` enclosure within 15 minutes. Treat it as private. A disconnected account invalidates its tickets.
 
@@ -24,6 +24,49 @@ See the [OpenAPI description](docs/index-protocol.json). The former library RPCs
 ## Catalogue references
 
 QQ Music uses the existing desktop client and the public song suggestion format used by [QQMusicApi](https://github.com/jsososo/QQMusicApi). Kuwo uses the public catalogue parameters used by [LX Music](https://github.com/lyswhut/lx-music-desktop). These lookups run directly in the Worker.
+
+## Music source checks
+
+Each saved instance has its own login, network exit and recording IDs. The console also shows catalogue-only results. These have no signed link and produce no Torznab release. For the new providers only an explicit download or licensed original is eligible. The server checks the host at every redirect, file signature, media type and byte count on the selected exit. An original is streamed unchanged with its existing tags. MP3 and Ogg use the standard tier, WAV and FLAC the lossless tier. The feed labels the actual format. The original three providers continue to authorize at retrieval time.
+
+For an account import, supply a JSON object using the exact fields below. Tokens and cookies belong to the operator and are never shared between instances. The [musicdl source list](https://github.com/CharlesPikachu/musicdl/tree/e204b2e/musicdl/modules/sources) informed the choice of catalogues. The adapters do not use third-party unlock services.
+
+### Local Worker with live upstreams, 2026-12-16
+
+These are observations from a local D1 installation, not preview or production certification. Each row used the console's test endpoint, then save and search when the test passed. Queries were 晴天 for the first three, free download for Audius, piano for Commons and love elsewhere. Counts are returned recordings. A missing credential stopped the test before a live request. No paid account, region override or DRM decryption was used.
+
+| Platform | Search and credentials | Quality and download evidence |
+| --- | --- | --- |
+| NetEase | 30, anonymous | Standard, exhigh, lossless and hires returned 409 on the first result |
+| QQ Music | 4, anonymous | Same four refusals, account needed |
+| Kuwo | 12, anonymous | Standard returned 409, account needed |
+| Kugou | songsearch.kugou.com returned an empty list, test 502 | Blocked, no file grant |
+| Migu | c.musicapp.migu.cn returned success without songResultData, test 409 | Blocked, no file grant |
+| Qianqian | appid, secret missing, 409 | Signed catalogue pending, no download grant |
+| Bilibili audio | Music category on api.bilibili.com returned HTTP 412 to the adapter | Blocked, video pages excluded |
+| 5sing | TLS hostname mismatch on search.5sing.kugou.com, test 502 | Blocked, no insecure retry |
+| StreetVoice | 10 public song pages | Catalogue only, no download authorization |
+| Bodian | uid, token missing, 409 | Catalogue pending, no download grant |
+| Soda | cookie missing, 409 | Catalogue pending, no encrypted playback |
+| MOOV | 30 audio results | HD/LL playback labels do not grant downloads |
+| Audius | 30, ungated downloadable tracks only | PWJAa3X, standard MP3, 11,118,676 bytes, 277.84 s vs 277 s |
+| Jamendo | clientId missing, 409 | Pending [download permission](https://developer.jamendo.com/v3.0/tracks) and file check |
+| ccMixter | 1 licensed file matched the detail response | 71334, standard MP3, 5,999,011 bytes, 249.76 s vs 250 s |
+| Free Music Archive | 20 anonymous results, optional cookie | Public download redirects to login, signed-in download pending |
+| Wikimedia Commons | 5 results, original audio and license required | 166673777, lossless WAV, 11,653,710 bytes, 60.696 s vs 60.696 s. Earlier request hit 429 |
+| OpenGameArt | 5 detail pages, original files only | love-theme, standard Ogg Vorbis, 2,850,096 bytes, 172.01 s. No catalogue duration |
+| SoundCloud | token missing, 409 | Pending playable and downloadable flags plus download endpoint |
+| Apple Music | 29 iTunes catalogue entries | Preview URLs excluded |
+| Spotify | token missing, 409 | Catalogue pending, no playback export |
+| Deezer | 25 results | Previews excluded |
+| Qobuz | appId missing, 409 | Catalogue pending, no purchase grant |
+| TIDAL | token, countryCode missing, 409 | Catalogue pending, no DRM export |
+| JioSaavn | 30 results | Encrypted playback excluded |
+| JOOX | 30 results | No original download authorization |
+| Suno | token missing, 409 | Catalogue pending, clip playback excluded |
+| YouTube | apiKey missing, 409 | Data API music category pending, video URLs excluded |
+
+For each successful download the local Worker returned HTTP 200 through the signed file route. The complete response length matched Content-Length and music-metadata parsed the codec and duration. Fixture tests cover all 28 catalogue shapes and isolated exits. They do not establish live access for blocked rows.
 
 ## Network exits
 

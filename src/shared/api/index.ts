@@ -40,7 +40,16 @@ export const accountQuery = queryOptions({
   queryKey: ['me'],
   queryFn: ({ signal }) => request('/admin/me', me, 'GET', undefined, signal),
 })
+export const quality = z.enum(['standard', 'exhigh', 'lossless', 'hires'])
+export type Quality = z.infer<typeof quality>
+const capabilities = {
+  importable: z.boolean(),
+  fields: z.array(z.string()),
+  required: z.boolean(),
+  qualities: z.array(quality),
+}
 const source = z.object({
+  ...capabilities,
   id: z.string().min(1),
   name: z.string(),
   platform: z.string(),
@@ -52,7 +61,13 @@ const source = z.object({
   qr: z.boolean().optional(),
 })
 export type Source = z.infer<typeof source>
-const definition = z.object({ id: z.string(), name: z.string(), type: z.enum(['music', 'site']), qr: z.boolean() })
+const definition = z.object({
+  ...capabilities,
+  id: z.string(),
+  name: z.string(),
+  type: z.enum(['music', 'site']),
+  qr: z.boolean(),
+})
 export type Definition = z.infer<typeof definition>
 const sources = z.object({ sources: z.array(source), directory: z.array(definition), exits: z.array(z.string()) })
 export const testIndexer = (input: {
@@ -63,6 +78,13 @@ export const testIndexer = (input: {
   probe?: string
   login?: string
 }) => request('/admin/indexer-tests', z.object({ token: z.string() }), 'POST', input)
+export const diagnoseIndexer = (id: string, probe?: string) =>
+  request(
+    '/admin/indexer-tests',
+    z.object({ id: z.string(), exit: z.string(), region: z.string(), colo: z.string() }),
+    'POST',
+    { id, probe },
+  )
 export const saveIndexer = (token: string) => request('/admin/indexers', source, 'POST', { token })
 export const updateIndexer = (id: string, name: string, enabled: boolean) =>
   request(`/admin/indexers/${encodeURIComponent(id)}`, source, 'PUT', { name, enabled })
@@ -72,6 +94,11 @@ export const sourcesQuery = queryOptions({
   queryFn: ({ signal }) => request('/admin/sources', sources, 'GET', undefined, signal),
 })
 
+const downloadUrl = z.string().refine((value) => {
+  if (!URL.canParse(value, location.origin)) return false
+  const url = new URL(value, location.origin)
+  return url.origin === location.origin && url.protocol === location.protocol && url.pathname.startsWith('/dl/')
+})
 const track = z.object({
   id: z.string(),
   title: z.string(),
@@ -86,21 +113,17 @@ const track = z.object({
   durationMs: z.number().nullish(),
   source: z.string(),
   platform: z.string(),
-  url: z.string().refine((value) => {
-    if (!URL.canParse(value, location.origin)) return false
-    const url = new URL(value, location.origin)
-    return url.origin === location.origin && url.protocol === location.protocol && url.pathname.startsWith('/dl/')
-  }),
+  qualities: z.array(quality),
+  url: downloadUrl.optional(),
 })
-export const quality = z.enum(['standard', 'exhigh', 'lossless', 'hires'])
-export type Quality = z.infer<typeof quality>
 export type Track = z.infer<typeof track>
 export async function resolveTrack(item: Pick<Track, 'url'>, selected: Quality) {
+  if (!item.url) throw new RequestError(409, '暂无授权下载。')
   const token = new URL(item.url, location.origin).pathname.slice('/dl/'.length)
-  return request('/admin/tracks', track.pick({ url: true }), 'POST', { token, quality: selected })
+  return request('/admin/tracks', z.object({ url: downloadUrl }), 'POST', { token, quality: selected })
 }
 
-const results = z.object({ items: z.array(track), failed: z.array(z.string()) })
+const results = z.object({ items: z.array(track), failed: z.array(z.string()), tunnelFailures: z.array(z.string()) })
 export const searchQuery = (q: string, source = '') =>
   queryOptions({
     queryKey: ['tracks', q, source],

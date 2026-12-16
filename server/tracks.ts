@@ -4,6 +4,7 @@ import { z } from 'zod'
 import { identity } from '../shared/identity'
 import { type C, open, seal } from './auth'
 import { deliver, groups, type Release } from './cardigann'
+import { music } from './definitions'
 import { instance } from './indexers'
 import { musicFetch, withSource } from './network'
 import type { ResolvedMusicResource, SearchTrack } from './providers'
@@ -19,7 +20,7 @@ export const track = z.object({
 type Track = z.infer<typeof track>
 type Ticket = {
   id: string
-  input: Track
+  input: Track & { verified?: ResolvedMusicResource }
   generation: string
   revision: string
   exp: number
@@ -88,7 +89,20 @@ export async function download(c: C) {
         if (range) headers.set('Range', range)
         const audio = await musicFetch(r.url, { headers, method: c.req.method, redirect: 'manual' })
         const mime = audio.headers.get('content-type')?.split(';')[0]?.toLowerCase()
-        if (!audio.ok || mime?.startsWith('text/') || mime === 'application/json' || mime === 'application/xml') {
+        const changed =
+          ticket.input.verified &&
+          (!mime ||
+            !/^(audio\/|application\/(ogg|octet-stream)$)/.test(mime) ||
+            (audio.status === 206
+              ? !range || !audio.headers.get('content-range')?.endsWith(`/${r.contentLength}`)
+              : audio.status !== 200 || Number(audio.headers.get('content-length')) !== r.contentLength))
+        if (
+          changed ||
+          !audio.ok ||
+          mime?.startsWith('text/') ||
+          mime === 'application/json' ||
+          mime === 'application/xml'
+        ) {
           await audio.body?.cancel()
           throw new HTTPException(audio.status === 416 ? 416 : 502)
         }
@@ -137,24 +151,40 @@ function trackLink(
     revision,
     generation,
     title: t.title,
-    tags,
-    input: { trackId: t.id, quality, durationMs: t.durationMs },
+    tags: t.verified ? undefined : tags,
+    input: { trackId: t.id, quality, durationMs: t.durationMs, verified: t.verified },
   })
 }
 export async function find(c: C) {
-  const { hits, failed } = await matches(c)
+  const { hits, failed, tunnelFailures } = await matches(c)
   const quality = track.shape.quality.parse(c.req.query('quality'))
   const items = await Promise.all(
     hits.map(async ({ source, platform, generation, revision, track: t }) => {
       if (!('artists' in t)) {
         const { download, magnet, ...listed } = t
-        return { ...listed, artists: [], source, platform, url: await torrentLink(c, source, generation, revision, t) }
+        return {
+          ...listed,
+          artists: [],
+          qualities: [],
+          source,
+          platform,
+          url: await torrentLink(c, source, generation, revision, t),
+        }
       }
-      const { coverUrl, release, ...listed } = t
-      return { ...listed, source, platform, url: await trackLink(c, source, generation, revision, t, quality) }
+      const { coverUrl, release, verified, ...listed } = t
+      const qualities = t.qualities ?? music(platform).qualities
+      return {
+        ...listed,
+        source,
+        platform,
+        qualities,
+        url: qualities.length
+          ? await trackLink(c, source, generation, revision, t, verified?.quality ?? quality)
+          : undefined,
+      }
     }),
   )
-  return { items, failed }
+  return { items, failed, tunnelFailures }
 }
 const xml = new XMLBuilder({ ignoreAttributes: false, suppressEmptyNode: true })
 const attribute = (name: string, value: string) => ({ '@_name': name, '@_value': value })
@@ -187,8 +217,10 @@ export async function index(c: C) {
   const { hits, failed } = await matches(c)
   if (failed.length) c.header('X-Failed-Sources', failed.join(','))
   const releases = hits.flatMap((hit) =>
-    ('artists' in hit.track ? qualities : qualities.slice(0, 1))
-      .filter((q) => hit.platform !== 'kuwo' || q === 'standard')
+    qualities
+      .filter((q, i) =>
+        'artists' in hit.track ? (hit.track.qualities ?? music(hit.platform).qualities).includes(q) : i === 0,
+      )
       .map((quality) => ({ ...hit, quality })),
   )
   const items = await Promise.all(
@@ -220,11 +252,11 @@ export async function index(c: C) {
           }
         }
         return {
-          title: `${[v.artists.join(', '), v.title].filter(Boolean).join(' - ')} [${QUALITIES[quality]}]`,
+          title: `${[v.artists.join(', '), v.title].filter(Boolean).join(' - ')} [${v.verified?.extension.toUpperCase() ?? QUALITIES[quality]}]`,
           guid: { '@_isPermaLink': 'false', '#text': `${identity(source, v.id)}:${quality}` },
           enclosure: {
             '@_url': await trackLink(c, source, generation, revision, v, quality),
-            '@_type': quality === 'lossless' ? 'audio/flac' : 'audio/mpeg',
+            '@_type': v.verified?.contentType ?? (quality === 'lossless' ? 'audio/flac' : 'audio/mpeg'),
           },
           'torznab:attr': [
             attribute('category', '3000'),

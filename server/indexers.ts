@@ -3,9 +3,14 @@ import { z } from 'zod'
 import { type C, open, random, seal } from './auth'
 import { searchSite } from './cardigann'
 import { music } from './definitions'
-import { exitInput, withExit } from './network'
+import { checkExit, exitInput, withExit } from './network'
 import type { ConnectedMusicAccount } from './providers'
 
+export class AccountMismatch extends HTTPException {
+  constructor() {
+    super(409, { message: '账号验证失败，请重新连接账号。' })
+  }
+}
 export type Connection = { account: unknown; profile: ConnectedMusicAccount }
 type Row = {
   id: string
@@ -31,7 +36,14 @@ export async function connection(c: C, row: Row) {
 }
 export async function view(c: C, row: Row) {
   const profile = (await connection(c, row))?.profile
-  const authModes = row.platform.startsWith('bt:') ? undefined : music(row.platform).platform.accountAuth?.modes
+  const definition = row.platform.startsWith('bt:') ? undefined : music(row.platform)
+  const { importable, fields, required, qualities } = definition ?? {
+    importable: false,
+    fields: [],
+    required: false,
+    qualities: [],
+  }
+  const authModes = definition?.platform.accountAuth?.modes
   return {
     id: row.id,
     platform: row.platform,
@@ -43,6 +55,10 @@ export async function view(c: C, row: Row) {
     search: row.status === 'enabled',
     qr: authModes?.includes('qr'),
     authModes,
+    importable,
+    fields,
+    required,
+    qualities,
   }
 }
 const name = z.string().trim().min(1).max(64)
@@ -61,7 +77,37 @@ function uuid7() {
   return `${time.slice(0, 8)}-${time.slice(8)}-7${uuid.slice(15)}`
 }
 export async function testIndexer(c: C) {
-  const { platform, exit, name, account, login, probe } = draft.parse(await c.req.json())
+  const input = z
+    .union([z.object({ id: z.string(), probe: draft.shape.probe }).strict(), draft])
+    .parse(await c.req.json())
+  if ('id' in input) {
+    const row = await instance(c, input.id)
+    if (row.platform.startsWith('bt:')) {
+      if (row.exit_name !== 'direct') throw new HTTPException(403)
+      const location = await checkExit(c, row.exit_name)
+      if (!(await searchSite(row.platform, input.probe ?? 'Ubuntu', [], true)).length) throw new HTTPException(502)
+      return { id: row.id, exit: row.exit_name, ...location }
+    }
+    const definition = music(row.platform)
+    return withExit(
+      c,
+      row.exit_name,
+      async () => {
+        const location = await checkExit(c, row.exit_name)
+        const saved = await connection(c, row)
+        if (saved) {
+          const profile = await definition.platform.open(saved.account).account()
+          if (!profile || profile.externalAccountId !== saved.profile.externalAccountId) throw new AccountMismatch()
+        }
+        if (!(await definition.search(saved?.account ?? null, definition.probe)).length) throw new HTTPException(502)
+        const current = await instance(c, row.id)
+        if (current.revision !== row.revision) throw new HTTPException(410)
+        return { id: row.id, exit: row.exit_name, ...location }
+      },
+      row.revision,
+    )
+  }
+  const { platform, exit, name, account, login, probe } = input
   if (platform.startsWith('bt:')) {
     if (exit !== 'direct' || login !== undefined || account !== undefined) throw new HTTPException(400)
     const results = await searchSite(platform, probe ?? 'Ubuntu', [], true)
@@ -90,7 +136,7 @@ export async function testIndexer(c: C) {
       if (!profile) throw new HTTPException(409)
       value = { account, profile }
     }
-    const hits = await definition.search(value?.account ?? null, '晴天')
+    const hits = await definition.search(value?.account ?? null, definition.probe)
     if (!hits.length) throw new HTTPException(502)
     const id = uuid7()
     const credentials = value ? await seal(c, `source:${id}`, value) : null

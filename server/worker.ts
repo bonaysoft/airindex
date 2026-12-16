@@ -4,8 +4,8 @@ import { HTTPException } from 'hono/http-exception'
 import { z } from 'zod'
 import { admin, auth, client, digest, type Env, random } from './auth'
 import { directory } from './definitions'
-import { create, instance, rows, testIndexer, update, view } from './indexers'
-import { checkExit, exitInput, exits, setExit, withExit, withSource } from './network'
+import { AccountMismatch, create, instance, rows, testIndexer, update, view } from './indexers'
+import { checkExit, exitInput, exits, setExit, TunnelError, withExit } from './network'
 import { MusicResourceUnavailableError } from './providers'
 import { connect, login, loginBody } from './sources'
 import { download, find, index, resolve } from './tracks'
@@ -47,7 +47,9 @@ app.onError((e, c) => {
   const detail =
     e instanceof MusicResourceUnavailableError
       ? (problems[e.availability.reason ?? ''] ?? '当前索引器无法提供完整歌曲。')
-      : title
+      : e instanceof TunnelError || e instanceof AccountMismatch
+        ? e.message
+        : title
   return c.body(
     JSON.stringify({ type: 'about:blank', title, status, detail, instance: `urn:request:${c.get('requestId')}` }),
     status,
@@ -113,13 +115,12 @@ app.post('/admin/exits/:source', async (c) => {
   await setExit(c, id, exit)
   return c.json({ ok: true })
 })
-app.use('/admin/sources/:id/*', async (c, next) => withSource(c, (await instance(c, c.req.param('id'))).id, next))
 app.get('/admin/sources', async (c) =>
   c.json({ sources: await Promise.all((await rows(c)).map((row) => view(c, row))), directory, exits: exits(c) }),
 )
 app.post('/admin/indexer-logins', async (c) => {
   const input = loginBody.extend({ platform: z.string(), exit: exitInput.shape.exit }).parse(await c.req.json())
-  return c.json(await withExit(c, input.exit, () => login(c, input.platform, input, true)))
+  return c.json(await withExit(c, input.exit, () => login(c, input.platform, input.platform, input, true)))
 })
 app.post('/admin/indexer-tests', async (c) => c.json(await testIndexer(c)))
 app.post('/admin/indexers', async (c) => {
@@ -141,22 +142,28 @@ app.delete('/admin/indexers/:id', async (c) => {
 app.post('/admin/tracks', resolve)
 app.get('/admin/search', async (c) => c.json(await find(c)))
 app.delete('/admin/sources/:id', async (c) => {
-  await c.env.DB.prepare(
-    'UPDATE indexers SET credentials_encrypted=NULL,generation=?,updated_at=? WHERE id=? AND deleted_at IS NULL',
+  const saved = await c.env.DB.prepare(
+    'UPDATE indexers SET credentials_encrypted=NULL,generation=?,revision=?,updated_at=? WHERE id=? AND deleted_at IS NULL RETURNING id',
   )
-    .bind(random(), Date.now(), c.req.param('id'))
-    .run()
+    .bind(random(), random(), Date.now(), c.req.param('id'))
+    .first()
+  if (!saved) throw new HTTPException(404)
   return c.json({ ok: true })
 })
-app.post('/admin/sources/:id/import', async (c) =>
-  c.json({ account: await connect(c, c.req.param('id'), (await c.req.json()).account) }),
-)
-app.post('/admin/sources/:id/auth', async (c) =>
-  c.json(await login(c, c.req.param('id'), loginBody.parse(await c.req.json()))),
-)
-app.post('/admin/sources/:id/poll', async (c) =>
-  c.json(await login(c, c.req.param('id'), loginBody.required({ state: true }).parse(await c.req.json()))),
-)
+app.post('/admin/sources/:id/import', async (c) => {
+  const row = await instance(c, c.req.param('id'))
+  const { account } = await c.req.json()
+  return c.json({
+    account: await withExit(c, row.exit_name, () => connect(c, row.id, row.platform, account), row.revision),
+  })
+})
+for (const action of ['auth', 'poll']) {
+  app.post(`/admin/sources/:id/${action}`, async (c) => {
+    const row = await instance(c, c.req.param('id'))
+    const input = (action === 'poll' ? loginBody.required({ state: true }) : loginBody).parse(await c.req.json())
+    return c.json(await withExit(c, row.exit_name, () => login(c, row.id, row.platform, input), row.revision))
+  })
+}
 app.get('/api', index)
 app.get('/dl/:token', download)
 export default app

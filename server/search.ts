@@ -2,12 +2,12 @@ import { HTTPException } from 'hono/http-exception'
 import { z } from 'zod'
 import type { C } from './auth'
 import { accepts, type Release, searchSite } from './cardigann'
-import { music } from './definitions'
+import { directory, music } from './definitions'
 import { connection, rows } from './indexers'
-import { currentRevision, withExit } from './network'
+import { currentRevision, TunnelError, withExit } from './network'
 import type { SearchTrack } from './providers'
 
-export const sourceId = z.enum(['netease', 'qqmusic', 'kuwo'])
+export const sourceId = z.enum(directory.filter((d) => d.type === 'music').map((d) => d.id))
 type Match = { source: string; platform: string; generation: string; revision: string; track: SearchTrack | Release }
 async function catalogue(
   c: C,
@@ -65,20 +65,23 @@ export async function matches(c: C) {
         ? c.req.query('t') !== 'music' && !platform && !prefix
         : accepts(cat, 3000) && (!selected || r.platform === selected)),
   )
-  if (!active.length) return { hits: [], failed: [] }
+  if (!active.length) return { hits: [], failed: [], tunnelFailures: [] }
   const pages = await Promise.allSettled(
     active.map((row) => withExit(c, row.exit_name, () => catalogue(c, row, q, cat), row.revision)),
   )
   const failed: string[] = []
+  const tunnelFailures: string[] = []
   const lists = pages.map((page, i) => {
     if (page.status === 'fulfilled') return page.value
+    if (page.reason instanceof TunnelError) tunnelFailures.push(active[i].id)
     failed.push(active[i].id)
     return []
   })
+  if (tunnelFailures.length === active.length) throw new TunnelError()
   if (failed.length === active.length) throw new HTTPException(502)
   const hits: Match[] = []
   for (let i = 0; i < Math.max(...lists.map((list) => list.length)); i++) {
     for (const list of lists) if (list[i]) hits.push(list[i])
   }
-  return { hits, failed }
+  return { hits, failed, tunnelFailures }
 }
