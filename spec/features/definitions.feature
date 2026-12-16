@@ -3,7 +3,7 @@ Feature: Browse Cardigann site definitions
   Scenario: Inspect both complete upstream catalogues
     Given pinned releases of Jackett and Prowlarr
     When an administrator searches by name and filters by site access
-    Then they can inspect each origin and revision
+    Then they find every site and music platform in one list by name and type
     And each release reports totals, duplicates, support and incompatibility reasons
 
   @definitions/update

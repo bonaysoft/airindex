@@ -92,6 +92,7 @@ auth.get('/login', async (c) => {
     code_challenge_method: 'S256',
     code_challenge: await digest(proof.verifier),
   }).toString()
+  if (c.req.query('prompt') === 'select_account') url.searchParams.set('prompt', 'select_account')
   return c.redirect(url.href)
 })
 auth.get('/callback', async (c) => {
@@ -122,8 +123,8 @@ auth.get('/callback', async (c) => {
     audience: c.env.OIDC_CLIENT_ID,
     requiredClaims: ['sub', 'exp'],
   })
-  if (payload.nonce !== proof.nonce || payload.sub !== c.env.ADMIN_SUB)
-    return c.text('This account cannot administer this index.', 403)
+  if (payload.nonce !== proof.nonce) throw new HTTPException(401)
+  if (payload.sub !== c.env.ADMIN_SUB) return c.redirect('/?denied')
   setCookie(
     c,
     session,

@@ -1,12 +1,21 @@
 # Product scope
 
-Air Index is a self-hosted Torznab indexer for people who run their own media services. An administrator tests and saves individual sources, chooses network exits, signs in to sites through browser sync or by hand and issues client keys. Clients discover enabled capabilities, search across instances or select one, and collect authorized releases. Air Index works independently of AirTrove and AirMeta.
+Air Index is a self-hosted, unified Torznab indexer for people who run their own media services. One endpoint lets every media client, such as Lidarr, Sonarr, Radarr or Prowlarr, search music platforms, public BitTorrent trackers and private trackers together, and collect the recordings, torrents and magnets the administrator's accounts may retrieve. It runs on Cloudflare Workers and works independently of AirTrove and AirMeta.
+
+Music platforms and trackers are the same thing to the administrator: an indexer. Each indexer has a name, an on/off switch, a network exit and, where its site needs one, an account. The administrator adds indexers, signs in to sites through browser sync or by entering the credentials a site names, turns indexers on and off, chooses exits and issues one key per client. The console opens on an overview of what is left to set up and which enabled indexers cannot search right now.
 
 ## What clients can collect
 
-- **Music.** The console lists 13 providers, each able to deliver a full recording. Migu, Qianqian and 5sing need a network exit in mainland China. A result the account may not retrieve has no enclosure. Only releases with an enclosure reach Torznab. NetEase and QQ Music offer a recording only at the qualities the connected account may retrieve. NetEase, QQ Music and Kuwo check the account's rights again at retrieval. See the [individual access checks](../README.md#music-source-checks).
-- **Public trackers.** The pinned Jackett and Prowlarr definitions cover the public sites listed in the [current inventory](../trackers.lock.json). LinuxTracker and Internet Archive have delivered a magnet and a torrent respectively in live checks. Public HTTPS trackers use Direct. HTTP, local and I2P origins require a site-specific exit.
-- **Private trackers.** The [current inventory](../trackers.lock.json) counts private and semi-private sites separately. Controlled responses cover Cookie, form, GET and POST authentication and signed torrent delivery. No external private account was tested. Sessions stay on the server.
-- **Client handoff.** Search supports category filters, movies, TV episodes and music. A client can compare size, date and peer counts when supplied. The downloader handles transfers and queues. Library management and metadata matching are outside the indexer's scope.
+- **Music.** 13 providers, each able to deliver a full recording. Migu, Qianqian and 5sing need a network exit in mainland China. A result the account may not retrieve has no enclosure and never reaches Torznab. NetEase and QQ Music offer a recording only at the qualities the connected account may retrieve, and NetEase, QQ Music and Kuwo check the account's rights again at retrieval. See the [individual access checks](delivery.md#music-source-checks).
+- **Public trackers.** The pinned Jackett and Prowlarr definitions cover the public sites in the [current inventory](../trackers.lock.json). Public HTTPS trackers use Direct. HTTP, local and I2P origins require a site-specific exit.
+- **Private trackers.** The same inventory counts private and semi-private sites. Sessions and credentials stay on the server.
+- **Client handoff.** Search supports category filters, movies, TV episodes and music. A client can compare size, date and peer counts when the site supplies them.
+
+## What it does not do
+
+- It does not download. Transfers and queues belong to the client's downloader.
+- It does not manage a library or match metadata.
+- It does not keep sessions alive on its own. A site signed in through browser sync stays signed in only while the browser keeps syncing.
+- It serves one administrator. Other accounts cannot manage it, and clients can only search and collect.
 
 See the [release checks](delivery.md) for versions, migration behavior, client evidence and reproduction steps.

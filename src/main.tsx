@@ -13,10 +13,10 @@ class Boundary extends Component<{ children: ReactNode }> {
   }
   render() {
     return this.state.failed ? (
-      <main className="gate">
-        <h1>无法加载页面</h1>
-        <a className="btn primary" href="/">
-          返回首页
+      <main className="grid flex-1 place-items-center gap-4 p-8 text-center">
+        <h1 className="text-xl font-semibold">页面出错了</h1>
+        <a className="text-primary hover:underline" href="/">
+          回到概览
         </a>
       </main>
     ) : (
