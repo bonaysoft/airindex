@@ -62,13 +62,13 @@ Migu, Qianqian and 5sing serve full recordings without an account, but only to a
 
 Kugou and Bodian are not offered. Kugou releases mainstream songs only to VIP accounts. Bodian finds nothing without its app's account. Neither path could be verified.
 
-Probe through a mainland China tunnel, 2026-12-17:
+Preview through a mainland China tunnel, 2026-12-17. Each source was added on that exit, searched for 晴天, and the first result downloaded in full through its signed link. Sizes include the tags Air Index writes.
 
 | Platform | Search | Download evidence |
 | --- | --- | --- |
-| Migu | 稻香, 晴天 and 我的地盘 by 周杰伦 | 我的地盘, standard MP3, 3,916,071 bytes, the size Migu lists |
-| Qianqian | 5 results for 晴天, 1 not member-only | T10063944833, 320 kbps MP3, 11,984,884 bytes, the size Qianqian reports |
-| 5sing | 10 results for 晴天 | fc-15622111, MP3, 10,462,607 bytes, the size 5sing reports |
+| Migu | 20 results, all with a link | 晴天 by 周杰伦, MP3, 4,317,385 bytes from a 4,317,311-byte file |
+| Qianqian | 5 results that are not member-only | 晴れの日(晴天), 320 kbps MP3, 11,984,976 bytes from an 11,984,884-byte file |
+| 5sing | 10 results | fc-15622111, MP3, 10,462,666 bytes from a 10,462,607-byte file |
 
 For each successful download the local Worker returned HTTP 200 through the signed file route. The complete response length matched Content-Length and music-metadata parsed the codec and duration. Fixture tests cover all 13 source shapes and isolated exits. They do not establish live access for rows marked pending.
 
