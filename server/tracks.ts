@@ -3,7 +3,7 @@ import { HTTPException } from 'hono/http-exception'
 import { z } from 'zod'
 import { identity } from '../shared/identity'
 import { type C, open, seal } from './auth'
-import { deliver, directOnly, groups, type Release } from './cardigann'
+import { deliver, directOnly, type Release, site } from './cardigann'
 import { music } from './definitions'
 import { connection, instance } from './indexers'
 import { musicFetch, withSource } from './network'
@@ -12,6 +12,7 @@ import { matches } from './search'
 import { session } from './sources'
 import { buildMusicFileTags, type MusicFileTags, prepareMusicFile, supportsMusicFileTagging } from './tags'
 import { fetchNeteaseMusicCover } from './tags/cover-loader'
+import { capabilities } from './torznab'
 export const track = z.object({
   trackId: z.string().regex(/^[a-zA-Z0-9_-]{1,100}$/),
   quality: z.enum(['standard', 'exhigh', 'lossless', 'hires']).default('standard'),
@@ -49,6 +50,9 @@ export async function resolve(c: C) {
   return c.json({ quality: resource.quality, url: await link(c, { ...ticket, input, resource }) })
 }
 type Grant = { id: string; generation: string; revision: string; exp: number; url: string }
+function delivery(platform: string, release: Release) {
+  return !release.download || site(platform).download?.infohash ? 'magnet' : 'torrent'
+}
 async function torrentLink(c: C, id: string, generation: string, revision: string, release: Release) {
   const url = release.download ?? release.magnet!
   const token = await seal(c, 'torrent', { id, generation, revision, url, exp: Date.now() + 900000 })
@@ -169,6 +173,8 @@ export async function find(c: C) {
         const { download, magnet, ...listed } = t
         return {
           ...listed,
+          delivery: delivery(platform, t),
+          resolution: /\b(?:4320|2160|1080|720|576|480)[pi]\b/i.exec(t.title)?.[0],
           artists: [],
           qualities: [],
           source,
@@ -196,23 +202,8 @@ const attribute = (name: string, value: string) => ({ '@_name': name, '@_value':
 export async function index(c: C) {
   const t = c.req.query('t')
   if (t === 'caps')
-    return c.body(
-      xml.build({
-        caps: {
-          searching: {
-            search: { '@_available': 'yes', '@_supportedParams': 'q,source,indexer,quality,cat,limit,offset' },
-            'music-search': {
-              '@_available': 'yes',
-              '@_supportedParams': 'q,artist,album,track,source,indexer,quality,limit,offset',
-            },
-          },
-          categories: { category: groups.map((name, i) => ({ '@_id': (i + 1) * 1000, '@_name': name })) },
-        },
-      }),
-      200,
-      { 'Content-Type': 'application/xml' },
-    )
-  if (t !== 'music' && t !== 'search') throw new HTTPException(400)
+    return c.body(xml.build({ caps: await capabilities(c) }), 200, { 'Content-Type': 'application/xml' })
+  if (t !== 'music' && t !== 'search' && t !== 'movie' && t !== 'tvsearch') throw new HTTPException(400)
   const asked = c.req.query('quality')
   const qualities: Offered[] = asked
     ? [z.enum(['lossless', 'exhigh', 'standard']).parse(asked)]
@@ -238,12 +229,14 @@ export async function index(c: C) {
             title: v.title,
             guid: { '@_isPermaLink': 'false', '#text': source + ':' + v.id },
             link: url,
+            category: v.category,
             comments: v.details,
             pubDate: v.published && new Date(v.published).toUTCString(),
             size: v.size,
             enclosure: { '@_url': url, '@_type': 'application/x-bittorrent', '@_length': v.size },
             'torznab:attr': [
               attribute('protocol', 'torrent'),
+              attribute('delivery', delivery(platform, v)),
               attribute('source', platform),
               attribute('indexer', source),
               ...v.category.map((cat) => attribute('category', String(cat))),
@@ -256,11 +249,14 @@ export async function index(c: C) {
             ],
           }
         }
+        const url = await trackLink(c, source, generation, revision, v, quality)
         return {
+          link: url,
+          category: 3000,
           title: `${[v.artists.join(', '), v.title].filter(Boolean).join(' - ')} [${v.verified?.extension.toUpperCase() ?? QUALITIES[quality]}]`,
           guid: { '@_isPermaLink': 'false', '#text': `${identity(source, v.id)}:${quality}` },
           enclosure: {
-            '@_url': await trackLink(c, source, generation, revision, v, quality),
+            '@_url': url,
             '@_type': v.verified?.contentType ?? (quality === 'lossless' ? 'audio/flac' : 'audio/mpeg'),
           },
           'torznab:attr': [

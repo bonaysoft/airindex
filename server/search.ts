@@ -3,12 +3,12 @@ import { z } from 'zod'
 import type { C } from './auth'
 import { accepts, directOnly, type Release, searchSite } from './cardigann'
 import { TrackerLoginError } from './cardigann/transport'
-import { directory, music } from './definitions'
-import { connection, rows } from './indexers'
+import { music } from './definitions'
+import { connection, type rows } from './indexers'
 import { currentRevision, TunnelError, withExit } from './network'
 import type { SearchTrack } from './providers'
+import { categories, enabled, videoFilter } from './torznab'
 
-export const sourceId = z.enum(directory.filter((d) => d.type === 'music').map((d) => d.id))
 type Match = { source: string; platform: string; generation: string; revision: string; track: SearchTrack | Release }
 async function catalogue(
   c: C,
@@ -41,16 +41,12 @@ export async function matches(c: C) {
     .join(' ')
     .trim()
   if (!q || q.length > 160) throw new HTTPException(400)
-  const selector = z.union([sourceId, z.uuidv7()]).optional()
-  const filter = selector.parse(c.req.query('source'))
-  const requested = selector.parse(c.req.query('indexer'))
-  const platform = sourceId.safeParse(filter).data
-  if (requested && filter && !platform && requested !== filter) throw new HTTPException(400)
-  const exact = requested ?? (platform ? undefined : filter)
+  const { instances, exact, platform } = await enabled(c)
+  const video = videoFilter(c, q)
   const prefix = /^(netease|qqmusic|kuwo):(?:track:)?[\w-]+$/.exec(q)?.[1]
   if (prefix && platform && prefix !== platform) throw new HTTPException(400)
-  const selected = platform ?? prefix ?? (!exact && /^\d+$/.test(q) ? 'netease' : undefined)
-  const cat =
+  const selected = platform ?? prefix ?? (!video.group && !exact && /^\d+$/.test(q) ? 'netease' : undefined)
+  const requested =
     z
       .string()
       .regex(/^\d{4}(,\d{4}){0,30}$/)
@@ -58,14 +54,21 @@ export async function matches(c: C) {
       .parse(c.req.query('cat'))
       ?.split(',')
       .map(Number) ?? []
-  const active = (await rows(c)).filter(
-    (r) =>
-      r.status === 'enabled' &&
-      (!exact || r.id === exact) &&
-      (r.platform.startsWith('bt:')
-        ? c.req.query('t') !== 'music' && !platform && !prefix
-        : accepts(cat, 3000) && (!selected || r.platform === selected)),
-  )
+  const cat = video.group
+    ? requested.length
+      ? requested.filter((id) => Math.floor(id / 1000) * 1000 === video.group)
+      : [video.group]
+    : requested
+  const active = instances.filter((r) => {
+    if (video.group && !cat.length) return false
+    if (!r.platform.startsWith('bt:'))
+      return !video.group && accepts(cat, 3000) && (!selected || r.platform === selected)
+    return (
+      c.req.query('t') !== 'music' &&
+      !prefix &&
+      (!cat.length || categories(r.platform).some((m) => accepts(cat, m.code)))
+    )
+  })
   const expired: string[] = []
   if (!active.length) return { hits: [], failed: [], tunnelFailures: [], expired }
   const pages = await Promise.allSettled(
@@ -74,7 +77,7 @@ export async function matches(c: C) {
   const failed: string[] = []
   const tunnelFailures: string[] = []
   const lists = pages.map((page, i) => {
-    if (page.status === 'fulfilled') return page.value
+    if (page.status === 'fulfilled') return page.value.filter((hit) => video.matches(hit.track.title))
     if (page.reason instanceof TunnelError) tunnelFailures.push(active[i].id)
     if (page.reason instanceof TrackerLoginError) expired.push(active[i].id)
     failed.push(active[i].id)

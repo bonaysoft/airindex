@@ -105,6 +105,8 @@ const track = z.object({
   artists: z.array(z.string()),
   album: z.string().nullish(),
   details: z.url({ protocol: /^https$/ }).optional(),
+  delivery: z.enum(['torrent', 'magnet']).optional(),
+  resolution: z.string().optional(),
   category: z.array(z.number()).optional(),
   size: z.number().optional(),
   published: z.string().optional(),

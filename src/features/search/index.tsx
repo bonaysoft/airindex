@@ -32,6 +32,7 @@ function Result({ track, source, selected }: { track: Track; source: string; sel
   })
   if (track.category) {
     const stats = [
+      track.resolution,
       track.published && new Date(track.published).toLocaleDateString(),
       track.size !== undefined &&
         (track.size / 1048576).toLocaleString(undefined, { maximumFractionDigits: 2 }) + ' MiB',
@@ -57,7 +58,7 @@ function Result({ track, source, selected }: { track: Track; source: string; sel
           <span>{[source, stats].filter(Boolean).join(' · ')}</span>
         </div>
         <a className="btn" href={track.url}>
-          取种
+          {track.delivery === 'magnet' ? '打开磁力链接' : '下载种子'}
         </a>
       </li>
     )
@@ -72,13 +73,13 @@ function Result({ track, source, selected }: { track: Track; source: string; sel
       <span className="album">{track.album ?? '—'}</span>
       <span className="platform">
         {source}
-        {track.qualities.length === 1 ? ' · ' + qualities[track.qualities[0]] : ''}
+        {track.url && ' · ' + qualities[selected]}
       </span>
       <time>{time(track.durationMs)}</time>
       {track.url ? (
         <Button
           className="icon"
-          aria-label={`下载 ${track.title}`}
+          aria-label={`下载音频 ${track.title}`}
           title={`下载 · ${qualities[selected]}`}
           disabled={download.isPending}
           onClick={() => download.mutate()}

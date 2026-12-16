@@ -3,7 +3,7 @@ import {writeFileSync} from 'node:fs'
 import {runnerImport} from 'vite'
 
 const {module:{default:app}}=await runnerImport('./server/worker.ts',{configFile:false,envDir:false})
-const {module:{sourceId}}=await runnerImport('./server/search.ts',{configFile:false,envDir:false})
+const {module:{sourceId}}=await runnerImport('./server/torznab.ts',{configFile:false,envDir:false})
 const string={type:'string'}
 const param=(name,schema=string,required=false,location='query')=>({name,in:location,schema,required})
 const header={schema:string}
@@ -15,13 +15,14 @@ const downloadHeaders={'Content-Disposition':header,'Content-Length':{schema:{ty
 const paths={
   '/api':{get:{
     operationId:'getFeed',summary:'Discover capabilities or search for music and torrents',tags:['Torznab'],
-    description:'t=caps advertises capabilities. Use t=music or t=search with q or a combination of artist, album and track (1–160 characters). source filters by platform or UUID. indexer selects an exact saved ID. t=search includes public and authenticated private trackers. Private results omit upstream URLs and magnets. Sign in again on the indexer if its session expires. cat accepts comma-separated Torznab category IDs. Torrent items carry available details, date, byte size, categories, seeders, leechers and magneturl. t=music returns recordings at the requested quality. Follow enclosure.url to download. A partial response names failed catalogues in X-Failed-Sources.',
+    description:'t=caps advertises enabled capabilities by instance. t=movie and t=tvsearch filter titles with q within the requested categories. Only tvsearch accepts season and ep. Use t=music or t=search with q or a combination of artist, album and track (1–160 characters). source filters by platform or UUID. indexer selects an exact saved ID. t=search includes public and authenticated private trackers. Private results omit upstream URLs and magnets. Sign in again on the indexer if its session expires. cat accepts comma-separated Torznab category IDs. Torrent items carry available details, date, byte size, categories, seeders, leechers and magneturl. t=music returns recordings at the requested quality. Follow enclosure.url to download. A partial response names failed catalogues in X-Failed-Sources.',
     security:[{clientKey:[]},{queryKey:[]}],
     parameters:[
-      param('t',{type:'string',enum:['caps','music','search']},true),
+      param('t',{type:'string',enum:['caps','music','search','movie','tvsearch']},true),
       ...['q','artist','album','track'].map(k=>param(k)),
       param('source',{oneOf:[{type:'string',enum:sourceId.options},{type:'string',format:'uuid'}]}),
-      param('indexer',string),param('cat',{type:'string',pattern:'^[0-9]{4}(,[0-9]{4}){0,30}$'}),
+      ...['season','ep'].map(k=>param(k,{type:'string',pattern:'^[0-9]{1,4}$'})),
+      param('indexer',{type:'string',format:'uuid'}),param('cat',{type:'string',pattern:'^[0-9]{4}(,[0-9]{4}){0,30}$'}),
       param('quality',{type:'string',enum:['standard','exhigh','lossless']}),
       param('offset',{type:'integer',minimum:0,default:0}),param('limit',{type:'integer',minimum:1,maximum:300,default:100})
     ],

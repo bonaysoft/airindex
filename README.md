@@ -14,7 +14,11 @@ Distributed under AGPL-3.0. Includes starter files from saas-web-starter (see LI
 
 In the administrator console, connect the desired accounts and create a separate access key for each client. Use the Torznab URL shown in the console. Send the key as a Bearer token or in the Torznab apikey parameter. Do not forward the key when following an enclosure.
 
-- GET `/api?t=caps` lists supported parameters and the Audio category.
+- GET `/api?t=caps` lists available searches, parameters and categories for enabled instances. Append `indexer=<UUID>` to scope discovery or a search to one instance.
+- GET `/api?t=search&q=Ubuntu` searches across public trackers, connected private trackers and music. Use `cat=4000,5000` for PC and TV or a specific subcategory such as `4020`. Use `t=music` for recordings only.
+- GET `/api?t=movie&q=Big%20Buck%20Bunny` restricts results to movie categories. GET `/api?t=tvsearch&q=Example&season=2&ep=3` matches TV titles such as `Example.S02E03` and `Example 2x03`. Season and episode are optional. Filters apply before `offset` and `limit` (default 100, maximum 300). Pages interleave instances in creation order and preserve each upstream ranking for unchanged results.
+- A torrent link returns a torrent file or redirects to a magnet URI. Clients can read the public `magneturl` directly. Private downloads use a short-lived signed link. Audio enclosures use their audio MIME type. Air Index does not manage a download queue.
+- Partial results identify failed instances in `X-Failed-Sources`. If every selected source fails, the request fails. Revoking a key blocks new requests to `/api`.
 - GET `/api?t=music&q=晴天` searches enabled instances. Add `source=qqmusic`, `source=kuwo` or `source=netease` to narrow the search. A bare numeric ID selects NetEase. Use a provider prefix for exact lookup, e.g. `q=kuwo:track:51685512`.
 - Each RSS item describes a requested quality. The GUID is `source:track:id:quality`. Set `quality=standard` to ask for a single rendition per recording. Kuwo supports standard only. The provider decides availability at download time. Pagination uses offset and limit over the current result set.
 - Follow the signed `/dl/{token}` enclosure within 15 minutes. Treat it as private. A disconnected account invalidates its tickets.
