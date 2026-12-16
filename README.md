@@ -1,6 +1,12 @@
 # Air Index
 
-Self-hosted resource index for Cloudflare Workers. See [the product scope](spec/README.md) and [architecture decisions](docs/adr/).
+Air Index is a self-hosted Torznab indexer for Cloudflare Workers. Connect sources once in a web console and give each media client a key to search them through one endpoint.
+
+**Available today** — Search NetEase Cloud Music, QQ Music and Kuwo and retrieve authorized audio through signed links.
+
+**Planned next** — Jackett-style indexing for public BitTorrent trackers and private trackers (PT). Clients will be able to search across trackers and receive torrent files or magnet links. Tracker support is not available yet.
+
+See the [product scope and roadmap](spec/README.md) and [architecture decisions](docs/adr/).
 
 Distributed under AGPL-3.0. Includes starter files from saas-web-starter (see LICENSE.starter) and music adapters from bonaysoft/airtrove.
 
