@@ -77,6 +77,14 @@ export async function withSource<T>(c: C, id: string, fn: () => Promise<T>, revi
 export function currentRevision() {
   return (active.getStore() ?? direct).revision
 }
+export function privateTrackerFetch(base: string, href: string, init: RequestInit) {
+  const url = new URL(href)
+  if (url.protocol !== 'https:' || url.username || url.password || url.port || url.origin !== new URL(base).origin)
+    throw new HTTPException(403)
+  const tunnel = active.getStore()?.tunnel
+  const options = { ...init, redirect: 'manual' as const }
+  return tunnel ? throughTunnel(tunnel, url.href, options) : fetch(url.href, options)
+}
 export function musicFetch(input: URL | string, init?: RequestInit) {
   const tunnel = active.getStore()?.tunnel
   if (!tunnel) return fetch(input, init)

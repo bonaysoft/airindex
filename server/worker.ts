@@ -3,6 +3,8 @@ import { bodyLimit } from 'hono/body-limit'
 import { HTTPException } from 'hono/http-exception'
 import { z } from 'zod'
 import { admin, auth, client, digest, type Env, random } from './auth'
+import { directOnly } from './cardigann'
+import { TrackerLoginError } from './cardigann/transport'
 import { directory } from './definitions'
 import { AccountMismatch, create, instance, rows, testIndexer, update, view } from './indexers'
 import { checkExit, exitInput, exits, setExit, TunnelError, withExit } from './network'
@@ -47,7 +49,7 @@ app.onError((e, c) => {
   const detail =
     e instanceof MusicResourceUnavailableError
       ? (problems[e.availability.reason ?? ''] ?? '当前索引器无法提供完整歌曲。')
-      : e instanceof TunnelError || e instanceof AccountMismatch
+      : e instanceof TunnelError || e instanceof AccountMismatch || e instanceof TrackerLoginError
         ? e.message
         : title
   return c.body(
@@ -100,7 +102,7 @@ app.get('/admin/exits', async (c) =>
       id,
       name,
       exit,
-      directOnly: platform.startsWith('bt:') || undefined,
+      directOnly: directOnly(platform) || undefined,
     })),
   }),
 )
@@ -111,7 +113,7 @@ app.post('/admin/exits/check', async (c) => {
 app.post('/admin/exits/:source', async (c) => {
   const { id, platform } = await instance(c, c.req.param('source'))
   const { exit } = exitInput.parse(await c.req.json())
-  if ((platform.startsWith('bt:') && exit !== 'direct') || !exits(c).includes(exit)) throw new HTTPException(400)
+  if ((directOnly(platform) && exit !== 'direct') || !exits(c).includes(exit)) throw new HTTPException(400)
   await setExit(c, id, exit)
   return c.json({ ok: true })
 })

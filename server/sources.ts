@@ -1,8 +1,10 @@
 import { HTTPException } from 'hono/http-exception'
 import { z } from 'zod'
 import { type C, open, random, seal } from './auth'
+import { site } from './cardigann'
+import { session as verifyTracker } from './cardigann/session'
 import { music } from './definitions'
-import { type Connection, connection, instance } from './indexers'
+import { type Connection, connection, instance, trackerConnection } from './indexers'
 import { currentRevision } from './network'
 import type { ConnectorAuthTransition } from './providers'
 
@@ -21,6 +23,12 @@ async function save(c: C, id: string, value: Connection) {
   if (!saved) throw new HTTPException(410)
 }
 export async function connect(c: C, id: string, platform: string, account: unknown) {
+  if (platform.startsWith('bt:')) {
+    const value = await trackerConnection(platform, account)
+    await verifyTracker(site(platform), value.account)
+    await save(c, id, value)
+    return { displayName: value.profile.displayName }
+  }
   const p = music(platform).platform
   if (!account) throw new HTTPException(400)
   const profile = await p.open(account).account()

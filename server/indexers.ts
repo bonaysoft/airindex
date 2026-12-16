@@ -1,7 +1,8 @@
 import { HTTPException } from 'hono/http-exception'
 import { z } from 'zod'
 import { type C, open, random, seal } from './auth'
-import { searchSite } from './cardigann'
+import { directOnly, searchSite, site } from './cardigann'
+import { authenticate } from './cardigann/session'
 import { music } from './definitions'
 import { checkExit, exitInput, withExit } from './network'
 import type { ConnectedMusicAccount } from './providers'
@@ -34,13 +35,20 @@ export async function instance(c: C, id: string, status: 404 | 410 = 404) {
 export async function connection(c: C, row: Row) {
   return row.credentials_encrypted ? open<Connection>(c, `source:${row.id}`, row.credentials_encrypted) : null
 }
+export async function trackerConnection(platform: string, input: unknown): Promise<Connection> {
+  const rule = site(platform)
+  if (!rule.login) throw new HTTPException(400)
+  const account = await authenticate(rule, input)
+  return { account, profile: { displayName: '私有站点已登录', externalAccountId: platform, avatarUrl: null } }
+}
 export async function view(c: C, row: Row) {
   const profile = (await connection(c, row))?.profile
   const definition = row.platform.startsWith('bt:') ? undefined : music(row.platform)
+  const method = definition ? undefined : site(row.platform).login?.method
   const { importable, fields, required, qualities } = definition ?? {
-    importable: false,
-    fields: [],
-    required: false,
+    importable: !!method,
+    fields: method === 'form' ? ['username', 'password'] : method ? ['cookie'] : [],
+    required: !!method,
     qualities: [],
   }
   const authModes = definition?.platform.accountAuth?.modes
@@ -52,7 +60,7 @@ export async function view(c: C, row: Row) {
     enabled: row.status === 'enabled',
     connected: !!profile,
     account: profile?.displayName,
-    search: row.status === 'enabled',
+    search: row.status === 'enabled' && (!method || !!profile),
     qr: authModes?.includes('qr'),
     authModes,
     importable,
@@ -83,10 +91,22 @@ export async function testIndexer(c: C) {
   if ('id' in input) {
     const row = await instance(c, input.id)
     if (row.platform.startsWith('bt:')) {
-      if (row.exit_name !== 'direct') throw new HTTPException(403)
-      const location = await checkExit(c, row.exit_name)
-      if (!(await searchSite(row.platform, input.probe ?? 'Ubuntu', [], true)).length) throw new HTTPException(502)
-      return { id: row.id, exit: row.exit_name, ...location }
+      if (directOnly(row.platform) && row.exit_name !== 'direct') throw new HTTPException(403)
+      return withExit(
+        c,
+        row.exit_name,
+        async () => {
+          const location = await checkExit(c, row.exit_name)
+          if (
+            !(await searchSite(row.platform, input.probe ?? 'Ubuntu', [], true, (await connection(c, row))?.account))
+              .length
+          )
+            throw new HTTPException(502)
+          if ((await instance(c, row.id)).revision !== row.revision) throw new HTTPException(410)
+          return { id: row.id, exit: row.exit_name, ...location }
+        },
+        row.revision,
+      )
     }
     const definition = music(row.platform)
     return withExit(
@@ -109,19 +129,24 @@ export async function testIndexer(c: C) {
   }
   const { platform, exit, name, account, login, probe } = input
   if (platform.startsWith('bt:')) {
-    if (exit !== 'direct' || login !== undefined || account !== undefined) throw new HTTPException(400)
-    const results = await searchSite(platform, probe ?? 'Ubuntu', [], true)
-    if (!results.length) throw new HTTPException(502)
-    return {
-      token: await seal(c, 'tested', {
-        id: uuid7(),
-        platform,
-        exit,
-        name,
-        credentials: null,
-        exp: Date.now() + 600000,
-      }),
-    }
+    if (login !== undefined || (directOnly(platform) && (exit !== 'direct' || account !== undefined)))
+      throw new HTTPException(400)
+    return withExit(c, exit, async () => {
+      const value = site(platform).login ? await trackerConnection(platform, account) : null
+      const results = await searchSite(platform, probe ?? 'Ubuntu', [], true, value?.account)
+      if (!results.length) throw new HTTPException(502)
+      const id = uuid7()
+      return {
+        token: await seal(c, 'tested', {
+          id,
+          platform,
+          exit,
+          name,
+          credentials: value ? await seal(c, 'source:' + id, value) : null,
+          exp: Date.now() + 600000,
+        }),
+      }
+    })
   }
   const definition = music(platform)
   return withExit(c, exit, async () => {

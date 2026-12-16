@@ -1,6 +1,8 @@
 import rules from '../../artifacts/rules.json'
+import { digest } from '../auth'
 import { extract, filter, type Reader, readers } from './fields'
 import { type Rule, render, type Vars } from './rules'
+import { session } from './session'
 import { validateTorrent } from './torrent'
 import { decode, encode, magnet, request, target } from './transport'
 
@@ -9,6 +11,9 @@ export function site(id: string) {
   const rule = platforms.get(id)
   if (!rule) throw Error('Unknown tracker')
   return rule
+}
+export function directOnly(platform: string) {
+  return platform.startsWith('bt:') && !platforms.get(platform)?.login
 }
 export function accepts(categories: number[], id: number) {
   return !categories.length || categories.includes(id) || categories.includes(Math.floor(id / 1000) * 1000)
@@ -67,8 +72,9 @@ function release(rule: Rule, read: Reader, context: Vars, url: string, cat: numb
   }
 }
 export type Release = NonNullable<ReturnType<typeof release>>
-export async function searchSite(platform: string, q: string, cat: number[] = [], probe = false) {
+export async function searchSite(platform: string, q: string, cat: number[] = [], probe = false, account?: unknown) {
   const rule = site(platform)
+  const jar = await session(rule, account)
   const { search } = rule
   const categories = [...new Set(rule.categories.filter((m) => cat.length && accepts(cat, m.code)).map((m) => m.id))]
   if (cat.length && !categories.length) return []
@@ -103,7 +109,7 @@ export async function searchSite(platform: string, q: string, cat: number[] = []
     if (visited.size && rule.requestDelay)
       await new Promise((resolve) => setTimeout(resolve, rule.requestDelay! * 1000))
     visited.add(key)
-    const page = await request(rule, href, post ? params : undefined)
+    const page = await request(rule, href, post ? params : undefined, false, jar)
     const rows = readers(
       decode(rule, page.bytes),
       search.rows.selector,
@@ -123,24 +129,41 @@ export async function searchSite(platform: string, q: string, cat: number[] = []
             .every((s) => hit.title.toLowerCase().includes(s)))
       )
         continue
+      if (jar) {
+        if (!hit.download) continue
+        const secrets = [...jar.values()]
+        for (const value of [hit.download, hit.details]) {
+          if (!value) continue
+          const url = new URL(value)
+          for (const [key, part] of url.searchParams)
+            if (/key|auth|pass|token|secret|session|cookie/i.test(key)) secrets.push(part)
+          secrets.push(...url.pathname.split('/').filter((v) => v.length >= 24))
+        }
+        if (secrets.some((v) => v.length >= 4 && (hit.title.includes(v) || hit.title.includes(encodeURIComponent(v)))))
+          continue
+        hit.id = await digest(hit.download)
+        hit.details = undefined
+        hit.magnet = undefined
+      }
       hits.set(hit.id, hit)
       if (probe || hits.size >= 300) return [...hits.values()]
     }
   }
   return [...hits.values()]
 }
-export async function deliver(platform: string, value: string) {
+export async function deliver(platform: string, value: string, account?: unknown) {
   const rule = site(platform)
+  const jar = await session(rule, account)
   let url = value
   if (rule.download) {
-    const page = await request(rule, url)
+    const page = await request(rule, url, undefined, false, jar)
     const [read] = readers(decode(rule, page.bytes), '', 'html', rule.vars)
     const { selectors, infohash } = rule.download
     url = ''
     if (infohash) url = hash(extract(infohash.hash, read, rule.vars)) ?? ''
     for (const selector of selectors ?? []) {
       const ref = extract(selector, read, rule.vars)
-      const link = magnet(ref) || target(rule, ref, page.url)
+      const link = (!jar && magnet(ref)) || target(rule, ref, page.url)
       if (link) {
         url = link
         break
@@ -148,8 +171,8 @@ export async function deliver(platform: string, value: string) {
     }
   }
   const uri = magnet(url)
-  if (uri) return new Response(null, { status: 302, headers: { Location: uri } })
-  const { bytes } = await request(rule, url, undefined, true)
+  if (!jar && uri) return new Response(null, { status: 302, headers: { Location: uri } })
+  const { bytes } = await request(rule, url, undefined, true, jar)
   validateTorrent(bytes)
   return new Response(bytes as Uint8Array<ArrayBuffer>, {
     headers: {

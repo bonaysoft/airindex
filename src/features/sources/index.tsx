@@ -104,6 +104,26 @@ function Scan({
   )
 }
 
+function TrackerFields({ fields, change }: { fields: string[]; change?: (key: string, value: string) => void }) {
+  return (
+    <>
+      {fields.map((key) => (
+        <label key={key}>
+          {key === 'cookie' ? 'Cookie' : key === 'username' ? '用户名' : '密码'}
+          <input
+            required
+            name={key}
+            type={key === 'username' ? 'text' : 'password'}
+            autoComplete="off"
+            spellCheck={false}
+            maxLength={key === 'cookie' ? 8192 : key === 'username' ? 256 : 1024}
+            onChange={(e) => change?.(key, e.target.value)}
+          />
+        </label>
+      ))}
+    </>
+  )
+}
 function Account({
   source,
   close,
@@ -117,6 +137,7 @@ function Account({
 }) {
   const [attempt, setAttempt] = useState(0)
   const [mode, setMode] = useState<Mode>(disconnecting ? 'disconnect' : source.qr ? 'qr' : 'import')
+  const tracker = source.platform.startsWith('bt:')
   const change = useMutation({
     gcTime: 0,
     mutationFn: async (text: string) => {
@@ -139,7 +160,7 @@ function Account({
     >
       {mode === 'disconnect' ? (
         <>
-          <p>断开账号「{source.account}」后，所有客户端都将无法再通过这个账号获取歌曲。</p>
+          <p>断开「{source.name}」的账号后，所有客户端都将无法再通过这个账号下载资源。</p>
           <div className="actions">
             <Button disabled={change.isPending} onClick={close}>
               取消
@@ -177,21 +198,27 @@ function Account({
             <form
               onSubmit={(event) => {
                 event.preventDefault()
-                const text = new FormData(event.currentTarget).get('account')
+                const data = new FormData(event.currentTarget)
+                if (tracker) return change.mutate(JSON.stringify(Object.fromEntries(data)))
+                const text = data.get('account')
                 if (typeof text === 'string') change.mutate(text.trim())
               }}
             >
-              <label>
-                账号数据（JSON）{source.fields.length > 0 && source.fields.join('、')}
-                <textarea
-                  autoComplete="off"
-                  spellCheck={false}
-                  name="account"
-                  rows={5}
-                  required
-                  placeholder="粘贴已导出的账号数据…"
-                />
-              </label>
+              {tracker ? (
+                <TrackerFields fields={source.fields} />
+              ) : (
+                <label>
+                  账号数据（JSON）{source.fields.length > 0 && source.fields.join('、')}
+                  <textarea
+                    autoComplete="off"
+                    spellCheck={false}
+                    name="account"
+                    rows={5}
+                    required
+                    placeholder="粘贴已导出的账号数据…"
+                  />
+                </label>
+              )}
               <div className="actions">
                 <button type="submit" className="btn primary" disabled={change.isPending}>
                   {change.isPending ? '导入中…' : '导入并连接'}
@@ -221,11 +248,14 @@ function Setup({
   const [attempt, setAttempt] = useState(0)
   const [login, setLogin] = useState<string>()
   const [text, setText] = useState('')
+  const [credentials, setCredentials] = useState<Record<string, string>>({})
+  const tracker = definition.type === 'site' && definition.required
   const check = useMutation({
     gcTime: 0,
     mutationFn: () => {
       let account: unknown
-      if (mode === 'import') {
+      if (tracker) account = credentials
+      else if (mode === 'import') {
         try {
           account = JSON.parse(text)
         } catch {
@@ -335,7 +365,16 @@ function Setup({
           ) : (
             <Scan key={attempt} id={definition.id} exit={exit} done={setLogin} retry={() => setAttempt((n) => n + 1)} />
           ))}
-        {mode === 'import' && (
+        {tracker && (
+          <TrackerFields
+            fields={definition.fields}
+            change={(key, value) => {
+              reset()
+              setCredentials({ ...credentials, [key]: value })
+            }}
+          />
+        )}
+        {!tracker && mode === 'import' && (
           <label>
             账号数据（JSON）{definition.fields.length > 0 && definition.fields.join('、')}
             <textarea
@@ -372,7 +411,7 @@ function Setup({
               !name.trim() ||
               (definition.type === 'site' && !probe.trim()) ||
               (mode === 'qr' && !login) ||
-              (mode === 'import' && !text.trim())
+              (mode === 'import' && (tracker ? definition.fields.some((k) => !credentials[k]?.trim()) : !text.trim()))
             }
             onClick={() => check.mutate()}
           >
@@ -395,7 +434,7 @@ function Directory({ directory, exits, close, done }: Modal & { directory: Defin
     return (
       <Setup
         definition={chosen}
-        exits={chosen.type === 'site' ? ['direct'] : exits}
+        exits={chosen.type === 'site' && !chosen.required ? ['direct'] : exits}
         close={close}
         done={done}
         back={() => choose(undefined)}
@@ -564,7 +603,11 @@ export function Sources({ selected }: { selected: string | null }) {
                 <span>
                   {data.directory.find((d) => d.id === s.platform)?.name ?? s.platform.split(':').at(-1)} ·{' '}
                   {s.exit === 'direct' ? '直连' : s.exit} ·{' '}
-                  {s.platform.startsWith('bt:') ? '公开站点' : s.account || (s.importable ? '未登录' : '无需登录')}
+                  {s.platform.startsWith('bt:')
+                    ? s.required
+                      ? s.account || '请重新登录'
+                      : '公开站点'
+                    : s.account || (s.importable ? '未登录' : '无需登录')}
                 </span>
               </div>
               <span className={s.enabled ? 'status live' : 'status'}>

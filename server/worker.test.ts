@@ -793,3 +793,182 @@ test('[spec: instance-isolation/revocation] a pending QR sign-in expires on repl
   expect((await call(`${base}/import`, { account: ['replacement'] }, '', cookie)).status).toBe(200)
   expect(await (await call(`${base}/poll`, { state }, '', cookie)).json()).toEqual({ status: 'expired' })
 })
+
+const privatePlatform = 'bt:Prowlarr:11:proaudiotorrents'
+const formPlatform = 'bt:Jackett:0:aussierules'
+const sessionValue = (exit: string) => 'sid=controlled-' + exit
+function controlled(exit: string) {
+  const state = { expired: false, redirect: false, downloads: 0, foreign: 0 }
+  const fetch = vi.fn(async (input: string, init?: RequestInit) => {
+    const url = new URL(input)
+    const headers = new Headers(init?.headers)
+    if (
+      init?.redirect !== 'manual' ||
+      headers.has('authorization') ||
+      !['https://aussierul.es', 'https://proaudiotorrents.org'].includes(url.origin)
+    ) {
+      state.foreign++
+      return new Response(null, { status: 403 })
+    }
+    if (url.pathname === '/login.php')
+      return new Response(
+        '<form action="/submit"><input type=hidden name=csrf value=proof><input name=password></form>',
+        { headers: { 'Set-Cookie': 'initial=first; Secure' } },
+      )
+    const pair = headers.get('cookie')
+    if (
+      url.pathname === '/submit' &&
+      pair === 'initial=first' &&
+      String(init?.body) === 'csrf=proof&username=reader&password=p%26ss'
+    ) {
+      return new Response(null, {
+        status: 303,
+        headers: { Location: '/browse.php', 'Set-Cookie': sessionValue(exit) + '; Secure; HttpOnly' },
+      })
+    }
+    if (!pair?.split('; ').includes(sessionValue(exit))) return new Response('unauthorized', { status: 401 })
+    if (state.expired) return new Response('<form>controlled-' + exit + '</form>')
+    if (url.pathname === '/my.php' || (url.pathname === '/browse.php' && !url.search))
+      return new Response('<a href="/logout.php">Sign out</a>')
+    if (url.pathname === '/browse.php') {
+      const link = '?id=42&passkey=private-' + exit
+      if (url.searchParams.get('keywords') === 'Ubuntu')
+        return new Response(
+          '<table id="sortabletable"><tr><td>Title</td></tr><tr><td></td><td><div><a href="details.php' +
+            link +
+            '"><strong>Ubuntu</strong></a></div><a href="download.php' +
+            link +
+            '">Get</a></td></tr></table>',
+        )
+      if (url.searchParams.get('search') === 'Ubuntu')
+        return new Response(
+          '<table><tr class="ttable"><td><a href="browse.php?cat=1">OS</a></td><td><a href="details.php' +
+            link +
+            '" title="Ubuntu">OS</a><a href="download.php/file' +
+            link +
+            '">Get</a></td></tr></table>',
+        )
+    }
+    if (url.pathname.startsWith('/download.php') && url.searchParams.get('passkey') === 'private-' + exit) {
+      state.downloads++
+      if (state.redirect) return Response.redirect('https://foreign.invalid/?passkey=private-' + exit, 307)
+      return new Response(torrent)
+    }
+    return new Response(null, { status: 403 })
+  })
+  return { fetch, state }
+}
+async function privateSetup() {
+  const { cookie, key } = await fresh()
+  const home = controlled('home'),
+    work = controlled('work')
+  Object.assign(env, { EXIT_HOME: home, EXIT_WORK: work })
+  const probe = (exit: string, account: unknown, platform = privatePlatform) =>
+    call('/admin/indexer-tests', { name: exit, exit, account, platform, probe: 'Ubuntu' }, '', cookie)
+  async function save(exit: string, platform = privatePlatform) {
+    const result = await probe(
+      exit,
+      platform === formPlatform ? { username: 'reader', password: 'p&ss' } : { cookie: sessionValue(exit) },
+      platform,
+    )
+    expect(result.status).toBe(200)
+    const proof = await result.json()
+    expect(JSON.stringify(proof)).not.toMatch(/controlled-|p&ss/)
+    const created = await call('/admin/indexers', proof, '', cookie)
+    expect(created.status).toBe(201)
+    const value = (await created.json()) as { id: string }
+    expect(value).toMatchObject({ connected: true, required: true })
+    return value.id
+  }
+  const search = (id: string) => call('/api?t=search&q=Ubuntu&indexer=' + id, undefined, key)
+  const link = async (id: string) => {
+    const feed = await (await search(id)).text()
+    expect(feed).toContain('Ubuntu')
+    expect(feed).not.toMatch(/controlled-|private-|passkey|download.php|details.php|magneturl/)
+    return new URL(/enclosure url="([^"]+)"/.exec(feed)![1]).pathname
+  }
+  return { cookie, key, home, work, probe, save, search, link }
+}
+test('[spec: private-trackers/login] verify the pinned form and Cookie rules before saving only encrypted sessions', async () => {
+  const { home, cookie, probe, save, search, link } = await privateSetup()
+  expect((await probe('home', { username: 'reader' }, formPlatform)).status).toBe(400)
+  for (const account of [undefined, {}, { cookie: 'sid=x\r\nX-Test: 1' }])
+    expect((await probe('home', account)).status).toBe(400)
+  expect(home.fetch).not.toHaveBeenCalled()
+  expect((await probe('home', { cookie: 'sid=wrong' })).status).toBe(409)
+  expect((await call('/admin/indexers', { platform: privatePlatform }, '', cookie)).status).toBe(400)
+  const id = await save('home', formPlatform)
+  expect(await (await call(await link(id))).text()).toBe(torrent)
+  await save('work')
+  const rows = db.prepare('SELECT id,credentials_encrypted FROM indexers').all()
+  expect(rows).toHaveLength(2)
+  for (const row of rows) {
+    const encrypted = String(row.credentials_encrypted)
+    expect(encrypted).not.toMatch(/controlled-|p&ss/)
+    const saved = await open({ env } as C, 'source:' + row.id, encrypted)
+    expect(JSON.stringify(saved)).toContain('controlled-')
+    expect(JSON.stringify(saved)).not.toContain('p&ss')
+  }
+  home.state.expired = true
+  const response = await search(id)
+  expect(response.status).toBe(409)
+  expect(await response.text()).toContain('重新登录')
+})
+test('[spec: private-trackers/collect] isolate two concurrent sessions and reject swapped credentials or expired grants', async () => {
+  const { save, home, work, link } = await privateSetup()
+  expect((await home.fetch('https://proaudiotorrents.org/my.php', { redirect: 'manual' })).status).toBe(401)
+  const a = await save('home'),
+    b = await save('work')
+  const [first, second] = await Promise.all([link(a), link(b)])
+  expect(await (await call(first)).text()).toBe(torrent)
+  expect(home.state.downloads).toBe(1)
+  expect(work.state.downloads).toBe(0)
+  expect(await (await call(second)).text()).toBe(torrent)
+  expect(work.state.downloads).toBe(1)
+  db.prepare(
+    'UPDATE indexers SET credentials_encrypted=(SELECT credentials_encrypted FROM indexers WHERE id=?) WHERE id=?',
+  ).run(b, a)
+  expect((await call(first)).status).toBe(401)
+  expect(home.state.downloads).toBe(1)
+  const now = Date.now()
+  const clock = vi.spyOn(Date, 'now').mockReturnValue(now + 900001)
+  try {
+    expect((await call(second)).status).toBe(410)
+  } finally {
+    clock.mockRestore()
+  }
+})
+test('[spec: private-trackers/privacy] omit secrets from output and reject foreign redirects and revoked grants', async () => {
+  const { cookie, save, home, link, search } = await privateSetup()
+  const log = vi.spyOn(console, 'error')
+  try {
+    const id = await save('home')
+    const path = await link(id)
+    for (const route of ['/admin/sources', '/admin/search?q=Ubuntu', '/admin/indexers/' + id]) {
+      const response = await call(route, undefined, '', cookie)
+      expect(response.status).toBe(200)
+      expect(await response.text()).not.toMatch(/controlled-|private-home|passkey|download.php|details.php/)
+    }
+    home.state.redirect = true
+    const rejected = await call(path)
+    expect(rejected.status).toBe(502)
+    expect(await rejected.text()).not.toMatch(/controlled-|private-home|passkey/)
+    expect(home.state.foreign).toBe(0)
+    expect(
+      (await call('/admin/sources/' + id + '/import', { account: { cookie: sessionValue('home') } }, '', cookie))
+        .status,
+    ).toBe(200)
+    expect((await call(path)).status).toBe(410)
+    const next = await link(id)
+    await app.request(
+      origin + '/admin/sources/' + id,
+      { method: 'DELETE', headers: { Cookie: cookie, Origin: origin } },
+      env,
+    )
+    expect((await call(next)).status).toBe(410)
+    expect((await search(id)).status).toBe(409)
+    expect(log).not.toHaveBeenCalled()
+  } finally {
+    log.mockRestore()
+  }
+})

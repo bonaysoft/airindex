@@ -123,7 +123,12 @@ export async function resolveTrack(item: Pick<Track, 'url'>, selected: Quality) 
   return request('/admin/tracks', z.object({ url: downloadUrl }), 'POST', { token, quality: selected })
 }
 
-const results = z.object({ items: z.array(track), failed: z.array(z.string()), tunnelFailures: z.array(z.string()) })
+const results = z.object({
+  items: z.array(track),
+  failed: z.array(z.string()),
+  expired: z.array(z.string()).default([]),
+  tunnelFailures: z.array(z.string()),
+})
 export const searchQuery = (q: string, source = '') =>
   queryOptions({
     queryKey: ['tracks', q, source],

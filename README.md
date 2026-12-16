@@ -4,7 +4,7 @@ Air Index is a self-hosted Torznab indexer for Cloudflare Workers. Connect sourc
 
 **Available today** — Choose from 28 music catalogues and retrieve authorized recordings through signed links. See the [per-source checks](#music-source-checks) for access requirements and current limitations.
 
-Public BitTorrent trackers support Torznab search, magnet links and torrent delivery. Private trackers are listed for inspection only.
+Public BitTorrent trackers support Torznab search, magnet links and torrent delivery. Compatible private trackers use verified form or Cookie sessions.
 
 See the [product scope and roadmap](spec/README.md) and [architecture decisions](docs/adr/).
 
@@ -100,12 +100,14 @@ pnpm run deploy
 
 在「索引器 → 添加索引器」选择「站点」，按名称、ID 或访问方式筛选。展开站点可查看所选版本和其他来源。选择可添加的来源版本，用该站收录的公开授权资源名称测试，成功后保存。公开站点只走公网直连，不接受账号或隧道。原有音乐索引器仍可独立配置。
 
+私有站点仅支持目录中可添加的表单或 Cookie 登录规则。仅使用已获授权的账号和资源。选择可信出口，输入用户名和密码或 Cookie，测试通过后保存。站点会话加密保存，表单密码不保存。登录过期时在「管理」中重新连接。搜索和取种沿用该实例的出口，隧道不可用时不会改走直连。私有结果不返回站点详情链接或磁链。取种链接 15 分钟后过期，断开、换号、切换出口、停用或删除后旧链接失效。请妥善保管链接和取得的种子文件，文件本身可能含账号专属的 tracker 地址。
+
 每个实例运行 `pnpm build` 时从 GitHub 下载两个固定提交的归档，校验 SHA-256、定义数量和 YAML 结构。仅将目录元数据发布为静态文件 `/cardigann.json`，其中包含各来源的完整提交、文件路径和校验值。不会发布 YAML、请求模板或登录字段。相同 ID 优先选 Jackett，同源优先选较高的数字版本，最后按路径升序选取。重复数为文件数减去唯一 ID 数。每份定义按登录、下载、搜索的顺序统计首个缺失能力。
 
 | 来源 | 提交前缀 | 文件 | 源内重复 | 可用 | 缺登录 | 缺下载 | 缺搜索 |
 | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| Jackett/Jackett | 41885e31d1bb | 592 | 0 | 71 | 506 | 3 | 12 |
-| Prowlarr/Indexers | 84efb4528e41 | 587 | 1 | 65 | 505 | 6 | 11 |
+| Jackett/Jackett | 41885e31d1bb | 592 | 0 | 74 | 503 | 3 | 12 |
+| Prowlarr/Indexers | 84efb4528e41 | 587 | 1 | 68 | 502 | 6 | 11 |
 
 可用数表示固定版本能编译成受限规则，站点在线状态以实例测试为准。Worker 单独打包规则，按定义请求搜索页并在取件时解析详情。仅允许同源 HTTPS，Internet Archive 取种还允许其编号镜像的种子路径。搜索页上限 2 MiB，v1 种子上限 4 MiB。客户端使用 `t=search`、`cat`（逗号分隔的 Torznab 分类）、`offset` 和 `limit` 在定义返回的页面中查询。种子链接有效期 15 分钟，磁力链接通过 `magneturl` 或 302 返回。站点未提供的数据和固定占位人数不计入结果。
 

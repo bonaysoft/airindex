@@ -72,8 +72,8 @@ export function Sites({
                         type: 'site',
                         qr: false,
                         importable: false,
-                        required: false,
-                        fields: [],
+                        required: !!item.auth,
+                        fields: item.auth === 'form' ? ['username', 'password'] : item.auth ? ['cookie'] : [],
                         qualities: [],
                       })
                     }

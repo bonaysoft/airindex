@@ -1,7 +1,8 @@
 import { HTTPException } from 'hono/http-exception'
 import { z } from 'zod'
 import type { C } from './auth'
-import { accepts, type Release, searchSite } from './cardigann'
+import { accepts, directOnly, type Release, searchSite } from './cardigann'
+import { TrackerLoginError } from './cardigann/transport'
 import { directory, music } from './definitions'
 import { connection, rows } from './indexers'
 import { currentRevision, TunnelError, withExit } from './network'
@@ -17,8 +18,8 @@ async function catalogue(
 ): Promise<Match[]> {
   const { id: source, platform, generation } = row
   if (platform.startsWith('bt:')) {
-    if (row.exit_name !== 'direct') throw new HTTPException(403)
-    return (await searchSite(platform, q, cat)).map((track) => ({
+    if (directOnly(platform) && row.exit_name !== 'direct') throw new HTTPException(403)
+    return (await searchSite(platform, q, cat, false, (await connection(c, row))?.account)).map((track) => ({
       source,
       platform,
       generation,
@@ -65,7 +66,8 @@ export async function matches(c: C) {
         ? c.req.query('t') !== 'music' && !platform && !prefix
         : accepts(cat, 3000) && (!selected || r.platform === selected)),
   )
-  if (!active.length) return { hits: [], failed: [], tunnelFailures: [] }
+  const expired: string[] = []
+  if (!active.length) return { hits: [], failed: [], tunnelFailures: [], expired }
   const pages = await Promise.allSettled(
     active.map((row) => withExit(c, row.exit_name, () => catalogue(c, row, q, cat), row.revision)),
   )
@@ -74,14 +76,16 @@ export async function matches(c: C) {
   const lists = pages.map((page, i) => {
     if (page.status === 'fulfilled') return page.value
     if (page.reason instanceof TunnelError) tunnelFailures.push(active[i].id)
+    if (page.reason instanceof TrackerLoginError) expired.push(active[i].id)
     failed.push(active[i].id)
     return []
   })
   if (tunnelFailures.length === active.length) throw new TunnelError()
+  if (expired.length && failed.length === active.length) throw new TrackerLoginError()
   if (failed.length === active.length) throw new HTTPException(502)
   const hits: Match[] = []
   for (let i = 0; i < Math.max(...lists.map((list) => list.length)); i++) {
     for (const list of lists) if (list[i]) hits.push(list[i])
   }
-  return { hits, failed, tunnelFailures }
+  return { hits, failed, tunnelFailures, expired }
 }

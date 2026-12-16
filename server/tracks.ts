@@ -3,9 +3,9 @@ import { HTTPException } from 'hono/http-exception'
 import { z } from 'zod'
 import { identity } from '../shared/identity'
 import { type C, open, seal } from './auth'
-import { deliver, groups, type Release } from './cardigann'
+import { deliver, directOnly, groups, type Release } from './cardigann'
 import { music } from './definitions'
-import { instance } from './indexers'
+import { connection, instance } from './indexers'
 import { musicFetch, withSource } from './network'
 import type { ResolvedMusicResource, SearchTrack } from './providers'
 import { matches } from './search'
@@ -63,10 +63,15 @@ export async function download(c: C) {
       grant.exp <= Date.now() ||
       row.generation !== grant.generation ||
       row.revision !== grant.revision ||
-      row.exit_name !== 'direct'
+      (directOnly(row.platform) && row.exit_name !== 'direct')
     )
       throw new HTTPException(410)
-    return deliver(row.platform, grant.url)
+    return withSource(
+      c,
+      row.id,
+      async () => deliver(row.platform, grant.url, (await connection(c, row))?.account),
+      grant.revision,
+    )
   }
   const { provider, ticket } = await authorized(c, c.req.param('token') ?? '')
   return withSource(
@@ -156,7 +161,7 @@ function trackLink(
   })
 }
 export async function find(c: C) {
-  const { hits, failed, tunnelFailures } = await matches(c)
+  const { hits, failed, tunnelFailures, expired } = await matches(c)
   const quality = track.shape.quality.parse(c.req.query('quality'))
   const items = await Promise.all(
     hits.map(async ({ source, platform, generation, revision, track: t }) => {
@@ -184,7 +189,7 @@ export async function find(c: C) {
       }
     }),
   )
-  return { items, failed, tunnelFailures }
+  return { items, failed, tunnelFailures, expired }
 }
 const xml = new XMLBuilder({ ignoreAttributes: false, suppressEmptyNode: true })
 const attribute = (name: string, value: string) => ({ '@_name': name, '@_value': value })

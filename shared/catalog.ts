@@ -14,6 +14,7 @@ export const entry = z.object({
   id: z.string().min(1),
   name: z.string().min(1),
   access,
+  auth: z.enum(['form', 'cookie']).optional(),
   source,
   revision: z.string().regex(/^[a-f0-9]{40}$/),
   version: z.number().int().nonnegative(),

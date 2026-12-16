@@ -68,7 +68,7 @@ export async function inventory({ source, revision, sha256, count }, bytes, code
     try {
       let rule
       const meta = inspect(body, (input) => Boolean((rule = compile(input))))
-      entries.push({ ...meta, rule, source, revision, version: Number(match[1] ?? 0), path, sha256: hash(body) })
+      entries.push({ ...meta, auth: rule?.login?.method, rule, source, revision, version: Number(match[1] ?? 0), path, sha256: hash(body) })
     } catch (error) {
       throw Error(path, { cause: error })
     }
