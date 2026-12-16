@@ -54,7 +54,7 @@ test('[spec: cookiecloud/sign-in-link] offer sign-in for synced sites and a form
     type: 'signin',
     href: 'https://music.163.com/',
   })
-  expect(definitionRow(music({ id: 'soda', required: true })).action.type).toBe('add')
+  expect(definitionRow(music({ id: 'jamendo', required: true })).action.type).toBe('add')
 })
 
 test('[spec: definitions/catalog] search by name and filter by access, usable sites first', () => {

@@ -13,33 +13,6 @@ const fixtures: Record<string, [string, unknown, string?]> = {
     '00112233445566',
   ],
   kuwo: ['search.kuwo.cn', { abslist: [{ MUSICRID: 'MUSIC_42', SONGNAME: 'Song' }] }],
-  kugou: ['songsearch.kugou.com', { data: { lists: [{ FileHash: '42', SongName: 'Song' }] } }],
-  migu: ['c.musicapp.migu.cn', { songResultData: { result: [{ contentId: 42, name: 'Song' }] } }],
-  qianqian: ['music.91q.com', { data: { typeTrack: [{ TSID: '42', title: 'Song' }] } }],
-  bilibili: ['api.bilibili.com', { data: { result: [{ bvid: '42', title: '<em>Song</em>' }] } }],
-  '5sing': ['search.5sing.kugou.com', { list: [{ songId: 42, typeEname: 'yc', songName: 'Song' }] }, 'yc-42'],
-  streetvoice: [
-    'streetvoice.com',
-    '<ul class="list-group-song"><h4><a href="/user/songs/42/">Song</a></h4><h5>Artist</h5></ul>',
-  ],
-  bodian: ['bd-api.kuwo.cn', { data: { resultList: [{ musicId: 42, name: 'Song' }] } }],
-  soda: ['api.qishui.com', { result_groups: [{ data: [{ entity: { track: song } }] }] }],
-  moov: [
-    'search-hk.moov-music.com',
-    { dataObject: { primarySearch: [{ productId: '42', productTitle: 'Song', productType: 'AUDIO' }] } },
-  ],
-  jiosaavn: ['www.jiosaavn.com', { results: [song] }],
-  joox: ['cache.api.joox.com', { tracks: [[song]] }],
-  apple: [
-    'itunes.apple.com',
-    { results: [{ trackId: 42, trackName: 'Song', previewUrl: 'https://example.com/clip.mp3' }] },
-  ],
-  spotify: ['api.spotify.com', { tracks: { items: [song] } }],
-  deezer: ['api.deezer.com', { data: [{ ...song, preview: 'https://example.com/clip.mp3' }] }],
-  qobuz: ['www.qobuz.com', { tracks: { items: [song] } }],
-  tidal: ['openapi.tidal.com', { data: [{ id: '42' }], included: [{ id: '42', attributes: song }] }],
-  suno: ['studio-api-prod.suno.com', { feed: { items: [{ content_type: 'clip', content_item: song }] } }],
-  youtube: ['www.googleapis.com', { items: [{ id: { videoId: '42' }, snippet: song }] }],
   soundcloud: ['api.soundcloud.com', [{ ...song, downloadable: false }]],
   audius: ['api.audius.co', { data: [{ ...song, is_downloadable: true, is_download_gated: true }] }],
   jamendo: [
@@ -56,7 +29,7 @@ const fixtures: Record<string, [string, unknown, string?]> = {
 }
 
 test('[spec: music-1/catalogues] all platforms keep their instance, credential requirements and exit', async () => {
-  expect(directory).toHaveLength(28)
+  expect(directory).toHaveLength(10)
   expect(directory.map((d) => d.id).sort()).toEqual(Object.keys(fixtures).sort())
   const direct = vi.spyOn(globalThis, 'fetch').mockRejectedValue(new Error('unexpected direct request'))
   try {
@@ -100,7 +73,7 @@ test('[spec: music-1/catalogues] all platforms keep their instance, credential r
 test('[spec: music-1/evidence] failed authenticated search stays on its own endpoint', async () => {
   const request = vi.fn(async () => new Response(null, { status: 401 }))
   const c = { env: { EXIT_TEST: { fetch: request } } } as unknown as C
-  await expect(withExit(c, 'test', () => music('spotify').search({ token: 'fixture' }, 'Song'))).rejects.toMatchObject({
+  await expect(withExit(c, 'test', () => music('soundcloud').search({ token: 'fixture' }, 'Song'))).rejects.toMatchObject({
     availability: { reason: 'authentication_required' },
   })
   expect(request).toHaveBeenCalledTimes(1)

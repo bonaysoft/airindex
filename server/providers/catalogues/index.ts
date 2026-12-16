@@ -1,11 +1,9 @@
 import { TunnelError } from '../../network'
 import { webMusicUnavailable } from '../music-web-platform'
 import type { MusicPlatform, SearchTrack } from '../ports'
-import { asia } from './asia'
 import { verifyAudio } from './audio'
 import { openMusic } from './open'
 import type { Catalogue, Keys } from './request'
-import { services } from './services'
 
 function credentials(c: Catalogue, account: unknown): Keys {
   if (c.optional && account === null) return {}
@@ -87,4 +85,4 @@ function adapter(c: Catalogue) {
     },
   }
 }
-export const catalogues = [...asia, ...services, ...openMusic].map(adapter)
+export const catalogues = openMusic.map(adapter)

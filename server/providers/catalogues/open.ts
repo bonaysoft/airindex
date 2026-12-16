@@ -168,4 +168,26 @@ export const openMusic: Catalogue[] = [
       )
     },
   },
+  {
+    id: 'soundcloud',
+    name: 'SoundCloud',
+    ...origins.soundcloud,
+    fileHeaders: ({ token }) => ({ Authorization: `OAuth ${token}` }),
+    credentials: ['token'],
+    async search(q, { token }) {
+      const data = await json(endpoint(this.host, '/tracks', { q, limit: '30' }), { Authorization: `OAuth ${token}` })
+      return rows(data).map((t) =>
+        song(
+          t.id,
+          t.title,
+          field(t, 'user.username'),
+          undefined,
+          Number(t.duration) / 1000,
+          t.downloadable === true && t.access === 'playable'
+            ? endpoint(this.host, `/tracks/${encodeURIComponent(clean(t.id))}/download`)
+            : undefined,
+        ),
+      )
+    },
+  },
 ]

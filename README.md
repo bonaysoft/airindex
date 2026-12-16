@@ -2,7 +2,7 @@
 
 Air Index is a self-hosted Torznab indexer for Cloudflare Workers. Connect sources once in a web console and give each media client a key to search them through one endpoint.
 
-**Available today** — Choose from 28 music catalogues and retrieve authorized recordings through signed links. See the [per-source checks](#music-source-checks) for access requirements and current limitations.
+**Available today** — Choose from 10 music sources that each deliver full recordings, and retrieve authorized recordings through signed links. See the [per-source checks](#music-source-checks) for access requirements and current limitations.
 
 Public BitTorrent trackers support Torznab search, magnet links and torrent delivery. See the [current directory counts](trackers.lock.json) and [automatic update policy](#自动同步站点). Live checks covered two public sites. Form and Cookie sessions were exercised on controlled private trackers.
 
@@ -31,7 +31,7 @@ QQ Music uses the existing desktop client and the public song suggestion format 
 
 ## Music source checks
 
-Each saved instance has its own login, network exit and recording IDs. The console also shows catalogue-only results. These have no signed link and produce no Torznab release. For the new providers only an explicit download or licensed original is eligible. The server checks the host at every redirect, file signature, media type and byte count on the selected exit. An original is streamed unchanged with its existing tags. MP3 and Ogg use the standard tier, WAV and FLAC the lossless tier. The feed labels the actual format. NetEase and QQ Music read the account's rights during the search and list only what it may retrieve. All three original providers authorize again at retrieval time.
+A music source is listed only when it can deliver a full recording. Sources that could only search, or offered only previews, encrypted streams or video, were removed, and saved instances of them are deleted on upgrade. Each saved instance has its own login, network exit and recording IDs. A result whose recording the account may not retrieve is still shown in the console. These have no signed link and produce no Torznab release. For the new providers only an explicit download or licensed original is eligible. The server checks the host at every redirect, file signature, media type and byte count on the selected exit. An original is streamed unchanged with its existing tags. MP3 and Ogg use the standard tier, WAV and FLAC the lossless tier. The feed labels the actual format. NetEase and QQ Music read the account's rights during the search and list only what it may retrieve. All three original providers authorize again at retrieval time.
 
 For an account import, supply a JSON object using the exact fields below. Tokens and cookies belong to the operator and are never shared between instances. The [musicdl source list](https://github.com/CharlesPikachu/musicdl/tree/e204b2e/musicdl/modules/sources) informed the choice of catalogues. The adapters do not use third-party unlock services.
 
@@ -44,15 +44,6 @@ These are observations from a local D1 installation, not preview or production c
 | NetEase | 30, anonymous | Standard, exhigh, lossless and hires returned 409 on the first result |
 | QQ Music | 4, anonymous | Same four refusals, account needed |
 | Kuwo | 12, anonymous | Standard returned 409, account needed |
-| Kugou | songsearch.kugou.com returned an empty list, test 502 | Blocked, no file grant |
-| Migu | c.musicapp.migu.cn returned success without songResultData, test 409 | Blocked, no file grant |
-| Qianqian | appid, secret missing, 409 | Signed catalogue pending, no download grant |
-| Bilibili audio | Music category on api.bilibili.com returned HTTP 412 to the adapter | Blocked, video pages excluded |
-| 5sing | TLS hostname mismatch on search.5sing.kugou.com, test 502 | Blocked, no insecure retry |
-| StreetVoice | 10 public song pages | Catalogue only, no download authorization |
-| Bodian | uid, token missing, 409 | Catalogue pending, no download grant |
-| Soda | cookie missing, 409 | Catalogue pending, no encrypted playback |
-| MOOV | 30 audio results | HD/LL playback labels do not grant downloads |
 | Audius | 30, ungated downloadable tracks only | PWJAa3X, standard MP3, 11,118,676 bytes, 277.84 s vs 277 s |
 | Jamendo | clientId missing, 409 | Pending [download permission](https://developer.jamendo.com/v3.0/tracks) and file check |
 | ccMixter | 1 licensed file matched the detail response | 71334, standard MP3, 5,999,011 bytes, 249.76 s vs 250 s |
@@ -60,17 +51,8 @@ These are observations from a local D1 installation, not preview or production c
 | Wikimedia Commons | 5 results, original audio and license required | 166673777, lossless WAV, 11,653,710 bytes, 60.696 s vs 60.696 s. Earlier request hit 429 |
 | OpenGameArt | 5 detail pages, original files only | love-theme, standard Ogg Vorbis, 2,850,096 bytes, 172.01 s. No catalogue duration |
 | SoundCloud | token missing, 409 | Pending playable and downloadable flags plus download endpoint |
-| Apple Music | 29 iTunes catalogue entries | Preview URLs excluded |
-| Spotify | token missing, 409 | Catalogue pending, no playback export |
-| Deezer | 25 results | Previews excluded |
-| Qobuz | appId missing, 409 | Catalogue pending, no purchase grant |
-| TIDAL | token, countryCode missing, 409 | Catalogue pending, no DRM export |
-| JioSaavn | 30 results | Encrypted playback excluded |
-| JOOX | 30 results | No original download authorization |
-| Suno | token missing, 409 | Catalogue pending, clip playback excluded |
-| YouTube | apiKey missing, 409 | Data API music category pending, video URLs excluded |
 
-For each successful download the local Worker returned HTTP 200 through the signed file route. The complete response length matched Content-Length and music-metadata parsed the codec and duration. Fixture tests cover all 28 catalogue shapes and isolated exits. They do not establish live access for blocked rows.
+For each successful download the local Worker returned HTTP 200 through the signed file route. The complete response length matched Content-Length and music-metadata parsed the codec and duration. Fixture tests cover all 10 source shapes and isolated exits. They do not establish live access for rows marked pending.
 
 ## Browser sync
 
