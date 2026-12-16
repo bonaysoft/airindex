@@ -15,7 +15,7 @@ CREATE TABLE IF NOT EXISTS indexers (
 WITH platforms(id,name,position) AS (
   VALUES ('netease','网易云音乐',1),('qqmusic','QQ 音乐',2),('kuwo','酷我音乐',3)
 )
-INSERT OR IGNORE INTO indexers
+INSERT OR IGNORE INTO indexers(id,platform,name,status,credentials_encrypted,generation,exit_name,revision,created_at,updated_at,deleted_at)
 SELECT p.id,p.id,p.name,'enabled',s.ciphertext,coalesce(s.generation,'public'),
        coalesce(e.exit_name,'direct'),coalesce(e.revision,'direct'),
        unixepoch()*1000+p.position,unixepoch()*1000+p.position,NULL

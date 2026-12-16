@@ -83,7 +83,7 @@ test('[spec: music-1/catalogues] all platforms keep their instance, credential r
         expect(new URL(tunnel.mock.calls[0][0]).hostname).toBe(host)
         expect(identity('instance-a', tracks[0].id)).not.toBe(identity('instance-b', expected))
         expect(JSON.stringify(tracks)).not.toContain('fixture-key')
-        if (!definition.platform.accountAuth) {
+        if (!['netease', 'qqmusic', 'kuwo'].includes(id)) {
           expect(tracks[0].qualities).toEqual([])
           expect(tracks[0].verified).toBeUndefined()
           await expect(

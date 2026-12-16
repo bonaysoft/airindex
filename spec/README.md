@@ -1,6 +1,6 @@
 # Product scope
 
-Air Index is a self-hosted Torznab indexer for people who run their own media services. An administrator tests and saves individual sources, chooses network exits, connects accounts and issues client keys. Clients discover enabled capabilities, search across instances or select one, and collect authorized releases. Air Index works independently of AirTrove and AirMeta.
+Air Index is a self-hosted Torznab indexer for people who run their own media services. An administrator tests and saves individual sources, chooses network exits, signs in to sites through browser sync or by hand and issues client keys. Clients discover enabled capabilities, search across instances or select one, and collect authorized releases. Air Index works independently of AirTrove and AirMeta.
 
 ## What clients can collect
 

@@ -43,7 +43,7 @@ const paths={
     responses:{200:reply('Torrent',{'application/x-bittorrent':{}}),...errors(400,401,403,409,410,502,503)}
   }}
 }
-const actual=app.routes.filter(r=>r.method!=='ALL'&&!['/admin/','/auth/','/health'].some(prefix=>r.path.startsWith(prefix))).map(r=>r.method+' '+r.path.replace(/:(\w+)/g,'{$1}'))
+const actual=app.routes.filter(r=>r.method!=='ALL'&&!['/admin/','/auth/','/health','/cookiecloud/'].some(prefix=>r.path.startsWith(prefix))).map(r=>r.method+' '+r.path.replace(/:(\w+)/g,'{$1}'))
 assert.deepEqual(actual.sort(),Object.entries(paths).flatMap(([path,ops])=>Object.keys(ops).map(op=>op.toUpperCase()+' '+path)).sort())
 const contract={openapi:'3.1.0',info:{title:'Resource index',version:'2.0.0'},paths,components:{securitySchemes:{
 adminSession:{type:'apiKey',in:'cookie',name:'__Host-index'},clientKey:{type:'http',scheme:'bearer'},queryKey:{type:'apiKey',in:'query',name:'apikey'}

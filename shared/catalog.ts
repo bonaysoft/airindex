@@ -20,6 +20,7 @@ export const entry = z.object({
   action: z.enum(['thanks', 'comment', 'login']).optional(),
   privateHash: z.boolean().optional(),
   route: z.enum(['http', 'i2p', 'local']).optional(),
+  browserSync: z.literal(true).optional(),
   diagnostic: z.string().optional(),
   source,
   revision: z.string().regex(/^[a-f0-9]{40}$/),

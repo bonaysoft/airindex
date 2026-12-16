@@ -1,10 +1,11 @@
 import { readFileSync } from 'node:fs'
 import { DatabaseSync } from 'node:sqlite'
+import { gzipSync } from 'node:zlib'
+import CryptoJS from 'crypto-js'
 import { beforeEach, expect, test, vi } from 'vitest'
 import type { Env } from './auth'
 import { type C, digest, open, seal } from './auth'
 import { musicFetch } from './network'
-import type { ConnectorAuthTransition } from './providers'
 import app from './worker'
 
 vi.mock('../artifacts/rules.json', async (original) => {
@@ -14,14 +15,14 @@ vi.mock('../artifacts/rules.json', async (original) => {
 })
 
 const provider = vi.hoisted(() => ({
-  login: vi.fn(
-    async (): Promise<ConnectorAuthTransition> => ({
-      status: 'connected',
-      credentials: ['scan-secret'],
-      account: { displayName: 'Scanned', externalAccountId: 'private-id', avatarUrl: null },
+  deezer: vi.fn(async () => [{ id: '42', title: 'Deezer Song', artists: ['D'] }]),
+  account: vi.fn(
+    async (): Promise<{ externalAccountId: string; displayName: string; avatarUrl: null } | null> => ({
+      externalAccountId: '123',
+      displayName: 'Music',
+      avatarUrl: null,
     }),
   ),
-  account: vi.fn(async () => ({ externalAccountId: '123', displayName: 'Music', avatarUrl: null })),
   qq: vi.fn(async () => [{ id: '42', title: 'QQ Song', artists: ['X', 'Y'], album: 'Album', durationMs: 123000 }]),
   kuwo: vi.fn(async () => [{ id: '42', title: 'Kuwo Song', artists: ['Z'] }]),
   resolve: vi.fn(async () => ({
@@ -37,6 +38,7 @@ vi.mock('./providers', async (original) => {
     ['netease', async () => [{ id: '42', title: 'Song & <test>', artists: ['Me'] }]],
     ['qqmusic', provider.qq],
     ['kuwo', provider.kuwo],
+    ['deezer', provider.deezer],
   ])
   return {
     ...real,
@@ -45,7 +47,7 @@ vi.mock('./providers', async (original) => {
         ? {
             ...d,
             search: searches.get(d.id),
-            platform: { id: d.id, open: () => provider, accountAuth: { modes: ['qr'], start: provider.login } },
+            platform: { ...d.platform, open: () => provider },
           }
         : d,
     ),
@@ -65,10 +67,55 @@ const call = (path: string, body?: unknown, key = 'client', cookie = '') =>
 async function owner() {
   return `__Host-index=${await seal({ env } as C, 'owner', { name: 'Owner', sub: 'owner', exp: Date.now() / 1000 + 600 })}`
 }
+type SyncKey = { id: string; password: string }
+async function syncKey(cookie: string, exit = 'direct') {
+  return (await (await call('/admin/cookie-syncs', { exit }, '', cookie)).json()) as SyncKey
+}
+let clock = Date.now() - 3_600_000
+function upload(
+  key: SyncKey,
+  jar: Record<string, Record<string, string>>,
+  { type = 'legacy', gzip = false, password = key.password } = {},
+) {
+  const cookie_data = Object.fromEntries(
+    Object.entries(jar).map(([domain, values]) => [
+      domain,
+      Object.entries(values).map(([name, value]) => ({
+        name,
+        value,
+        domain: `.${domain}`,
+        path: '/',
+        hostOnly: false,
+      })),
+    ]),
+  )
+  const passphrase = CryptoJS.MD5(`${key.id}-${password}`).toString().substring(0, 16)
+  const snapshot = JSON.stringify({ cookie_data, update_time: new Date(++clock).toISOString() })
+  const encrypted =
+    type === 'legacy'
+      ? CryptoJS.AES.encrypt(snapshot, passphrase).toString()
+      : CryptoJS.AES.encrypt(snapshot, CryptoJS.enc.Utf8.parse(passphrase), {
+          iv: CryptoJS.enc.Hex.parse('00000000000000000000000000000000'),
+        }).toString()
+  const body = JSON.stringify({ uuid: key.id, encrypted, crypto_type: type })
+  return app.request(
+    `${origin}/cookiecloud/update`,
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', ...(gzip ? { 'Content-Encoding': 'gzip' } : {}) },
+      body: gzip ? gzipSync(body) : body,
+    },
+    env,
+  )
+}
+const qq = (musicKey: string) => ({ 'qq.com': { uin: 'o0123', qqmusic_key: musicKey } })
+const qqAccount = (musicKey: string) => ({ musicId: '123', musicKey, expiresAt: null })
+const keys = new Map<string, SyncKey>()
 let db: DatabaseSync
 const upgrade = readFileSync('migrations/0003_indexers.sql', 'utf8')
 beforeEach(async () => {
   vi.clearAllMocks()
+  keys.clear()
   db = new DatabaseSync(':memory:')
   db.exec(readFileSync('migrations/0001_music.sql', 'utf8'))
   db.exec(readFileSync('migrations/0002_source_exits.sql', 'utf8'))
@@ -80,6 +127,7 @@ beforeEach(async () => {
     0,
   )
   db.exec(upgrade)
+  db.exec(readFileSync('migrations/0004_cookie_syncs.sql', 'utf8'))
   env = {
     DB: {
       prepare: (sql: string) => ({
@@ -89,6 +137,8 @@ beforeEach(async () => {
         }),
         all: () => ({ results: db.prepare(sql).all() }),
       }),
+      batch: async (statements: { run: () => { changes: number | bigint } }[]) =>
+        statements.map((statement) => ({ meta: { changes: Number(statement.run().changes) } })),
     } as unknown as D1Database,
     MASTER_KEY: 'a'.repeat(64),
     ADMIN_SUB: 'owner',
@@ -100,13 +150,15 @@ test('[spec: music/private] deny anonymous API and wrong owner', async () => {
   for (const path of ['/api?t=caps', '/admin/sources']) expect((await call(path, undefined, '')).status).toBe(401)
   expect((await call('/admin/me')).status).toBe(401)
 })
-test('[spec: music/connect] import as administrator and never expose the credential', async () => {
-  const conn = { account: ['sensitive-cookie'] }
-  expect((await call('/admin/sources/netease/import', conn, '', await owner())).status).toBe(200)
+test('[spec: music/connect] a synced account shows its state and never exposes the credential', async () => {
+  const cookie = await owner()
+  const key = await syncKey(cookie)
+  expect((await upload(key, { 'music.163.com': { MUSIC_U: 'sensitive-cookie' } })).status).toBe(200)
   expect(provider.account).toHaveBeenCalledTimes(1)
-  const sources = await (await call('/admin/sources', undefined, '', await owner())).text()
+  const sources = await (await call('/admin/sources', undefined, '', cookie)).text()
   expect(sources).toContain('Music')
   expect(sources).not.toContain('sensitive-cookie')
+  expect(JSON.parse(sources).sources[0]).toMatchObject({ id: 'netease', sync: key.id, connected: true })
 })
 test('[spec: music/search] emit an escaped title and stable id', async () => {
   const feed = await (await call('/api?t=music&q=Song&source=netease')).text()
@@ -152,7 +204,7 @@ test('[spec: music/retrieve] stream authorized audio and refuse tampering', asyn
     expect(new TextDecoder().decode(file.slice(0, 3))).toBe('ID3')
     expect(new TextDecoder().decode(file)).toContain('Song & <test>')
     expect(file.slice(-recording.length)).toEqual(recording)
-    await call('/admin/sources/netease/import', { account: ['secret'] }, '', await owner())
+    await upload(await syncKey(await owner()), { 'music.163.com': { MUSIC_U: 'secret' } })
     expect((await call(url.pathname)).status).toBe(410)
   } finally {
     upstream.mockRestore()
@@ -196,7 +248,7 @@ test('[spec: music/admin] issue API access without granting account import', asy
   const cookie = `__Host-index=${await seal({ env } as C, 'owner', { name: 'Owner', sub: 'owner', exp: Date.now() / 1000 + 600 })}`
   const { key } = (await (await call('/admin/keys', {}, '', cookie)).json()) as { key: string }
   expect((await call('/api?t=caps', undefined, key)).status).toBe(200)
-  expect((await call('/admin/sources/netease/import', { account: [] }, key)).status).toBe(401)
+  expect((await call('/admin/cookie-syncs', { exit: 'direct' }, key)).status).toBe(401)
   expect((await call('/admin/search?q=music', undefined, '', cookie)).status).toBe(200)
   expect(await (await call('/admin/keys', undefined, '', cookie)).text()).toContain(key.slice(0, 10))
 })
@@ -274,7 +326,7 @@ test('[spec: music/egress] only owners can select a bound tunnel and check its r
   expect((await call('/admin/exits/qqmusic', { exit: 'https://example.com' }, '', cookie)).status).toBe(400)
   expect((await call('/admin/exits/qqmusic', { exit: 'unknown' }, '', cookie)).status).toBe(400)
   expect((await call('/admin/exits/qqmusic', { exit: 'home' }, '', cookie)).status).toBe(200)
-  expect((await call('/admin/sources/qqmusic/import', { account: ['credential'] }, '', cookie)).status).toBe(200)
+  expect((await upload(await syncKey(cookie), qq('credential'))).status).toBe(200)
   const result = await (await call('/admin/exits', undefined, '', cookie)).json()
   expect(result).toMatchObject({
     exits: ['direct', 'home'],
@@ -318,9 +370,9 @@ test('[spec: music/egress] tunnel loss cannot send audio directly, and reassignm
 
 async function fresh() {
   db.exec(
-    'DROP TABLE indexers; DROP VIEW new_installation; DROP TABLE sources; DROP TABLE source_exits; DROP TABLE client_keys',
+    'DROP TABLE indexers; DROP TABLE cookie_syncs; DROP VIEW new_installation; DROP TABLE sources; DROP TABLE source_exits; DROP TABLE client_keys',
   )
-  for (const file of ['0001_music', '0002_source_exits', '0003_indexers'])
+  for (const file of ['0001_music', '0002_source_exits', '0003_indexers', '0004_cookie_syncs'])
     db.exec(readFileSync(`migrations/${file}.sql`, 'utf8'))
   db.exec(upgrade)
   const cookie = await owner()
@@ -328,18 +380,25 @@ async function fresh() {
   return { cookie, key }
 }
 async function add(cookie: string, name: string, exit = 'direct', credential = 'secret-cookie') {
-  const test = await call(
-    '/admin/indexer-tests',
-    { name, platform: 'qqmusic', exit, account: [credential] },
-    '',
-    cookie,
+  const key = await syncKey(cookie, exit)
+  expect((await upload(key, qq(credential))).status).toBe(200)
+  const { sources } = (await (await call('/admin/sources', undefined, '', cookie)).json()) as {
+    sources: { id: string; sync?: string }[]
+  }
+  const id = sources.find((source) => source.sync === key.id)?.id ?? ''
+  expect((await call(`/admin/exits/${id}`, { exit }, '', cookie)).status).toBe(200)
+  const renamed = await app.request(
+    `${origin}/admin/indexers/${id}`,
+    {
+      method: 'PUT',
+      headers: { Origin: origin, Cookie: cookie, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ name, enabled: true }),
+    },
+    env,
   )
-  const proof = await test.json()
-  expect(JSON.stringify(proof)).not.toContain('secret-cookie')
-  const result = await call('/admin/indexers', proof, '', cookie)
-  expect(result.status).toBe(201)
-  expect((await call('/admin/indexers', proof, '', cookie)).status).toBe(409)
-  return ((await result.json()) as { id: string }).id
+  expect(renamed.status).toBe(200)
+  keys.set(id, key)
+  return id
 }
 function change(cookie: string, id: string, enabled?: boolean) {
   return app.request(
@@ -393,15 +452,18 @@ test('[spec: indexers/add] tests and cancellation create nothing, only a success
   expect(await (await call('/api?t=music&q=test', undefined, key)).text()).not.toContain('<item>')
   expect(provider.qq).not.toHaveBeenCalled()
   expect(provider.kuwo).not.toHaveBeenCalled()
-  const input = { name: 'Test', platform: 'qqmusic', exit: 'direct' }
+  const input = { name: 'Test', platform: 'deezer', exit: 'direct' }
+  expect((await call('/admin/indexer-tests', { ...input, platform: 'qqmusic' }, '', cookie)).status).toBe(400)
   expect((await call('/admin/indexers', input, '', cookie)).status).toBe(400)
-  provider.qq.mockRejectedValueOnce(new Error('secret'))
+  provider.deezer.mockRejectedValueOnce(new Error('secret'))
   expect((await call('/admin/indexer-tests', input, '', cookie)).status).toBe(502)
-  expect((await call('/admin/indexer-tests', input, '', cookie)).status).toBe(200)
+  const proof = await (await call('/admin/indexer-tests', input, '', cookie)).json()
   expect(await list()).toMatchObject({ sources: [] })
-  const id = await add(cookie, 'Test')
-  expect(await list()).toMatchObject({ sources: [{ id, name: 'Test', exit: 'direct', account: 'Music' }] })
-  expect(JSON.stringify(await list())).not.toContain('secret-cookie')
+  const saved = await call('/admin/indexers', proof, '', cookie)
+  expect(saved.status).toBe(201)
+  expect((await call('/admin/indexers', proof, '', cookie)).status).toBe(409)
+  const { id } = (await saved.json()) as { id: string }
+  expect(await list()).toMatchObject({ sources: [{ id, name: 'Test', exit: 'direct', browserSync: false }] })
 })
 test('[spec: indexers/search] selected instance in console and RSS delivers its audio', async () => {
   const { cookie, key } = await fresh()
@@ -471,24 +533,6 @@ test('[spec: indexers/upgrade] repeated migration preserves legacy credentials, 
   await change(cookie, 'qqmusic')
   db.exec(upgrade)
   expect(await (await call('/api?t=music&q=test&source=qqmusic')).text()).not.toContain('<item>')
-})
-
-test('[spec: indexers/add] scanned credentials stay private and tied to the tested exit until saved', async () => {
-  const { cookie } = await fresh()
-  Object.assign(env, { EXIT_HOME: { fetch: vi.fn() } })
-  const config = { platform: 'qqmusic', exit: 'home' }
-  const response = await call('/admin/indexer-logins', config, '', cookie)
-  const result = (await response.json()) as { login: string }
-  expect(result).toMatchObject({ status: 'connected', login: expect.any(String) })
-  expect(JSON.stringify(result)).not.toContain('scan-secret')
-  const draft = { ...config, name: 'Scanned', login: result.login }
-  expect((await call('/admin/indexer-tests', { ...draft, exit: 'direct' }, '', cookie)).status).toBe(401)
-  const proof = await (await call('/admin/indexer-tests', draft, '', cookie)).json()
-  expect(provider.qq).toHaveBeenCalledWith(['scan-secret'], '晴天')
-  expect(await (await call('/admin/sources', undefined, '', cookie)).json()).toMatchObject({ sources: [] })
-  const saved = await (await call('/admin/indexers', proof, '', cookie)).json()
-  expect(saved).toMatchObject({ account: 'Scanned', exit: 'home' })
-  expect(JSON.stringify(saved)).not.toMatch(/private-id|scan-secret/)
 })
 
 const linux = 'bt:Jackett:0:linuxtracker'
@@ -648,8 +692,8 @@ test('[spec: music-1/authorization] only a verified original enters the feed and
     server.mockRestore()
   }
 })
-test('[spec: instance-isolation/revocation] a late account check cannot overwrite a replacement', async () => {
-  const { cookie } = await fresh()
+test('[spec: instance-isolation/revocation] a late sync cannot overwrite a newer one', async () => {
+  const { cookie, key } = await fresh()
   const id = await add(cookie, 'First')
   let begin!: () => void
   let finish!: () => void
@@ -664,12 +708,14 @@ test('[spec: instance-isolation/revocation] a late account check cannot overwrit
     await resume
     return { externalAccountId: 'old', displayName: 'Old', avatarUrl: null }
   })
-  const connect = (account: string) => call(`/admin/sources/${id}/import`, { account: [account] }, '', cookie)
-  const late = connect('old')
+  const late = upload(keys.get(id)!, qq('old'))
   await started
-  expect((await connect('replacement')).status).toBe(200)
+  expect((await upload(keys.get(id)!, qq('replacement'))).status).toBe(200)
   finish()
-  expect((await late).status).toBe(410)
+  expect((await late).status).toBe(200)
+  provider.qq.mockClear()
+  await call(`/api?t=music&q=song&indexer=${id}`, undefined, key)
+  expect(provider.qq).toHaveBeenCalledExactlyOnceWith(qqAccount('replacement'), 'song')
   expect(await (await call(`/admin/indexers/${id}`, undefined, '', cookie)).json()).toMatchObject({ account: 'Music' })
 })
 
@@ -682,16 +728,16 @@ test('[spec: instance-isolation/selection] same recording retains both ids and t
     (await call(`/api?t=music&q=song&quality=standard${filter}`, undefined, key)).text()
   provider.qq.mockClear()
   expect(await feed(`&indexer=${b}`)).toContain(`${b}:track:42:standard`)
-  expect(provider.qq).toHaveBeenCalledExactlyOnceWith(['b'], 'song')
+  expect(provider.qq).toHaveBeenCalledExactlyOnceWith(qqAccount('b'), 'song')
   for (const filter of ['', '&source=qqmusic']) {
     const xml = await feed(filter)
     expect(xml.match(/<item>/g)).toHaveLength(2)
     for (const id of [a, b]) expect(xml).toContain(`${id}:track:42:standard`)
   }
-  expect(provider.qq).toHaveBeenCalledWith(['a'], 'song')
+  expect(provider.qq).toHaveBeenCalledWith(qqAccount('a'), 'song')
 })
 
-test('[spec: instance-isolation/routing] test saved account, login, reconnect and fetch audio through its tunnel', async () => {
+test('[spec: instance-isolation/routing] test saved account, sync again and fetch audio through its tunnel', async () => {
   const { cookie, key } = await fresh()
   const direct = await add(cookie, 'Direct')
   const tunnel = vi.fn(async (url: string) =>
@@ -705,30 +751,21 @@ test('[spec: instance-isolation/routing] test saved account, login, reconnect an
   try {
     const testSaved = () => call('/admin/indexer-tests', { id }, '', cookie)
     expect(await (await testSaved()).json()).toEqual({ id, exit: 'home', region: 'CA', colo: 'YYZ' })
-    expect(provider.qq).toHaveBeenLastCalledWith(['home-cookie'], '晴天')
+    expect(provider.qq).toHaveBeenLastCalledWith(qqAccount('home-cookie'), '晴天')
     provider.account.mockResolvedValueOnce({ externalAccountId: 'wrong', displayName: 'Other', avatarUrl: null })
     expect((await testSaved()).status).toBe(409)
     const remote = (step: string) => musicFetch(`https://u.y.qq.com/${step}`)
-    provider.login.mockImplementationOnce(async () => {
-      await remote('login')
-      return {
-        status: 'connected',
-        credentials: ['new'],
-        account: { displayName: 'New', externalAccountId: '1', avatarUrl: null },
-      }
-    })
-    expect((await call(`/admin/sources/${id}/auth`, {}, '', cookie)).status).toBe(200)
     provider.account.mockImplementationOnce(async () => {
       await remote('reconnect')
       return { externalAccountId: '2', displayName: 'Again', avatarUrl: null }
     })
-    expect((await call(`/admin/sources/${id}/import`, { account: ['again'] }, '', cookie)).status).toBe(200)
+    expect((await upload(keys.get(id)!, qq('again'))).status).toBe(200)
     provider.qq.mockImplementationOnce(async () => {
       await remote('search')
       return [{ id: '42', title: 'QQ Song', artists: ['X'], album: 'Album', durationMs: 123000 }]
     })
     const feed = await (await call(`/api?t=music&q=song&indexer=${id}`, undefined, key)).text()
-    expect(provider.qq).toHaveBeenLastCalledWith(['again'], 'song')
+    expect(provider.qq).toHaveBeenLastCalledWith(qqAccount('again'), 'song')
     provider.resolve.mockImplementationOnce(async () => {
       await remote('resolve')
       return { url: 'https://stream.qqmusic.qq.com/audio', headers: {}, extension: 'mp3', contentType: 'audio/mpeg' }
@@ -739,7 +776,6 @@ test('[spec: instance-isolation/routing] test saved account, login, reconnect an
     expect(tunnel.mock.calls.map(([url]) => new URL(url).pathname)).toEqual([
       '/cdn-cgi/trace',
       '/cdn-cgi/trace',
-      '/login',
       '/reconnect',
       '/search',
       '/resolve',
@@ -772,7 +808,10 @@ test('[spec: instance-isolation/revocation] both original and resolved links exp
   const resolve = (path: string) => call('/admin/tracks', { token: path.slice(4) }, '', cookie)
   const kept = await grant(b)
   for (const modify of [
-    () => call(`/admin/sources/${a}/import`, { account: ['replacement'] }, '', cookie),
+    () => {
+      provider.account.mockResolvedValueOnce({ externalAccountId: 'other', displayName: 'Other', avatarUrl: null })
+      return upload(keys.get(a)!, qq('replacement'))
+    },
     () => call(`/admin/exits/${a}`, { exit: 'home' }, '', cookie),
     () =>
       app.request(
@@ -791,27 +830,7 @@ test('[spec: instance-isolation/revocation] both original and resolved links exp
   }
 })
 
-test('[spec: instance-isolation/revocation] a pending QR sign-in expires on replacement', async () => {
-  const { cookie } = await fresh()
-  const id = await add(cookie, 'First')
-  provider.login.mockResolvedValueOnce({
-    status: 'pending',
-    state: 'pending',
-    challenge: {
-      type: 'qr',
-      url: 'https://example.org/',
-      purpose: 'login',
-      progress: 'waiting_scan',
-      expiresAt: new Date(Date.now() + 60000).toISOString(),
-    },
-  })
-  const base = `/admin/sources/${id}`
-  const { state } = (await (await call(`${base}/auth`, {}, '', cookie)).json()) as { state: string }
-  expect((await call(`${base}/import`, { account: ['replacement'] }, '', cookie)).status).toBe(200)
-  expect(await (await call(`${base}/poll`, { state }, '', cookie)).json()).toEqual({ status: 'expired' })
-})
-
-const privatePlatform = 'bt:Prowlarr:11:proaudiotorrents'
+const privatePlatform = 'bt:Jackett:0:proaudiotorrents'
 const formPlatform = 'bt:Jackett:0:aussierules'
 const sessionValue = (exit: string) => 'sid=controlled-' + exit
 function controlled(exit: string) {
@@ -880,22 +899,16 @@ async function privateSetup() {
   const home = controlled('home'),
     work = controlled('work')
   Object.assign(env, { EXIT_HOME: home, EXIT_WORK: work })
-  const probe = (exit: string, account: unknown, platform = privatePlatform) =>
-    call('/admin/indexer-tests', { name: exit, exit, account, platform, probe: 'Ubuntu' }, '', cookie)
+  const listed = async () =>
+    ((await (await call('/admin/sources', undefined, '', cookie)).json()) as { sources: Record<string, unknown>[] })
+      .sources
   async function save(exit: string, platform = privatePlatform) {
-    const result = await probe(
-      exit,
-      platform === formPlatform ? { username: 'reader', password: 'p&ss' } : { cookie: sessionValue(exit) },
-      platform,
-    )
-    expect(result.status).toBe(200)
-    const proof = await result.json()
-    expect(JSON.stringify(proof)).not.toMatch(/controlled-|p&ss/)
-    const created = await call('/admin/indexers', proof, '', cookie)
-    expect(created.status).toBe(201)
-    const value = (await created.json()) as { id: string }
-    expect(value).toMatchObject({ connected: true, required: true })
-    return value.id
+    const host = platform === formPlatform ? 'aussierul.es' : 'proaudiotorrents.org'
+    const key = await syncKey(cookie, exit)
+    expect((await upload(key, { [host]: { sid: 'controlled-' + exit } })).status).toBe(200)
+    const value = (await listed()).find((source) => source.sync === key.id && source.platform === platform)
+    expect(value).toMatchObject({ connected: true, required: true, exit })
+    return String(value?.id)
   }
   const search = (id: string) => call('/api?t=search&q=Ubuntu&indexer=' + id, undefined, key)
   const link = async (id: string) => {
@@ -904,16 +917,18 @@ async function privateSetup() {
     expect(feed).not.toMatch(/controlled-|private-|passkey|download.php|details.php|magneturl/)
     return new URL(/enclosure url="([^"]+)"/.exec(feed)![1]).pathname
   }
-  return { cookie, key, home, work, probe, save, search, link }
+  return { cookie, key, home, work, listed, save, search, link }
 }
-test('[spec: private-trackers/login] verify the pinned form and Cookie rules before saving only encrypted sessions', async () => {
-  const { home, cookie, probe, save, search, link } = await privateSetup()
-  expect((await probe('home', { username: 'reader' }, formPlatform)).status).toBe(400)
-  for (const account of [undefined, {}, { cookie: 'sid=x\r\nX-Test: 1' }])
-    expect((await probe('home', account)).status).toBe(400)
+test('[spec: private-trackers/login] only a synced session that passes the site check becomes an encrypted indexer', async () => {
+  const { home, cookie, listed, save, search, link } = await privateSetup()
+  const draft = { name: 'home', exit: 'home', platform: privatePlatform, probe: 'Ubuntu' }
+  expect(
+    (await call('/admin/indexer-tests', { ...draft, account: { cookie: sessionValue('home') } }, '', cookie)).status,
+  ).toBe(400)
   expect(home.fetch).not.toHaveBeenCalled()
-  expect((await probe('home', { cookie: 'sid=wrong' })).status).toBe(409)
-  expect((await call('/admin/indexers', { platform: privatePlatform }, '', cookie)).status).toBe(400)
+  expect((await upload(await syncKey(cookie, 'home'), { 'proaudiotorrents.org': { sid: 'wrong' } })).status).toBe(200)
+  expect(home.fetch).toHaveBeenCalled()
+  expect(await listed()).toEqual([])
   const id = await save('home', formPlatform)
   expect(await (await call(await link(id))).text()).toBe(torrent)
   await save('work')
@@ -971,11 +986,6 @@ test('[spec: private-trackers/privacy] omit secrets from output and reject forei
     expect(rejected.status).toBe(502)
     expect(await rejected.text()).not.toMatch(/controlled-|private-home|passkey/)
     expect(home.state.foreign).toBe(0)
-    expect(
-      (await call('/admin/sources/' + id + '/import', { account: { cookie: sessionValue('home') } }, '', cookie))
-        .status,
-    ).toBe(200)
-    expect((await call(path)).status).toBe(410)
     const next = await link(id)
     await app.request(
       origin + '/admin/sources/' + id,
@@ -1144,7 +1154,7 @@ for (const mode of ['fresh', 'upgrade']) {
       expect(await (await call(file, undefined, '')).text()).toBe(torrent)
       for (const id of [music, tracker]) expect((await change(cookie, id)).status).toBe(204)
       for (const link of [audio, file]) expect((await call(link)).status).toBe(410)
-      expect((await list()).map((s) => s.id)).toEqual(ids)
+      expect((await list()).map((s) => s.id)).toEqual(ids.filter((id) => id !== music))
     } finally {
       upstream.mockRestore()
     }
@@ -1202,20 +1212,29 @@ test('[spec: cardigann/ratios] pinned NexusPHP and UNIT3D credentials, search, T
     return new Response(null, { status: 403 })
   })
   Object.assign(env, { EXIT_HOME: { fetch } })
-  for (const [name, account, ratio] of [
-    ['ourbits', { cookie: 'sid=' + token }, 0],
-    ['0dayfiles-api', { apikey: token }, 0.5],
+  const synced = await syncKey(cookie, 'home')
+  expect((await upload(synced, { 'ourbits.club': { sid: token } })).status).toBe(200)
+  const { sources } = (await (await call('/admin/sources', undefined, '', cookie)).json()) as {
+    sources: { id: string; platform: string }[]
+  }
+  const ourbits = sources.find((source) => source.platform === 'bt:Jackett:0:ourbits')?.id
+  for (const [name, ratio] of [
+    ['ourbits', 0],
+    ['0dayfiles-api', 0.5],
   ] as const) {
-    const proof = await call(
-      '/admin/indexer-tests',
-      { name, exit: 'home', account, platform: 'bt:Jackett:0:' + name, probe: 'Ubuntu' },
-      '',
-      cookie,
-    )
-    expect(proof.status, name).toBe(200)
-    const created = await call('/admin/indexers', await proof.json(), '', cookie)
-    expect(created.status).toBe(201)
-    const { id } = (await created.json()) as { id: string }
+    let id = ourbits
+    if (name === '0dayfiles-api') {
+      const proof = await call(
+        '/admin/indexer-tests',
+        { name, exit: 'home', account: { apikey: token }, platform: 'bt:Jackett:0:' + name, probe: 'Ubuntu' },
+        '',
+        cookie,
+      )
+      expect(proof.status, name).toBe(200)
+      const created = await call('/admin/indexers', await proof.json(), '', cookie)
+      expect(created.status).toBe(201)
+      id = ((await created.json()) as { id: string }).id
+    }
     const feed = await (await call('/api?t=search&q=Ubuntu&cat=2000&indexer=' + id, undefined, key)).text()
     expect(feed).not.toContain(token)
     expect(feed).not.toMatch(/download.php|details.php|passkey|magneturl/)
@@ -1297,4 +1316,177 @@ test('[spec: cardigann/upstream] a configured bridge flows through signed delive
   } finally {
     rule.base = endpoint
   }
+})
+type Listed = {
+  id: string
+  platform: string
+  name: string
+  exit: string
+  enabled: boolean
+  connected: boolean
+  sync?: string
+}
+async function listed(cookie: string) {
+  return ((await (await call('/admin/sources', undefined, '', cookie)).json()) as { sources: Listed[] }).sources
+}
+test('[spec: cookiecloud/server] serve uploads and downloads of the extension protocol', async () => {
+  const cookie = await owner()
+  Object.assign(env, { EXIT_HOME: { fetch: vi.fn() } })
+  const key = await syncKey(cookie, 'home')
+  const jar = { 'music.163.com': { MUSIC_U: 'browser-session' } }
+  expect((await upload({ ...key, id: 'unknown' }, jar)).status).toBe(404)
+  expect((await upload(key, jar, { password: 'wrong' })).status).toBe(403)
+  expect(await (await call('/admin/cookie-syncs', undefined, '', cookie)).json()).toMatchObject({
+    endpoint: `${origin}/cookiecloud`,
+    syncs: [{ id: key.id, exit: 'home', indexers: 0 }],
+  })
+  expect(provider.account).not.toHaveBeenCalled()
+  expect((await app.request(`${origin}/cookiecloud/get/${key.id}`, {}, env)).status).toBe(404)
+  for (const options of [{ gzip: true }, { type: 'aes-128-cbc-fixed' }]) {
+    const response = await upload(key, jar, options)
+    expect(await response.json()).toEqual({ action: 'done' })
+  }
+  const stored = (await (await app.request(`${origin}/cookiecloud/get/${key.id}`, {}, env)).json()) as {
+    encrypted: string
+    crypto_type: string
+  }
+  expect(stored.crypto_type).toBe('aes-128-cbc-fixed')
+  expect(stored.encrypted).not.toContain('browser-session')
+  const download = (password: string) =>
+    app.request(
+      `${origin}/cookiecloud/get/${key.id}`,
+      { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ password }) },
+      env,
+    )
+  expect((await download('wrong')).status).toBe(403)
+  expect(await (await download(key.password)).json()).toMatchObject({
+    cookie_data: { 'music.163.com': [{ name: 'MUSIC_U', value: 'browser-session' }] },
+  })
+})
+test('[spec: cookiecloud/auto-enable] verified sessions become enabled indexers on the key exit', async () => {
+  const { cookie } = await fresh()
+  Object.assign(env, { EXIT_HOME: { fetch: vi.fn() } })
+  provider.account.mockResolvedValueOnce({ externalAccountId: '123', displayName: 'Music', avatarUrl: null })
+  provider.account.mockResolvedValueOnce(null)
+  const key = await syncKey(cookie, 'home')
+  const response = await upload(key, {
+    'music.163.com': { MUSIC_U: 'signed-in' },
+    'qq.com': { uin: 'o0123', qqmusic_key: 'expired' },
+    'unrelated.example': { sid: 'ignored' },
+  })
+  expect(response.status).toBe(200)
+  expect(provider.account).toHaveBeenCalledTimes(2)
+  expect(await listed(cookie)).toMatchObject([
+    { platform: 'netease', name: '网易云音乐', exit: 'home', enabled: true, connected: true, sync: key.id },
+  ])
+})
+test('[spec: cookiecloud/refresh] refresh, replace, sign out and adopt existing instances', async () => {
+  const cookie = await owner()
+  Object.assign(env, { EXIT_HOME: { fetch: vi.fn() } })
+  await call('/admin/exits/qqmusic', { exit: 'home' }, '', cookie)
+  await app.request(
+    `${origin}/admin/indexers/qqmusic`,
+    {
+      method: 'PUT',
+      headers: { Origin: origin, Cookie: cookie, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ name: 'Mine', enabled: false }),
+    },
+    env,
+  )
+  const key = await syncKey(cookie)
+  await upload(key, qq('first'))
+  expect((await listed(cookie)).find((s) => s.platform === 'qqmusic')).toMatchObject({
+    id: 'qqmusic',
+    name: 'Mine',
+    exit: 'home',
+    enabled: false,
+    connected: true,
+    sync: key.id,
+  })
+  await change(cookie, 'qqmusic', true)
+  const grant = async () => {
+    const feed = await (await call('/api?t=music&q=song&quality=standard&indexer=qqmusic')).text()
+    return new URL(feed.match(/enclosure url="([^"]+)"/)?.[1] ?? '').pathname
+  }
+  const resolve = (path: string) => call('/admin/tracks', { token: path.slice(4) }, '', cookie)
+  const first = await grant()
+  await upload(key, qq('refreshed'))
+  expect((await resolve(first)).status).toBe(200)
+  provider.qq.mockClear()
+  const second = await grant()
+  expect(provider.qq).toHaveBeenCalledWith(qqAccount('refreshed'), 'song')
+  provider.account.mockResolvedValueOnce({ externalAccountId: 'other', displayName: 'Other', avatarUrl: null })
+  await upload(key, qq('other'))
+  expect((await resolve(second)).status).toBe(410)
+  const third = await grant()
+  await upload(key, {})
+  expect((await listed(cookie)).find((s) => s.id === 'qqmusic')).toMatchObject({ connected: false, sync: key.id })
+  expect((await resolve(third)).status).toBe(410)
+})
+test('[spec: cookiecloud/manual-only] browser sync sites cannot be added or connected by hand', async () => {
+  const cookie = await owner()
+  const { directory } = (await (await call('/admin/sources', undefined, '', cookie)).json()) as {
+    directory: { id: string; browserSync: boolean }[]
+  }
+  expect(directory.filter((d) => d.browserSync).map((d) => d.id)).toEqual(['netease', 'qqmusic', 'kuwo', 'soda', 'fma'])
+  expect((await call('/admin/sources/netease/import', { account: ['manual'] }, '', cookie)).status).toBe(409)
+  for (const platform of ['qqmusic', 'bt:Jackett:0:ourbits'])
+    expect(
+      (await call('/admin/indexer-tests', { platform, name: 'x', exit: 'direct', account: {} }, '', cookie)).status,
+    ).toBe(400)
+  expect(provider.account).not.toHaveBeenCalled()
+  expect(
+    (await call('/admin/indexer-tests', { platform: 'deezer', name: 'x', exit: 'direct' }, '', cookie)).status,
+  ).toBe(200)
+})
+test('[spec: cookiecloud/privacy] reveal no password or session and sign out on removal', async () => {
+  const cookie = await owner()
+  const created = await call('/admin/cookie-syncs', { exit: 'direct' }, '', cookie)
+  expect(created.status).toBe(201)
+  const key = (await created.json()) as SyncKey
+  await upload(key, { 'music.163.com': { MUSIC_U: 'browser-session' } })
+  for (const path of ['/admin/cookie-syncs', '/admin/sources', '/admin/indexers/netease']) {
+    const text = await (await call(path, undefined, '', cookie)).text()
+    expect(text).not.toContain(key.password)
+    expect(text).not.toContain('browser-session')
+  }
+  for (const row of db.prepare('SELECT * FROM cookie_syncs').all())
+    expect(JSON.stringify(row)).not.toMatch(new RegExp(`browser-session|${key.password}`))
+  const removed = await app.request(
+    `${origin}/admin/cookie-syncs/${key.id}`,
+    { method: 'DELETE', headers: { Origin: origin, Cookie: cookie } },
+    env,
+  )
+  expect(removed.status).toBe(204)
+  expect((await upload(key, { 'music.163.com': { MUSIC_U: 'browser-session' } })).status).toBe(404)
+  expect((await listed(cookie)).find((s) => s.id === 'netease')).toMatchObject({ connected: false })
+  expect((await listed(cookie)).find((s) => s.id === 'netease')?.sync).toBeUndefined()
+})
+test('[spec: cookiecloud/auto-enable] a tracker session that passes its login test becomes an enabled indexer', async () => {
+  const { cookie, home, listed } = await privateSetup()
+  const key = await syncKey(cookie, 'home')
+  await upload(key, { 'proaudiotorrents.org': { sid: 'controlled-home' }, 'other.example': { sid: 'controlled-home' } })
+  expect(await listed()).toMatchObject([
+    { platform: privatePlatform, exit: 'home', enabled: true, connected: true, sync: key.id },
+  ])
+  for (const [input] of home.fetch.mock.calls) expect(new URL(String(input)).hostname).toBe('proaudiotorrents.org')
+})
+test('[spec: cookiecloud/refresh] an upload not newer than the last sync changes nothing', async () => {
+  const cookie = await owner()
+  const key = await syncKey(cookie)
+  const jar = { 'music.163.com': { MUSIC_U: 'first' } }
+  const stale = (await upload(key, jar)) && clock
+  expect((await upload(key, { 'music.163.com': { MUSIC_U: 'second' } })).status).toBe(200)
+  provider.account.mockClear()
+  clock = stale - 1
+  expect(await (await upload(key, {})).json()).toEqual({ action: 'done' })
+  expect(provider.account).not.toHaveBeenCalled()
+  expect((await listed(cookie)).find((s) => s.id === 'netease')).toMatchObject({ connected: true, sync: key.id })
+})
+test('[spec: cookiecloud/refresh] an unusable tracker cookie set keeps the indexer signed in', async () => {
+  const { cookie, listed } = await privateSetup()
+  const key = await syncKey(cookie, 'home')
+  await upload(key, { 'proaudiotorrents.org': { sid: 'controlled-home' } })
+  await upload(key, { 'proaudiotorrents.org': { sid: 'x'.repeat(9000) } })
+  expect(await listed()).toMatchObject([{ platform: privatePlatform, connected: true, sync: key.id }])
 })

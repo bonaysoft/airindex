@@ -1,6 +1,6 @@
 import { Button as ButtonPrimitive } from '@base-ui/react/button'
-import { AlertCircle, LoaderCircle, X } from 'lucide-react'
-import { type ReactNode, useEffect, useId, useRef } from 'react'
+import { AlertCircle, Check, Copy, LoaderCircle, X } from 'lucide-react'
+import { type ReactNode, useEffect, useId, useRef, useState } from 'react'
 import { RequestError } from '../api'
 
 export function Button({ className = '', ...props }: ButtonPrimitive.Props) {
@@ -73,5 +73,26 @@ export function Status({ connected }: { connected: boolean }) {
       <i />
       {connected ? '已连接' : '未连接'}
     </span>
+  )
+}
+
+export function CopyField({ value, label }: { value: string; label: string }) {
+  const [feedback, setFeedback] = useState('')
+  async function copy() {
+    try {
+      await navigator.clipboard.writeText(value)
+      setFeedback('已复制')
+    } catch {
+      setFeedback('请手动复制')
+    }
+  }
+  return (
+    <div className="copy-field">
+      <input value={value} readOnly aria-label={label} onFocus={(event) => event.currentTarget.select()} />
+      <Button onClick={copy} aria-label={`复制${label}`}>
+        {feedback ? <Check aria-hidden /> : <Copy aria-hidden />}
+        <span aria-live="polite">{feedback || '复制'}</span>
+      </Button>
+    </div>
   )
 }

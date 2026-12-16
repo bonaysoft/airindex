@@ -1,5 +1,5 @@
 import type { MusicPlatform, MusicPlatformSession, SearchTrack } from '../ports'
-import { neteaseAuth, readAccount } from './auth'
+import { readAccount } from './auth'
 import {
   eapiRequest,
   neteaseError,
@@ -13,7 +13,10 @@ import type { NeteasePrivilege, NeteaseSong } from './types'
 
 export const neteaseMusicPlatform: MusicPlatform = {
   id: 'netease',
-  accountAuth: neteaseAuth,
+  fromCookies(read) {
+    const jar = read('music.163.com')
+    return jar.MUSIC_U ? Object.entries(jar).map(([name, value]) => `${name}=${value}`) : null
+  },
   open(account): MusicPlatformSession {
     const cookies = account === null ? [] : parseCredentials(account)
     let playbackAccount: Promise<PlaybackAccountProblem> | undefined

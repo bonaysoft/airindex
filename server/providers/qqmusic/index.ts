@@ -1,12 +1,11 @@
 import type { MusicPlatform } from '../ports'
-import { qqMusicAuth, readQqMusicAccount } from './auth'
+import { qqMusicFromCookies, readQqMusicAccount } from './auth'
 import { musicCredentials, qqMusicConnection } from './client'
 import { resolveQqMusicTrack } from './resource'
 
 export const qqMusicPlatform: MusicPlatform = {
   id: 'qqmusic',
-  accountAuth: qqMusicAuth,
-
+  fromCookies: qqMusicFromCookies,
   open(value) {
     const connection = qqMusicConnection(musicCredentials.safeParse(value).data ?? null)
     return {

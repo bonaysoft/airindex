@@ -41,16 +41,3 @@ export interface NeteasePlaybackResource {
   st?: number
   toast?: boolean
 }
-
-export interface NeteaseRiskData {
-  verifyId?: string | number
-  verifyType?: string | number
-  verifyToken?: string
-  params?: { event_id?: string; sign?: string } | string
-}
-
-export interface XeapiPublicKey {
-  publicKey: string
-  sk: string
-  version: string
-}

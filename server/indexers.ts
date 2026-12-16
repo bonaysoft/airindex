@@ -3,6 +3,7 @@ import { z } from 'zod'
 import { type C, digest, open, random, seal } from './auth'
 import { directOnly, searchSite, site } from './cardigann'
 import { lookupSite } from './cardigann/registry'
+import { browserSignIn } from './cardigann/rules'
 import { authenticate } from './cardigann/session'
 import { music } from './definitions'
 import { allowedTrackerExits, checkExit, exitInput, withExit } from './network'
@@ -30,6 +31,7 @@ type Row = {
   exit_name: string
   generation: string
   credentials_encrypted: string | null
+  cookie_sync_id: string | null
   revision: string
 }
 export async function rows(c: C) {
@@ -64,18 +66,23 @@ export async function trackerConnection(platform: string, input: unknown): Promi
     profile: { displayName: '站点已登录', externalAccountId: await digest(rule.base), avatarUrl: null },
   }
 }
+export function browserSync(platform: string) {
+  if (!platform.startsWith('bt:')) return !!music(platform).platform.fromCookies
+  const rule = lookupSite(platform)
+  return !!rule && browserSignIn(rule)
+}
 export async function view(c: C, row: Row) {
   const profile = (await connection(c, row))?.profile
   const definition = row.platform.startsWith('bt:') ? undefined : music(row.platform)
   const tracker = definition ? undefined : lookupSite(row.platform)
   const method = tracker?.login?.method
+  const synced = browserSync(row.platform)
   const { importable, fields, required, qualities } = definition ?? {
     importable: !!method,
     fields: tracker?.fields ?? [],
     required: !!method,
     qualities: [],
   }
-  const authModes = definition?.platform.accountAuth?.modes
   return {
     id: row.id,
     platform: row.platform,
@@ -88,9 +95,9 @@ export async function view(c: C, row: Row) {
     probeOnConnect: tracker?.login && !tracker.login.test ? true : undefined,
     account: profile?.displayName,
     search: row.status === 'enabled' && !!(definition || tracker) && (!method || !!profile),
-    qr: authModes?.includes('qr'),
-    authModes,
-    importable,
+    browserSync: synced,
+    sync: row.cookie_sync_id ?? undefined,
+    importable: importable && !synced,
     fields,
     required,
     qualities,
@@ -104,10 +111,9 @@ const draft = exitInput.extend({
   name,
   account: z.unknown().optional(),
   probe: probeInput,
-  login: z.string().optional(),
 })
 type Tested = { id: string; platform: string; exit: string; name: string; credentials: string | null; exp: number }
-function uuid7() {
+export function uuid7() {
   const time = Date.now().toString(16).padStart(12, '0')
   const uuid = crypto.randomUUID()
   return `${time.slice(0, 8)}-${time.slice(8)}-7${uuid.slice(15)}`
@@ -153,10 +159,11 @@ export async function testIndexer(c: C) {
       row.revision,
     )
   }
-  const { platform, exit, name, account, login, probe } = input
+  const { platform, exit, name, account, probe } = input
+  if (browserSync(platform)) throw new HTTPException(400)
   if (platform.startsWith('bt:')) {
     assertTrackerExit(c, platform, exit)
-    if (login !== undefined || (!site(platform).login && account !== undefined)) throw new HTTPException(400)
+    if (!site(platform).login && account !== undefined) throw new HTTPException(400)
     return withExit(c, exit, async () => {
       const value = site(platform).login ? await trackerConnection(platform, account) : null
       const results = await searchSite(platform, probe ?? 'Ubuntu', [], true, value?.account)
@@ -177,11 +184,7 @@ export async function testIndexer(c: C) {
   const definition = music(platform)
   return withExit(c, exit, async () => {
     let value: Connection | null = null
-    if (login) {
-      const saved = await open<Connection & { exp: number }>(c, `draft:${platform}:${exit}`, login)
-      if (saved.exp <= Date.now()) throw new HTTPException(410)
-      value = { account: saved.account, profile: saved.profile }
-    } else if (account !== undefined) {
+    if (account !== undefined) {
       if (!account) throw new HTTPException(400)
       const profile = await definition.platform.open(account).account()
       if (!profile) throw new HTTPException(409)

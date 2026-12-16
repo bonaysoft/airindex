@@ -5,7 +5,7 @@ import { copyFile, mkdir, readFile, rename, writeFile, rm } from 'node:fs/promis
 import { gunzipSync } from 'node:zlib'
 import { extract } from 'tar-stream'
 import { inspect, maxBytes } from '../server/cardigann/inspect.ts'
-import { compile } from '../server/cardigann/rules.ts'
+import { browserSignIn, compile } from '../server/cardigann/rules.ts'
 import { catalog, platformId } from '../shared/catalog.ts'
 
 import lock from '../trackers.lock.json' with { type: 'json' }
@@ -81,6 +81,7 @@ export async function inventory({ source, revision, sha256, count }, bytes, code
         privateHash: rule?.privateHash,
         fields: rule?.login ? rule.fields : undefined,
         auth: rule?.login?.method,
+        browserSync: rule && browserSignIn(rule) ? true : undefined,
         rule,
         source,
         revision,
@@ -132,7 +133,7 @@ export async function buildCatalog(pins, load = download) {
   registry.verify()
   const data = summarize(batches)
   const rules = Object.fromEntries(
-    batches.flatMap((b) => b.entries.filter((e) => e.rule).map((e) => [platformId(e), e.rule])),
+    batches.flatMap((b) => b.entries.filter((e) => e.rule).map((e) => [platformId(e), { ...e.rule, name: e.name }])),
   )
   for (const rule of Object.values(rules))
     for (const mapping of rule.categories) {

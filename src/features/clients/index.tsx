@@ -1,29 +1,8 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Check, Copy, KeyRound, Plus } from 'lucide-react'
+import { KeyRound, Plus } from 'lucide-react'
 import { useState } from 'react'
 import { issueKey, keysQuery, removeKey } from '../../shared/api'
-import { Button, Dialog, Loading, Problem } from '../../shared/ui'
-
-function CopyField({ value, label }: { value: string; label: string }) {
-  const [feedback, setFeedback] = useState('')
-  async function copy() {
-    try {
-      await navigator.clipboard.writeText(value)
-      setFeedback('已复制')
-    } catch {
-      setFeedback('请手动复制')
-    }
-  }
-  return (
-    <div className="copy-field">
-      <input value={value} readOnly aria-label={label} onFocus={(event) => event.currentTarget.select()} />
-      <Button onClick={copy} aria-label={`复制${label}`}>
-        {feedback ? <Check aria-hidden /> : <Copy aria-hidden />}
-        <span aria-live="polite">{feedback || '复制'}</span>
-      </Button>
-    </div>
-  )
-}
+import { Button, CopyField, Dialog, Loading, Problem } from '../../shared/ui'
 
 export function Clients({ endpoint }: { endpoint: string }) {
   const [selected, setSelected] = useState('')
