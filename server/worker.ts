@@ -43,7 +43,7 @@ app.onError((e, c) => {
         413: '请求过大',
         416: '音频范围无效',
       } as Record<number, string>
-    )[status] ?? '音乐服务暂时无法响应'
+    )[status] ?? '索引器暂时无法响应'
   const detail =
     e instanceof MusicResourceUnavailableError
       ? (problems[e.availability.reason ?? ''] ?? '当前索引器无法提供完整歌曲。')
@@ -96,7 +96,12 @@ app.delete('/admin/keys/:id', async (c) => {
 app.get('/admin/exits', async (c) =>
   c.json({
     exits: exits(c),
-    sources: (await rows(c)).map(({ id, name, exit_name: exit }) => ({ id, name, exit })),
+    sources: (await rows(c)).map(({ id, name, exit_name: exit, platform }) => ({
+      id,
+      name,
+      exit,
+      directOnly: platform.startsWith('bt:') || undefined,
+    })),
   }),
 )
 app.post('/admin/exits/check', async (c) => {
@@ -104,9 +109,9 @@ app.post('/admin/exits/check', async (c) => {
   return c.json(await checkExit(c, exit))
 })
 app.post('/admin/exits/:source', async (c) => {
-  const id = (await instance(c, c.req.param('source'))).id
+  const { id, platform } = await instance(c, c.req.param('source'))
   const { exit } = exitInput.parse(await c.req.json())
-  if (!exits(c).includes(exit)) throw new HTTPException(400)
+  if ((platform.startsWith('bt:') && exit !== 'direct') || !exits(c).includes(exit)) throw new HTTPException(400)
   await setExit(c, id, exit)
   return c.json({ ok: true })
 })

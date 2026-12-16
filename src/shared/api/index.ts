@@ -75,14 +75,15 @@ export const testIndexer = (input: {
   name: string
   exit: string
   account?: unknown
+  probe?: string
   login?: string
 }) => request('/admin/indexer-tests', z.object({ token: z.string() }), 'POST', input)
-export const diagnoseIndexer = (id: string) =>
+export const diagnoseIndexer = (id: string, probe?: string) =>
   request(
     '/admin/indexer-tests',
     z.object({ id: z.string(), exit: z.string(), region: z.string(), colo: z.string() }),
     'POST',
-    { id },
+    { id, probe },
   )
 export const saveIndexer = (token: string) => request('/admin/indexers', source, 'POST', { token })
 export const updateIndexer = (id: string, name: string, enabled: boolean) =>
@@ -103,6 +104,12 @@ const track = z.object({
   title: z.string(),
   artists: z.array(z.string()),
   album: z.string().nullish(),
+  details: z.url({ protocol: /^https$/ }).optional(),
+  category: z.array(z.number()).optional(),
+  size: z.number().optional(),
+  published: z.string().optional(),
+  seeders: z.number().optional(),
+  leechers: z.number().optional(),
   durationMs: z.number().nullish(),
   source: z.string(),
   platform: z.string(),
@@ -192,7 +199,12 @@ export async function pollAuth(id: string, state: string, signal: AbortSignal, e
 export const logout = () => request('/auth/logout', z.object({ ok: z.literal(true) }), 'POST')
 
 const exit = z.string().min(1)
-const sourceRoute = z.object({ id: z.string().min(1), name: z.string().min(1), exit })
+const sourceRoute = z.object({
+  id: z.string().min(1),
+  name: z.string().min(1),
+  exit,
+  directOnly: z.boolean().optional(),
+})
 export type SourceRoute = z.infer<typeof sourceRoute>
 const network = z.object({
   exits: z.array(exit).refine((ids) => ids.includes('direct')),

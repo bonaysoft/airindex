@@ -4,7 +4,7 @@ Air Index is a self-hosted Torznab indexer for Cloudflare Workers. Connect sourc
 
 **Available today** — Choose from 28 music catalogues and retrieve authorized recordings through signed links. See the [per-source checks](#music-source-checks) for access requirements and current limitations.
 
-**Planned next** — Jackett-style indexing for public BitTorrent trackers and private trackers (PT). Clients will be able to search across trackers and receive torrent files or magnet links. Tracker support is not available yet.
+Public BitTorrent trackers support Torznab search, magnet links and torrent delivery. Private trackers are listed for inspection only.
 
 See the [product scope and roadmap](spec/README.md) and [architecture decisions](docs/adr/).
 
@@ -98,14 +98,16 @@ pnpm run deploy
 
 ### Cardigann 站点目录
 
-在「索引器 → 添加索引器」选择「站点」，按名称、ID 或访问方式筛选。展开站点可查看所选版本和其他来源。站点规则尚无执行器，只能查看，不能测试、保存或搜索资源。原有音乐索引器仍可独立配置。
+在「索引器 → 添加索引器」选择「站点」，按名称、ID 或访问方式筛选。展开站点可查看所选版本和其他来源。选择可添加的来源版本，用该站收录的公开授权资源名称测试，成功后保存。公开站点只走公网直连，不接受账号或隧道。原有音乐索引器仍可独立配置。
 
 每个实例运行 `pnpm build` 时从 GitHub 下载两个固定提交的归档，校验 SHA-256、定义数量和 YAML 结构。仅将目录元数据发布为静态文件 `/cardigann.json`，其中包含各来源的完整提交、文件路径和校验值。不会发布 YAML、请求模板或登录字段。相同 ID 优先选 Jackett，同源优先选较高的数字版本，最后按路径升序选取。重复数为文件数减去唯一 ID 数。每份定义按登录、下载、搜索的顺序统计首个缺失能力。
 
 | 来源 | 提交前缀 | 文件 | 源内重复 | 可用 | 缺登录 | 缺下载 | 缺搜索 |
 | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| Jackett/Jackett | 41885e31d1bb | 592 | 0 | 0 | 506 | 33 | 53 |
-| Prowlarr/Indexers | 84efb4528e41 | 587 | 1 | 0 | 505 | 34 | 48 |
+| Jackett/Jackett | 41885e31d1bb | 592 | 0 | 71 | 506 | 3 | 12 |
+| Prowlarr/Indexers | 84efb4528e41 | 587 | 1 | 65 | 505 | 6 | 11 |
+
+可用数表示固定版本能编译成受限规则，站点在线状态以实例测试为准。Worker 单独打包规则，按定义请求搜索页并在取件时解析详情。仅允许同源 HTTPS，Internet Archive 取种还允许其编号镜像的种子路径。搜索页上限 2 MiB，v1 种子上限 4 MiB。客户端使用 `t=search`、`cat`（逗号分隔的 Torznab 分类）、`offset` 和 `limit` 在定义返回的页面中查询。种子链接有效期 15 分钟，磁力链接通过 `magneturl` 或 302 返回。站点未提供的数据和固定占位人数不计入结果。
 
 合并后共 594 个站点，585 份重复。更新时在 `scripts/catalog.mjs` 同时修改提交、核实过的归档 SHA-256 和文件数，运行 `node scripts/catalog.mjs` 核对统计后再构建。任一来源失败都会在替换旧目录前终止。若 GitHub 重新打包使校验改变，先核实提交和内容再更新校验值。
 

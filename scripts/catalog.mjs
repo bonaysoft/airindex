@@ -3,7 +3,8 @@ import { copyFile, mkdir, readFile, rename, writeFile, rm } from 'node:fs/promis
 import { gunzipSync } from 'node:zlib'
 import { extract } from 'tar-stream'
 import { inspect, maxBytes } from '../server/cardigann/inspect.ts'
-import { catalog } from '../shared/catalog.ts'
+import { compile } from '../server/cardigann/rules.ts'
+import { catalog, platformId } from '../shared/catalog.ts'
 
 const releases = [
   {
@@ -36,13 +37,22 @@ async function download({ source, revision }) {
   return Buffer.concat(chunks)
 }
 
-export async function inventory({ source, revision, sha256, count }, bytes) {
+export async function inventory({ source, revision, sha256, count }, bytes, codes = new Map()) {
   if (hash(bytes) !== sha256) throw Error(source + ' checksum mismatch')
   const archive = extract()
   archive.end(gunzipSync(bytes, { maxOutputLength: 96 * 1024 * 1024 }))
   const entries = []
   for await (const file of archive) {
     const path = file.header.name.split('/').slice(1).join('/')
+    if (source === 'Jackett/Jackett' && path === 'src/Jackett.Common/Models/TorznabCatType.cs') {
+      const chunks = []
+      for await (const chunk of file) chunks.push(chunk)
+      for (const [, id, name] of Buffer.concat(chunks)
+        .toString()
+        .matchAll(/new TorznabCategory\((\d+), "([^"]+)"\)/g))
+        codes.set(name, Number(id))
+      continue
+    }
     const match =
       source === 'Jackett/Jackett'
         ? /^src\/Jackett\.Common\/Definitions\/[^/]+\.ya?ml$/i.exec(path)
@@ -56,7 +66,9 @@ export async function inventory({ source, revision, sha256, count }, bytes) {
     for await (const chunk of file) chunks.push(chunk)
     const body = Buffer.concat(chunks)
     try {
-      entries.push({ ...inspect(body), source, revision, version: Number(match[1] ?? 0), path, sha256: hash(body) })
+      let rule
+      const meta = inspect(body, (input) => Boolean((rule = compile(input))))
+      entries.push({ ...meta, rule, source, revision, version: Number(match[1] ?? 0), path, sha256: hash(body) })
     } catch (error) {
       throw Error(path, { cause: error })
     }
@@ -72,11 +84,17 @@ export function summarize(batches) {
     const incompatible = {}
     for (const entry of entries) {
       ids.add(entry.id)
-      incompatible[entry.reason] = (incompatible[entry.reason] ?? 0) + 1
+      if (entry.reason !== 'supported') incompatible[entry.reason] = (incompatible[entry.reason] ?? 0) + 1
       if (!groups.has(entry.id)) groups.set(entry.id, [])
       groups.get(entry.id).push(entry)
     }
-    return { ...pin, total: entries.length, duplicates: entries.length - ids.size, supported: 0, incompatible }
+    return {
+      ...pin,
+      total: entries.length,
+      duplicates: entries.length - ids.size,
+      supported: entries.filter((e) => e.reason === 'supported').length,
+      incompatible,
+    }
   })
   const compare = (a, b) => (a < b ? -1 : a > b ? 1 : 0)
   const sites = [...groups.values()].map((group) =>
@@ -87,10 +105,19 @@ export function summarize(batches) {
 }
 
 export async function update(dir, load = download) {
+  const codes = new Map()
   const batches = []
-  for (const pin of releases) batches.push({ pin, entries: await inventory(pin, await load(pin)) })
+  for (const pin of releases) batches.push({ pin, entries: await inventory(pin, await load(pin), codes) })
   const data = summarize(batches)
-  await publish(dir, data)
+  const rules = Object.fromEntries(
+    batches.flatMap((b) => b.entries.filter((e) => e.rule).map((e) => [platformId(e), e.rule])),
+  )
+  for (const rule of Object.values(rules))
+    for (const mapping of rule.categories) {
+      mapping.code = codes.get(mapping.cat)
+      if (!mapping.code) throw Error('Unknown category ' + mapping.cat)
+    }
+  await publish(dir, data, rules)
   console.table(
     data.releases.map(({ source, total, duplicates, supported, incompatible }) => ({
       source,
@@ -108,9 +135,10 @@ export async function update(dir, load = download) {
   )
 }
 
-export async function publish(dir, data) {
+export async function publish(dir, data, rules = {}) {
   const json = JSON.stringify(catalog.parse(data))
   await mkdir(dir, { recursive: true })
+  const privatePath = dir + '/rules.json'
   const target = dir + '/cardigann.json'
   const temp = target + '.' + crypto.randomUUID()
   try {
@@ -118,11 +146,17 @@ export async function publish(dir, data) {
     const current = await readFile(target, 'utf8').catch((error) => {
       if (error.code !== 'ENOENT') throw error
     })
-    if (current === json) return
+    const compiled = JSON.stringify(rules)
+    const old = await readFile(privatePath, 'utf8').catch((error) => {
+      if (error.code !== 'ENOENT') throw error
+    })
+    if (current === json && compiled === old) return
+    if (old) await writeFile(privatePath + '.previous', old)
     if (current) {
       await copyFile(target, temp + '.backup')
       await rename(temp + '.backup', target + '.previous')
     }
+    await writeFile(privatePath, compiled)
     await rename(temp, target)
   } finally {
     await rm(temp, { force: true })
@@ -130,9 +164,14 @@ export async function publish(dir, data) {
   }
 }
 export async function rollback(dir) {
-  await publish(dir, JSON.parse(await readFile(dir + '/cardigann.json.previous', 'utf8')))
+  await publish(
+    dir,
+    JSON.parse(await readFile(dir + '/cardigann.json.previous', 'utf8')),
+    JSON.parse(await readFile(dir + '/rules.json.previous', 'utf8')),
+  )
 }
 if (import.meta.main) {
   if (process.argv[2] === 'rollback') await rollback('artifacts')
-  else await update('artifacts')
+  else if (process.argv[2] !== 'ensure' || !(await readFile('artifacts/rules.json').catch(() => null)))
+    await update('artifacts')
 }

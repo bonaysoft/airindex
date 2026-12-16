@@ -1,6 +1,7 @@
 import { HTTPException } from 'hono/http-exception'
 import { z } from 'zod'
 import { type C, open, random, seal } from './auth'
+import { searchSite } from './cardigann'
 import { music } from './definitions'
 import { checkExit, exitInput, withExit } from './network'
 import type { ConnectedMusicAccount } from './providers'
@@ -35,8 +36,14 @@ export async function connection(c: C, row: Row) {
 }
 export async function view(c: C, row: Row) {
   const profile = (await connection(c, row))?.profile
-  const { platform, importable, fields, required, qualities } = music(row.platform)
-  const authModes = platform.accountAuth?.modes
+  const definition = row.platform.startsWith('bt:') ? undefined : music(row.platform)
+  const { importable, fields, required, qualities } = definition ?? {
+    importable: false,
+    fields: [],
+    required: false,
+    qualities: [],
+  }
+  const authModes = definition?.platform.accountAuth?.modes
   return {
     id: row.id,
     platform: row.platform,
@@ -60,6 +67,7 @@ const draft = exitInput.extend({
   platform: z.string(),
   name,
   account: z.unknown().optional(),
+  probe: z.string().trim().min(1).max(160).optional(),
   login: z.string().optional(),
 })
 type Tested = { id: string; platform: string; exit: string; name: string; credentials: string | null; exp: number }
@@ -69,9 +77,17 @@ function uuid7() {
   return `${time.slice(0, 8)}-${time.slice(8)}-7${uuid.slice(15)}`
 }
 export async function testIndexer(c: C) {
-  const input = z.union([z.object({ id: z.string() }).strict(), draft]).parse(await c.req.json())
+  const input = z
+    .union([z.object({ id: z.string(), probe: draft.shape.probe }).strict(), draft])
+    .parse(await c.req.json())
   if ('id' in input) {
     const row = await instance(c, input.id)
+    if (row.platform.startsWith('bt:')) {
+      if (row.exit_name !== 'direct') throw new HTTPException(403)
+      const location = await checkExit(c, row.exit_name)
+      if (!(await searchSite(row.platform, input.probe ?? 'Ubuntu', [], true)).length) throw new HTTPException(502)
+      return { id: row.id, exit: row.exit_name, ...location }
+    }
     const definition = music(row.platform)
     return withExit(
       c,
@@ -91,7 +107,22 @@ export async function testIndexer(c: C) {
       row.revision,
     )
   }
-  const { platform, exit, name, account, login } = input
+  const { platform, exit, name, account, login, probe } = input
+  if (platform.startsWith('bt:')) {
+    if (exit !== 'direct' || login !== undefined || account !== undefined) throw new HTTPException(400)
+    const results = await searchSite(platform, probe ?? 'Ubuntu', [], true)
+    if (!results.length) throw new HTTPException(502)
+    return {
+      token: await seal(c, 'tested', {
+        id: uuid7(),
+        platform,
+        exit,
+        name,
+        credentials: null,
+        exp: Date.now() + 600000,
+      }),
+    }
+  }
   const definition = music(platform)
   return withExit(c, exit, async () => {
     let value: Connection | null = null

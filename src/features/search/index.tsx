@@ -30,6 +30,38 @@ function Result({ track, source, selected }: { track: Track; source: string; sel
       link.click()
     },
   })
+  if (track.category) {
+    const stats = [
+      track.published && new Date(track.published).toLocaleDateString(),
+      track.size !== undefined &&
+        (track.size / 1048576).toLocaleString(undefined, { maximumFractionDigits: 2 }) + ' MiB',
+      track.category.length > 0 && '分类 ' + track.category.join(' / '),
+      track.seeders !== undefined && '做种 ' + track.seeders,
+      track.leechers !== undefined && '下载中 ' + track.leechers,
+    ]
+      .filter(Boolean)
+      .join(' · ')
+    return (
+      <li className="summary">
+        <Download className="art" aria-hidden />
+        <div>
+          <strong>
+            {track.details ? (
+              <a className="text-link" href={track.details} target="_blank" rel="noreferrer">
+                {track.title}
+              </a>
+            ) : (
+              track.title
+            )}
+          </strong>
+          <span>{[source, stats].filter(Boolean).join(' · ')}</span>
+        </div>
+        <a className="btn" href={track.url}>
+          取种
+        </a>
+      </li>
+    )
+  }
   return (
     <li className="track">
       <Disc3 className="art" aria-hidden />
@@ -76,7 +108,7 @@ function Results({
   return (
     <section>
       <header className="row">
-        <h2>搜索结果 {data && <small>{data.items.length} 首</small>}</h2>
+        <h2>搜索结果 {data && <small>{data.items.length} 条</small>}</h2>
         <a className="text-link" href="/">
           清除搜索
         </a>
@@ -95,7 +127,7 @@ function Results({
       ) : !data || isFetching ? (
         <Loading label="正在搜索…" />
       ) : data.items.length === 0 ? (
-        <p className="center">没有找到歌曲，试试其他关键词。</p>
+        <p className="center">没有找到结果，试试其他关键词。</p>
       ) : (
         <ul className="panel results">
           {data.items.map((track) => (
@@ -133,6 +165,7 @@ export function SearchPage({ q, initialQuality }: { q: string; initialQuality: Q
   }
   const { data, error, refetch } = useQuery(sourcesQuery)
   const searchable = data?.sources.filter((s) => s.search)
+  const includeSites = searchable?.some((s) => s.platform.startsWith('bt:') && (!filter || filter === s.id))
   const available = searchable?.find((s) => s.id === filter)?.qualities ?? quality.options
   if (data && !searchable?.length)
     return (
@@ -149,7 +182,7 @@ export function SearchPage({ q, initialQuality }: { q: string; initialQuality: Q
     <>
       <section className={q ? 'finder compact' : 'finder sleeve'}>
         {!q && <div className="record" aria-hidden="true" />}
-        <h1>搜索音乐</h1>
+        <h1>{includeSites ? '搜索资源' : '搜索音乐'}</h1>
         <search>
           <form action="/" method="get">
             <Search aria-hidden />
@@ -158,8 +191,8 @@ export function SearchPage({ q, initialQuality }: { q: string; initialQuality: Q
             <input
               type="search"
               name="q"
-              aria-label="歌曲或歌手"
-              placeholder="输入歌名或歌手…"
+              aria-label={includeSites ? '关键词' : '歌曲或歌手'}
+              placeholder={includeSites ? '输入关键词…' : '输入歌名或歌手…'}
               maxLength={160}
               required
               autoComplete="off"
@@ -182,20 +215,21 @@ export function SearchPage({ q, initialQuality }: { q: string; initialQuality: Q
               ))}
             </select>
           </label>
-          {available.length > 0 && (
-            <label>
-              音质
-              <select name="quality" value={selected} onChange={(e) => changeQuality(e.currentTarget.value)}>
-                {quality.options
-                  .filter((v) => available.includes(v))
-                  .map((v) => (
-                    <option key={v} value={v}>
-                      {qualities[v]}
-                    </option>
-                  ))}
-              </select>
-            </label>
-          )}
+          {available.length > 0 &&
+            searchable?.some((s) => !s.platform.startsWith('bt:') && (!filter || filter === s.id)) && (
+              <label>
+                音质
+                <select name="quality" value={selected} onChange={(e) => changeQuality(e.currentTarget.value)}>
+                  {quality.options
+                    .filter((v) => available.includes(v))
+                    .map((v) => (
+                      <option key={v} value={v}>
+                        {qualities[v]}
+                      </option>
+                    ))}
+                </select>
+              </label>
+            )}
         </div>
       </section>
       {error ? (
@@ -218,7 +252,9 @@ export function SearchPage({ q, initialQuality }: { q: string; initialQuality: Q
                 <a className="summary" href={`/?page=sources&source=${encodeURIComponent(s.id)}`}>
                   <Disc3 className="art" aria-hidden />
                   <strong>{s.name}</strong>
-                  <span className="cap">{s.qualities.length ? '搜索与下载' : '仅搜索'}</span>
+                  <span className="cap">
+                    {s.platform.startsWith('bt:') ? '公开站点' : s.qualities.length ? '搜索与下载' : '仅搜索'}
+                  </span>
                   {s.importable && <Status connected={s.connected} />}
                 </a>
               </li>
