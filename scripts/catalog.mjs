@@ -1,3 +1,5 @@
+import { upstreamRules } from './upstream.mjs'
+import { adapters } from './adapters.mjs'
 import { createHash } from 'node:crypto'
 import { copyFile, mkdir, readFile, rename, writeFile, rm } from 'node:fs/promises'
 import { gunzipSync } from 'node:zlib'
@@ -37,7 +39,7 @@ async function download({ source, revision }) {
   return Buffer.concat(chunks)
 }
 
-export async function inventory({ source, revision, sha256, count }, bytes, codes = new Map()) {
+export async function inventory({ source, revision, sha256, count }, bytes, codes = new Map(), registry = adapters()) {
   if (hash(bytes) !== sha256) throw Error(source + ' checksum mismatch')
   const archive = extract()
   archive.end(gunzipSync(bytes, { maxOutputLength: 96 * 1024 * 1024 }))
@@ -66,9 +68,36 @@ export async function inventory({ source, revision, sha256, count }, bytes, code
     for await (const chunk of file) chunks.push(chunk)
     const body = Buffer.concat(chunks)
     try {
-      let rule,problem
-      const meta = inspect(body, (input) => Boolean((rule = compile(input,(reason,diagnostic)=>{problem={reason,diagnostic}}))))
-      entries.push({ ...meta,...problem, fields:rule?.login?rule.fields:undefined, auth: rule?.login?.method, rule, source, revision, version: Number(match[1] ?? 0), path, sha256: hash(body) })
+      let rule, problem
+      const version = Number(match[1] ?? 0)
+      const meta = inspect(body, (raw) => {
+        const { input, policy } = registry.apply(raw, source, version)
+        rule = compile(
+          input,
+          (reason, diagnostic) => {
+            problem = { reason, diagnostic }
+          },
+          policy,
+        )
+        if (policy && !rule) throw Error('Incompatible site adapter ' + JSON.stringify(problem))
+        return Boolean(rule)
+      })
+      entries.push({
+        ...meta,
+        ...problem,
+        probe: rule?.probe,
+        route: rule?.route,
+        action: rule?.action,
+        privateHash: rule?.privateHash,
+        fields: rule?.login ? rule.fields : undefined,
+        auth: rule?.login?.method,
+        rule,
+        source,
+        revision,
+        version,
+        path,
+        sha256: hash(body),
+      })
     } catch (error) {
       throw Error(path, { cause: error })
     }
@@ -107,7 +136,9 @@ export function summarize(batches) {
 export async function update(dir, load = download) {
   const codes = new Map()
   const batches = []
-  for (const pin of releases) batches.push({ pin, entries: await inventory(pin, await load(pin), codes) })
+  const registry = adapters()
+  for (const pin of releases) batches.push({ pin, entries: await inventory(pin, await load(pin), codes, registry) })
+  registry.verify()
   const data = summarize(batches)
   const rules = Object.fromEntries(
     batches.flatMap((b) => b.entries.filter((e) => e.rule).map((e) => [platformId(e), e.rule])),
@@ -117,6 +148,7 @@ export async function update(dir, load = download) {
       mapping.code = codes.get(mapping.cat)
       if (!mapping.code) throw Error('Unknown category ' + mapping.cat)
     }
+  Object.assign(rules, upstreamRules(process.env.TRACKER_UPSTREAMS))
   await publish(dir, data, rules)
   console.table(
     data.releases.map(({ source, total, duplicates, supported, incompatible }) => ({

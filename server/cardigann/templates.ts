@@ -109,7 +109,6 @@ export function render(pattern: string, vars: Vars, encode = (s: string) => s) {
   return output
 }
 
-export const balancedGroup = String.raw`\(((?>[^()]+|(?<o>)\(|(?<-o>)\))*(?(o)(?!)))(?<!\bHONE)(?<=\s*- [\w]+)\)$`
 export function unwrapGroup(text: string) {
   if (!/- \w+\)$/.test(text) || /\bHONE\)$/.test(text)) return text
   let depth = 0

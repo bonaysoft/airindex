@@ -2,6 +2,7 @@ import { HTTPException } from 'hono/http-exception'
 import { z } from 'zod'
 import type { C } from './auth'
 import { groups, site } from './cardigann'
+import { lookupSite } from './cardigann/registry'
 import { directory } from './definitions'
 import { rows } from './indexers'
 
@@ -17,6 +18,7 @@ export async function enabled(c: C) {
   const instances = (await rows(c)).filter(
     (row) =>
       row.status === 'enabled' &&
+      (!row.platform.startsWith('bt:') || !!lookupSite(row.platform)) &&
       (!exact || row.id === exact) &&
       (!platform || row.platform === platform) &&
       ((exact && c.req.query('t') !== 'caps') ||

@@ -1,4 +1,9 @@
-import rules from '../../artifacts/rules.json'
+import { type Approval, performAction } from './actions'
+import { site } from './registry'
+import { upstreamDeliver, upstreamSearch } from './upstream'
+
+export { directOnly, site } from './registry'
+
 import { digest } from '../auth'
 import { extract, filter, type Reader, readers } from './fields'
 import { type Rule, render, type Vars } from './rules'
@@ -6,15 +11,6 @@ import { session } from './session'
 import { validateTorrent } from './torrent'
 import { decode, encode, magnet, request, target } from './transport'
 
-const platforms = new Map<string, Rule>(Object.entries(rules) as unknown as [string, Rule][])
-export function site(id: string) {
-  const rule = platforms.get(id)
-  if (!rule) throw Error('Unknown tracker')
-  return rule
-}
-export function directOnly(platform: string) {
-  return platform.startsWith('bt:') && !platforms.get(platform)?.login
-}
 export function accepts(categories: number[], id: number) {
   return !categories.length || categories.includes(id) || categories.includes(Math.floor(id / 1000) * 1000)
 }
@@ -79,7 +75,7 @@ function release(rule: Rule, read: Reader, context: Vars, url: string, cat: numb
     leechers: count(row.leechers),
   }
 }
-export type Release = NonNullable<ReturnType<typeof release>>
+export type Release = NonNullable<ReturnType<typeof release>> & { privateMagnet?: string }
 export async function searchSite(
   platform: string,
   q: string,
@@ -89,6 +85,7 @@ export async function searchSite(
   query: Vars = {},
 ) {
   const rule = site(platform)
+  if (rule.upstream) return upstreamSearch(rule, account, q, cat, probe, query)
   const jar = await session(rule, account)
   const { search } = rule
   const categories = [...new Set(rule.categories.filter((m) => cat.length && accepts(cat, m.code)).map((m) => m.id))]
@@ -142,7 +139,7 @@ export async function searchSite(
       search.rows.dateheaders,
     )
     for (const read of rows) {
-      const hit = release(rule, read, vars, page.url, cat)
+      const hit: Release | undefined = release(rule, read, vars, page.url, cat)
       if (!hit) continue
       if (search.rows.filters?.length) {
         const terms = keywords.toLowerCase().split(/\s+/).filter(Boolean)
@@ -150,7 +147,9 @@ export async function searchSite(
         if (search.rows.filters.some((f) => matched * 100 < terms.length * (f.args ?? 100))) continue
       }
       if (jar) {
-        if (!hit.download) continue
+        if (!hit.download && rule.privateHash && hit.magnet) hit.privateMagnet = hit.magnet.split('&')[0]
+        const resource = hit.download ?? hit.privateMagnet
+        if (!resource) continue
         const secrets = [...jar.values(), ...Object.values(jar.vars ?? {})]
         for (const value of [hit.download, hit.details]) {
           if (!value) continue
@@ -161,7 +160,7 @@ export async function searchSite(
         }
         if (secrets.some((v) => v.length >= 4 && (hit.title.includes(v) || hit.title.includes(encodeURIComponent(v)))))
           continue
-        hit.id = await digest(hit.download)
+        hit.id = await digest(resource)
         hit.details = undefined
         hit.magnet = undefined
       }
@@ -171,10 +170,20 @@ export async function searchSite(
   }
   return [...hits.values()]
 }
-export async function deliver(platform: string, value: string, account?: unknown) {
+function redirectMagnet(rule: Rule, value: string) {
+  const uri = magnet(value)
+  if (!uri || rule.action || (rule.login && !rule.privateHash)) return
+  return new Response(null, {
+    status: 302,
+    headers: { Location: rule.login ? uri.split('&')[0] : uri, 'Cache-Control': 'private, no-store' },
+  })
+}
+export async function deliver(platform: string, value: string, account?: unknown, approval?: Approval) {
   const rule = site(platform)
+  if (rule.upstream) return upstreamDeliver(rule, account, value)
   const jar = await session(rule, account)
-  if (!jar && magnet(value)) return new Response(null, { status: 302, headers: { Location: magnet(value)! } })
+  const immediate = redirectMagnet(rule, value)
+  if (immediate) return immediate
   const initial = target(rule, value)
   if (!initial) throw Error('Invalid download URL')
   const original = new URL(initial)
@@ -193,7 +202,10 @@ export async function deliver(platform: string, value: string, account?: unknown
     const [read] = readers(decode(rule, page.bytes), '', 'html', vars)
     return { read, url: page.url }
   }
-  if (before) {
+  if (rule.action) {
+    if (!jar) throw Error('Authenticated session required')
+    await performAction(rule, jar, vars, approval)
+  } else if (before) {
     const path = before.pathselector
       ? extract(before.pathselector, (await pageAt(initial)).read, vars)
       : render(before.path ?? '', vars)
@@ -215,8 +227,8 @@ export async function deliver(platform: string, value: string, account?: unknown
       }
     }
   }
-  const uri = magnet(url)
-  if (!jar && uri) return new Response(null, { status: 302, headers: { Location: uri } })
+  const resolved = redirectMagnet(rule, url)
+  if (resolved) return resolved
   const { bytes } = await request(rule, url, method === 'post' ? '' : undefined, true, jar, vars)
   validateTorrent(bytes)
   return new Response(bytes as Uint8Array<ArrayBuffer>, {

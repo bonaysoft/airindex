@@ -1,0 +1,12 @@
+{
+  "origin": "https://milkie.cc/",
+  "patches": [
+    {
+      "path": "login",
+      "value": {
+        "method": "get",
+        "path": "api/v1/torrents"
+      }
+    }
+  ]
+}

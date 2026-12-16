@@ -3,13 +3,19 @@ import { HTTPException } from 'hono/http-exception'
 import { z } from 'zod'
 import { type C, random } from './auth'
 import { catalogueHosts } from './providers/catalogues/hosts'
+import { exitAlias, parseTrackerRoutes } from './tracker-routes'
 
 type Tunnel = { fetch(url: string, init?: RequestInit): Promise<Response> }
-type Route = { name: string; revision: string; tunnel?: Tunnel; failure?: TunnelError }
+type Route = {
+  name: string
+  revision: string
+  tunnel?: Tunnel
+  routes?: Record<string, string[]>
+  failure?: TunnelError
+}
 const active = new AsyncLocalStorage<Route>()
 const direct: Route = { name: 'direct', revision: 'direct' }
 const prefix = 'EXIT_'
-const alias = z.string().regex(/^[a-z][a-z0-9_]{0,31}$/)
 const trace = 'https://www.cloudflare.com/cdn-cgi/trace'
 const allowed = [
   ...catalogueHosts,
@@ -23,15 +29,36 @@ const allowed = [
 
 export class TunnelError extends HTTPException {
   constructor(status: 502 | 503 = 502) {
-    super(status, { message: '隧道无法连接音乐服务，请检查网络出口。未切换到直连。' })
+    super(status, { message: '隧道无法连接目标服务，请检查网络出口。未切换到直连。' })
   }
 }
 
 function binding(c: C, name: string) {
   if (name === 'direct') return
-  const tunnel = (c.env as Record<string, unknown>)[prefix + alias.parse(name).toUpperCase()] as Tunnel | undefined
+  const tunnel = (c.env as Record<string, unknown>)[prefix + exitAlias.parse(name).toUpperCase()] as Tunnel | undefined
   if (typeof tunnel?.fetch !== 'function') throw new TunnelError(503)
   return tunnel
+}
+const policies = new WeakMap<C, Record<string, string[]>>()
+function trackerRoutes(c: C) {
+  let routes = policies.get(c)
+  if (!routes) {
+    try {
+      routes = parseTrackerRoutes((c.env as Record<string, unknown>).TRACKER_ROUTES ?? {})
+    } catch {
+      routes = {}
+    }
+    policies.set(c, routes)
+  }
+  return routes
+}
+export function allowedTrackerExits(c: C, id: string): string[] {
+  const routes = trackerRoutes(c)
+  if (!Object.hasOwn(routes, id)) return []
+  return [...new Set(routes[id])].filter((name) => {
+    const tunnel = (c.env as Record<string, unknown>)[prefix + name.toUpperCase()] as Tunnel | undefined
+    return typeof tunnel?.fetch === 'function'
+  })
 }
 export function exits(c: C) {
   return [
@@ -51,7 +78,7 @@ export async function assigned(c: C, id: string) {
   if (!route) throw new HTTPException(410)
   return route
 }
-export const exitInput = z.object({ exit: alias }).strict()
+export const exitInput = z.object({ exit: exitAlias }).strict()
 export async function setExit(c: C, id: string, name: string) {
   binding(c, name)
   const now = Date.now()
@@ -62,7 +89,7 @@ export async function setExit(c: C, id: string, name: string) {
     .run()
 }
 export async function withExit<T>(c: C, name: string, fn: () => Promise<T>, revision = name) {
-  const route: Route = { name, revision, tunnel: binding(c, name) }
+  const route: Route = { name, revision, tunnel: binding(c, name), routes: trackerRoutes(c) }
   try {
     return await active.run(route, fn)
   } catch (error) {
@@ -76,6 +103,20 @@ export async function withSource<T>(c: C, id: string, fn: () => Promise<T>, revi
 }
 export function currentRevision() {
   return (active.getStore() ?? direct).revision
+}
+export function routedTrackerFetch(id: string, base: string, href: string, init: RequestInit) {
+  const route = active.getStore()
+  if (!route?.tunnel || !route.routes || !Object.hasOwn(route.routes, id) || !route.routes[id].includes(route.name))
+    throw new HTTPException(403)
+  const url = new URL(href, base)
+  if (
+    !['http:', 'https:'].includes(url.protocol) ||
+    url.username ||
+    url.password ||
+    url.origin !== new URL(base).origin
+  )
+    throw new HTTPException(403)
+  return throughTunnel(route.tunnel, url.href, { ...init, redirect: 'manual', credentials: 'omit' })
 }
 export function privateTrackerFetch(base: string, href: string, init: RequestInit) {
   const url = new URL(href)

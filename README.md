@@ -4,7 +4,7 @@ Air Index is a self-hosted Torznab indexer for Cloudflare Workers. Connect sourc
 
 **Available today** — Choose from 28 music catalogues and retrieve authorized recordings through signed links. See the [per-source checks](#music-source-checks) for access requirements and current limitations.
 
-Public BitTorrent trackers support Torznab search, magnet links and torrent delivery. Of 594 site IDs, 81 public, 53 semi-private and 430 private sites have compatible rules. Live checks covered two public sites. Form and Cookie sessions were exercised on controlled private trackers.
+Public BitTorrent trackers support Torznab search, magnet links and torrent delivery. Of 594 site IDs, 86 public, 60 semi-private and 448 private sites have compatible rules. Live checks covered two public sites. Form and Cookie sessions were exercised on controlled private trackers.
 
 See the [product scope](spec/README.md), [release evidence and reproduction steps](spec/delivery.md) and [architecture decisions](docs/adr/).
 
@@ -102,7 +102,7 @@ pnpm run deploy
 
 ### Cardigann 站点目录
 
-在「索引器 → 添加索引器」选择「站点」，按名称、ID 或访问方式筛选。展开站点可查看所选版本和其他来源。选择可添加的来源版本，用该站收录的公开授权资源名称测试，成功后保存。公开站点只走公网直连，不接受账号或隧道。原有音乐索引器仍可独立配置。
+在「索引器 → 添加索引器」选择「站点」，按名称、ID 或访问方式筛选。展开站点可查看所选版本和其他来源。选择可添加的来源版本，用该站收录的公开授权资源名称测试，成功后保存。公开 HTTPS 站点使用直连。原有音乐索引器仍可独立配置。
 
 私有和半私有站点按定义显示表单、Cookie、API Key 或 Passkey。遇到图片验证码或跨域登录，请先在站点手动登录，再提交本站 Cookie。仅使用已获授权的账号和资源。选择可信出口，填写所选版本要求的字段，测试通过后保存。站点会话及查询所需的密钥加密保存，表单密码和动态验证码不保存。登录过期时在「管理」中重新连接。搜索和取种沿用该实例的出口，隧道不可用时不会改走直连。私有结果不返回站点详情链接或磁链。取种链接 15 分钟后过期，断开、换号、切换出口、停用或删除后旧链接失效。请妥善保管链接和取得的种子文件，文件本身可能含账号专属的 tracker 地址。
 
@@ -110,15 +110,101 @@ pnpm run deploy
 
 | 来源 | 提交前缀 | 文件 | 源内重复 | 规则兼容 | 缺登录 | 缺下载 | 缺搜索 |
 | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| Jackett/Jackett | 41885e31d1bb | 592 | 0 | 562 | 4 | 13 | 13 |
-| Prowlarr/Indexers | 84efb4528e41 | 587 | 1 | 558 | 4 | 13 | 12 |
+| Jackett/Jackett | 41885e31d1bb | 592 | 0 | 592 | 0 | 0 | 0 |
+| Prowlarr/Indexers | 84efb4528e41 | 587 | 1 | 587 | 0 | 0 | 0 |
 
-594 个站点中有 564 个至少有一个版本可以测试。其余 30 个涉及非 HTTPS 或本地地址、访客验证、仅返回私有磁链，或要求取种前自动致谢、评论或重新提交密码。服务不会替账号执行这些操作。
+固定目录的 594 个站点均能编译。目录按当前部署可用的出口显示可添加数量。编译通过无法保证站点在线或账号有权限。
+
+- 15 个 HTTP、内网或 I2P 站点需要[指定可信出口](#为特殊站点指定网络出口)。缺少授权时不能直连。HTTP 在出口到站点之间仍是明文。
+- 12 个站点在取种前需要致谢、评论或重新登录。其中 Drugari 同时要求专用出口。客户端可通过 Torznab 的 `requiresaction` 判断。管理员打开签名链接后须逐次确认。失败请重新搜索获取新票据，重复提交不会再次执行。评论和密码不保存。
+- 访客验证请在原站完成并导入 Cookie。仅提供磁链的私站在兑换签名链接时只返回 BTIH，不转发私有 tracker 地址。依赖专属 tracker 的资源可能无法找到节点。
+- 使用 [Torznab 上游](#接入-jackett-或-prowlarr-原生索引器) 接入 Jackett 或 Prowlarr 的原生 C# 索引器。这些实例需要另行运行上游，单独计数。
+- 修复单站时查阅[站点适配说明](#修正单个站点)。构建时自动发现文件，可将改动限定到一个来源的一个版本。
 
 搜索结果按站点规则显示免费、半价及上传倍率。Torznab 用 `downloadvolumefactor` 和 `uploadvolumefactor` 返回倍率，缺失的倍率不作推断。
 
-规则兼容数表示固定版本能编译成受限规则，站点在线状态以实例测试为准。Worker 单独打包规则，按定义请求搜索页并在取件时解析详情。仅允许同源 HTTPS，Internet Archive 取种还允许其编号镜像的种子路径。搜索页上限 2 MiB，v1 种子上限 4 MiB。客户端使用 `t=search`、`cat`（逗号分隔的 Torznab 分类）、`offset` 和 `limit` 在定义返回的页面中查询。种子链接有效期 15 分钟，磁力链接通过 `magneturl` 或 302 返回。站点未提供的数据和固定占位人数不计入结果。
+规则兼容数表示固定版本能编译成受限规则，站点在线状态以实例测试为准。Worker 单独打包规则，按定义请求搜索页并在取件时解析详情。默认仅允许同源 HTTPS，Internet Archive 取种还允许其编号镜像的种子路径。搜索页上限 2 MiB，v1 种子上限 4 MiB。客户端使用 `t=search`、`cat`（逗号分隔的 Torznab 分类）、`offset` 和 `limit` 在定义返回的页面中查询。种子链接有效期 15 分钟，磁力链接通过 `magneturl` 或 302 返回。站点未提供的数据和固定占位人数不计入结果。
 
 合并后共 594 个站点，585 份重复。更新时在 `scripts/catalog.mjs` 同时修改提交、核实过的归档 SHA-256 和文件数，运行 `node scripts/catalog.mjs` 核对统计后再构建。任一来源失败都会在替换旧目录前终止。若 GitHub 重新打包使校验改变，先核实提交和内容再更新校验值。
 
 本地运行 `node scripts/catalog.mjs rollback && cp artifacts/cardigann.json dist/` 可将已有构建恢复至上一次不同的目录。干净构建环境没有本地备份，需还原上一次的固定版本配置并重新构建。目录更新和回滚不访问 D1，不会改动已保存的实例。
+
+### 为特殊站点指定网络出口
+
+带有 `http`、`local` 或 `i2p` 路由的站点默认禁用直连。即使站点允许匿名搜索，也要先由部署者绑定隧道，再给站点指定可选出口。普通 HTTPS 站点和音乐服务沿用已有的出口设置。
+
+#### 配置部署环境
+
+1. 在隧道所在网络确认目标服务可达。让该网络的 DNS 把固定服务名解析到实际服务。为 I2P 配置能解析并访问目标的现有出口。AirIndex 不会安装 I2P 路由器。
+2. 在部署环境设置以下变量。用实际隧道 UUID 替换示例值。已有的音乐出口也要保留在同一份 `MUSIC_TUNNELS` 配置里。
+
+```sh
+export MUSIC_TUNNELS='{"home":"550e8400-e29b-41d4-a716-446655440000","i2p":"550e8400-e29b-41d4-a716-446655440001"}'
+export TRACKER_ROUTES='{"bitmagnet":["home"],"magnetissimo":["home"],"postman":["i2p"],"upstream-family":["home"]}'
+```
+
+3. 通过项目的 `pnpm run deploy` 发布。脚本把别名映射到 `EXIT_HOME`、`EXIT_I2P` 等绑定，把站点白名单写入 Worker 的 `TRACKER_ROUTES` JSON 变量。生产环境可用 `"inherit"` 保留已有同名绑定。预览环境独立使用 `PREVIEW_MUSIC_TUNNELS` 和 `PREVIEW_TRACKER_ROUTES`，只接受实际 UUID。
+4. 在管理端为实例选择允许的出口并测试。一个站点可列出多个别名，实例只使用选中的一个。删掉站点或别名并重新部署即可撤销授权。旧实例的后续请求也会重新检查授权。
+
+白名单的键是站点定义的 `id`，同一站点的不同版本共用。部署时配置的本地 Torznab 上游使用 `upstream-<name>`，例如上游 `family` 对应 `upstream-family`。值是别名数组。别名以小写字母开头，只含小写字母、数字和下划线，最长 32 个字符。禁止 `direct`。不要在白名单中放 URL、密钥或 Cookie。
+
+#### 访问边界与排错
+
+- HTTP 站点沿用定义中的原始域名。本地服务使用固定地址，例如 `http://bitmagnet:3333/` 和 `http://magnetissimo:4000/`。Postman 使用 `http://tracker2.postman.i2p/`。本地上游由部署配置指定完整 API 地址。
+- 只允许同协议、同主机、同端口的请求和重定向。用户输入不能改写来源。HTTP 在隧道出口至站点之间仍是明文，请只授权可信网络和服务。
+- 部署脚本拒绝无效 JSON、非法别名及未绑定的出口。运行时配置缺失或无效、所选出口未授权或绑定不可用时，请求在发出前失败。隧道失败后不会切换出口或直连。先核对站点 ID 和绑定，再从出口网络检查 DNS、端口与服务状态。
+
+### 接入 Jackett 或 Prowlarr 原生索引器
+
+在自己的 Jackett 或 Prowlarr 上配置好索引器，先确认能搜到已知资源。AirIndex 通过 Torznab 调用它，C# 代码仍在上游运行。每个入口只对应一个索引器。只连接自己信任的服务，它会收到实例密钥和搜索词。
+
+#### 设置构建环境
+
+将以下示例中的地址换成上游单个索引器的 Torznab API 地址，在执行构建的环境里设置 `TRACKER_UPSTREAMS`。不配置时不添加入口。修改后重新构建并部署。
+
+```sh
+export TRACKER_UPSTREAMS='[
+  {"id":"cinema","url":"https://index.example.org/3/api","categories":[2000,2040]},
+  {"id":"family","url":"http://jackett:9117/api/v2.0/indexers/example/results/torznab/api","route":"local"}
+]'
+```
+
+- `id` 使用 1 至 64 个小写英文字母、数字或连字符，且必须唯一。公开平台名形如 `bt:Torznab:0:family`。更换上游时请用新 ID 创建实例，以免把旧实例密钥发送给另一台服务。
+- 公网入口使用 HTTPS 域名和默认端口。Prowlarr 路径形如 `/3/api`，Jackett 路径形如 `/api/v2.0/indexers/example/results/torznab/api`，两者均可带反向代理路径前缀。不要使用聚合入口、带用户信息的 URL、查询参数或片段。部署配置里不要放 API Key。
+- 内网 HTTP 地址必须设置 `"route":"local"`。可使用 `jackett:9117`、`prowlarr:9696` 等内网服务名或 RFC 1918 私网 IPv4 地址。按[出口配置](#为特殊站点指定网络出口)绑定专用隧道，在 `TRACKER_ROUTES` 中为 `upstream-family` 指定允许的出口。确认出口 DNS 指向预期服务，并限制出口的网络权限。隧道出口到服务之间是明文 HTTP。
+- `categories` 是向客户端公布的 Torznab 分类编号，省略时公布八个主类。请按该索引器实际支持的分类填写。搜索时 AirIndex 读取上游 `caps`，再按请求的分类核对返回项。
+
+#### 连接与验证
+
+在管理端选择入口和出口，给实例填写上游的 `apikey`，用已知能命中的关键词测试后保存。重连也需要搜索命中。上游必须支持普通搜索，测试只收到 `caps` 或空列表时不会通过。每个实例独立保存凭据。上游可能把密钥放在请求查询串中，请关闭或脱敏代理和上游的请求日志。
+
+请让反向代理在搜索结果中生成同一来源、同一路径前缀的下载链接。Prowlarr 使用 `/3/download`，Jackett 使用 `/dl/example/`。上游请求不跟随重定向。直接指向外部站点的种子链接无法取件。客户端使用 AirIndex 签发的限时链接取件，磁链只保留经过校验的 BTIH。种子文件须通过格式校验，文件本身仍可能包含私有站点的 announce 凭据，请只向可信客户端开放取件。
+
+### 修正单个站点
+
+先在目录展开站点，记录 ID、来源和版本。目录由固定归档生成，不直接编辑构建产物。每个站点的修正在 `trackers/<id>.json` 里，文件名就是注册键。没有修正的站点直接编译原始定义。
+
+例如，假设只有某站 Prowlarr v11 的搜索行选择器发生变化，可添加以下内容。用该版本的第一条 `links` 原样填写 `origin`。
+
+```json
+{
+  "origin": "https://example.org/",
+  "patches": [
+    {
+      "source": "Prowlarr/Indexers",
+      "version": 11,
+      "path": "search.rows.selector",
+      "value": "table.results > tbody > tr.release"
+    }
+  ]
+}
+```
+
+省略来源或版本将匹配该站的所有对应版本。Jackett 的版本号为 0。路径用点分隔，数组从 0 开始。目标字段必须存在，只有登录规则允许新增。值为 null 表示删除字段。原地址变更、修正未命中、字段路径失效或修正后无法编译都会中止构建。
+
+- 用 `probe` 设置默认测试关键词。用 `route` 选择需要授权的 http、local 或 i2p 出口。实际可选出口由部署者决定。
+- 用 `action` 声明取件前需要用户授权的 thanks、comment 或 login。先检查定义的请求方法、参数和值。动作与取件必须同源。
+- 只提供哈希的认证站点可设 `privateHash`。客户端用签名链接取件，磁链只含 BTIH。
+- 更新时检查原始 YAML，若上游已修复，删除相应补丁并保留回归样本。样本只用合成内容，不提交真实凭据、网页或种子。
+
+运行 `node scripts/catalog.mjs` 重新生成目录，再运行 `pnpm verify`。回归测试应直接加载站点的编译结果，检查请求、提取和交付。只有多站共享的新语义才需要改执行器。部署时先在预览上用已授权资源测试，再保存实例。

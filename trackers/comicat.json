@@ -1,0 +1,15 @@
+{
+  "origin": "https://www.comicat.org/",
+  "patches": [
+    {
+      "path": "login",
+      "value": {
+        "method": "cookie",
+        "inputs": {
+          "cookie": "{{ .Config.cookie }}"
+        }
+      }
+    }
+  ],
+  "privateHash": true
+}

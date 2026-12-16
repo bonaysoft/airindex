@@ -10,10 +10,16 @@ afterEach(() => {
 
 test('[spec: public-trackers/add] count executable public versions without publishing their instructions', () => {
   const available = catalog.sites.flat().filter((v) => v.reason === 'supported')
-  expect(available.every((v) => ('auth' in v ? v.access !== 'public' : v.access === 'public'))).toBe(true)
-  expect(available.filter((v) => !('auth' in v))).toHaveLength(157)
+  expect(
+    available.every((v) =>
+      'auth' in v ? v.access !== 'public' : v.access === 'public' || ('route' in v && v.route === 'local'),
+    ),
+  ).toBe(true)
+  expect(available.filter((v) => v.access === 'public')).toHaveLength(166)
   expect(available.map((v) => ['bt', v.source.split('/')[0], v.version, v.id].join(':')).sort()).toEqual(
-    Object.keys(rules).sort(),
+    Object.keys(rules)
+      .filter((k) => !k.startsWith('bt:Torznab:'))
+      .sort(),
   )
   for (const source of catalog.releases)
     expect(source.supported).toBe(available.filter((v) => v.source === source.source).length)
@@ -91,4 +97,55 @@ test('[spec: cardigann/templates] balanced release groups and first-party sessio
   expect(rule.fields).toEqual(['cookie'])
   expect(rule.login?.method).toBe('cookie')
   expect(rule.login?.test?.path).toBe('/')
+})
+
+test('[spec: cardigann/magnets] private XML results never forward display names, keys or trackers', async () => {
+  const platform = 'bt:Jackett:0:torrentclaw'
+  const uri = 'magnet:?xt=urn:btih:' + 'a'.repeat(40)
+  const account = JSON.stringify({ apikey: 'synthetic-key' })
+  const caps = '<rss><channel/></rss>'
+  vi.spyOn(globalThis, 'fetch')
+    .mockResolvedValueOnce(new Response(caps))
+    .mockResolvedValueOnce(
+      new Response(
+        '<rss><channel><item><title>Ubuntu</title><enclosure url="' +
+          uri +
+          '&amp;dn=synthetic-key&amp;tr=https://tracker.invalid"/></item></channel></rss>',
+      ),
+    )
+    .mockResolvedValueOnce(new Response(caps))
+  const [hit] = await searchSite(platform, 'Ubuntu', [], false, account)
+  expect(hit.privateMagnet).toBe(uri)
+  expect(hit.magnet).toBeUndefined()
+  expect(hit.id).not.toContain('magnet')
+  expect((await deliver(platform, hit.privateMagnet!, account)).headers.get('location')).toBe(uri)
+})
+
+test('[spec: cardigann/magnets] visitor sessions use supplied cookies and never submit visitor forms', async () => {
+  const hash = 'a'.repeat(40)
+  const body =
+    '<table id="listTable"><tbody><tr class="alt"><td><a href="sort-1">OS</a><a href="show-' +
+    hash +
+    '.html">Ubuntu</a></td></tr></tbody></table>'
+  const fetcher = vi.spyOn(globalThis, 'fetch').mockImplementation(async () => new Response(body))
+  for (const id of ['comicat', 'miobt']) {
+    const platform = 'bt:Jackett:0:' + id
+    const [hit] = await searchSite(platform, 'Ubuntu', [], true, 'sid=session-cookie')
+    expect(hit?.privateMagnet, id).toBe('magnet:?xt=urn:btih:' + hash)
+  }
+  for (const [url, init] of fetcher.mock.calls) {
+    expect(String(url)).toContain('search.php')
+    expect(init?.method).toBe('GET')
+    expect(new Headers(init?.headers).get('cookie')).toBe('sid=session-cookie')
+  }
+})
+test('[spec: cardigann/magnets] extract a hash after a same-site detail request', async () => {
+  const hash = 'b'.repeat(40)
+  const fetcher = vi
+    .spyOn(globalThis, 'fetch')
+    .mockResolvedValueOnce(new Response('<a href="logout.php?hash4u=ok">Out</a>'))
+    .mockResolvedValueOnce(new Response('<ul><li>' + hash + '</li></ul>'))
+  const response = await deliver('bt:Jackett:0:kinozal-magnet', '/download.php?id=42', 'sid=synthetic')
+  expect(fetcher.mock.calls[1][0]).toBe('https://kinozal.me/get_srv_details.php?action=2&id=42')
+  expect(response.headers.get('location')).toBe('magnet:?xt=urn:btih:' + hash)
 })

@@ -1,0 +1,14 @@
+{
+  "origin": "http://tracker2.postman.i2p/",
+  "route": "i2p",
+  "patches": [
+    {
+      "path": "login",
+      "value": null
+    },
+    {
+      "path": "search.rows.selector",
+      "value": "table#torrentView tr"
+    }
+  ]
+}

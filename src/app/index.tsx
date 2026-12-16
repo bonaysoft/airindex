@@ -26,7 +26,7 @@ export function App() {
           <Mark />
           {login ? (
             <>
-              <h1>音乐索引控制台</h1>
+              <h1>索引器控制台</h1>
               <a className="btn primary" href="/auth/login">
                 通过 Realmroot 登录 <ArrowRight aria-hidden />
               </a>

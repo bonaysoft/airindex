@@ -1,0 +1,9 @@
+{
+  "origin": "https://xbt.puntotorrent.com/",
+  "patches": [
+    {
+      "path": "search.fields._bluray.selector",
+      "value": "td:nth-child(2) a:not(:contains(\"HDTV\")):not(:contains(\"hdtv\")):not(:contains(\"REMUX\")):not(:contains(\"Remux\")):not(:contains(\"remux\")):not(:contains(\"WEB\")):not(:contains(\"web\")):not(:contains(\"Web\")):contains(\"1080\"),:contains(\"2160\"):contains(\"uhd\")"
+    }
+  ]
+}

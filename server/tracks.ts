@@ -2,10 +2,12 @@ import { XMLBuilder } from 'fast-xml-parser'
 import { HTTPException } from 'hono/http-exception'
 import { z } from 'zod'
 import { identity } from '../shared/identity'
-import { type C, open, seal } from './auth'
+import { type C, digest, open, seal } from './auth'
 import { deliver, directOnly, type Release, site } from './cardigann'
+import { type Approval, confirmation, readApproval } from './cardigann/actions'
+import type { Rule } from './cardigann/rules'
 import { music } from './definitions'
-import { connection, instance } from './indexers'
+import { assertTrackerExit, connection, instance } from './indexers'
 import { musicFetch, withSource } from './network'
 import type { ResolvedMusicResource, SearchTrack } from './providers'
 import { matches } from './search'
@@ -49,14 +51,43 @@ export async function resolve(c: C) {
   const resource = await withSource(c, ticket.id, () => provider.resolve(input), ticket.revision ?? 'direct')
   return c.json({ quality: resource.quality, url: await link(c, { ...ticket, input, resource }) })
 }
-type Grant = { id: string; generation: string; revision: string; exp: number; url: string }
+type Grant = {
+  id: string
+  generation: string
+  revision: string
+  exp: number
+  url: string
+  action?: { id: string; fingerprint: string; title: string }
+}
+function fingerprint(rule: Rule) {
+  return digest(JSON.stringify([rule.base, rule.action, rule.download?.before]))
+}
+async function actionGrant(rule: Rule, title: string) {
+  if (!rule.action) return
+  const time = Date.now().toString(16).padStart(12, '0')
+  const id = `${time.slice(0, 8)}-${time.slice(8)}-7${crypto.randomUUID().slice(15)}`
+  return { id, fingerprint: await fingerprint(rule), title }
+}
 function delivery(platform: string, release: Release) {
   return !release.download || site(platform).download?.infohash ? 'magnet' : 'torrent'
 }
-async function torrentLink(c: C, id: string, generation: string, revision: string, release: Release) {
-  const url = release.download ?? release.magnet!
-  const token = await seal(c, 'torrent', { id, generation, revision, url, exp: Date.now() + 900000 })
+async function torrentLink(c: C, id: string, generation: string, revision: string, platform: string, release: Release) {
+  const url = release.download ?? release.privateMagnet ?? release.magnet!
+  const action = await actionGrant(site(platform), release.title)
+  const token = await seal(c, 'torrent', { action, id, generation, revision, url, exp: Date.now() + 900000 })
   return new URL('/dl/bt.' + token, c.req.url).href
+}
+async function consume(c: C, row: Awaited<ReturnType<typeof instance>>, grant: Grant, id: string) {
+  const now = Date.now()
+  const consumed = await c.env.DB.prepare(
+    `INSERT INTO indexer_approvals(id,indexer_id,created_at,updated_at)
+     SELECT ?,id,?,? FROM indexers WHERE id=? AND status='enabled' AND deleted_at IS NULL
+     AND generation=? AND revision=? AND platform=? AND exit_name=? AND ? < ?
+     ON CONFLICT(id) DO NOTHING RETURNING id`,
+  )
+    .bind(id, now, now, row.id, grant.generation, grant.revision, row.platform, row.exit_name, now, grant.exp)
+    .first()
+  if (!consumed) throw new HTTPException(410)
 }
 export async function download(c: C) {
   const token = c.req.param('token') ?? ''
@@ -70,13 +101,26 @@ export async function download(c: C) {
       (directOnly(row.platform) && row.exit_name !== 'direct')
     )
       throw new HTTPException(410)
+    assertTrackerExit(c, row.platform, row.exit_name)
+    const rule = site(row.platform)
+    const expected = rule.action ? await fingerprint(rule) : undefined
+    if (grant.action?.fingerprint !== expected) throw new HTTPException(410)
     return withSource(
       c,
       row.id,
-      async () => deliver(row.platform, grant.url, (await connection(c, row))?.account),
+      async () => {
+        let approval: Approval | undefined
+        if (rule.action && grant.action) {
+          if (c.req.method !== 'POST') return confirmation(c, rule, row.name, grant.action.title)
+          approval = await readApproval(c, rule)
+          await consume(c, row, grant, grant.action.id)
+        } else if (c.req.method === 'POST') throw new HTTPException(400)
+        return deliver(row.platform, grant.url, (await connection(c, row))?.account, approval)
+      },
       grant.revision,
     )
   }
+  if (c.req.method === 'POST') throw new HTTPException(400)
   const { provider, ticket } = await authorized(c, c.req.param('token') ?? '')
   return withSource(
     c,
@@ -170,16 +214,17 @@ export async function find(c: C) {
   const items = await Promise.all(
     hits.map(async ({ source, platform, generation, revision, track: t }) => {
       if (!('artists' in t)) {
-        const { download, magnet, ...listed } = t
+        const { download, magnet, privateMagnet, ...listed } = t
         return {
           ...listed,
           delivery: delivery(platform, t),
+          requiresAction: site(platform).action,
           resolution: /\b(?:4320|2160|1080|720|576|480)[pi]\b/i.exec(t.title)?.[0],
           artists: [],
           qualities: [],
           source,
           platform,
-          url: await torrentLink(c, source, generation, revision, t),
+          url: await torrentLink(c, source, generation, revision, platform, t),
         }
       }
       const { coverUrl, release, verified, ...listed } = t
@@ -224,7 +269,7 @@ export async function index(c: C) {
       .slice(offset, offset + limit)
       .map(async ({ track: v, source, platform, generation, revision, quality }) => {
         if (!('artists' in v)) {
-          const url = await torrentLink(c, source, generation, revision, v)
+          const url = await torrentLink(c, source, generation, revision, platform, v)
           return {
             title: v.title,
             guid: { '@_isPermaLink': 'false', '#text': source + ':' + v.id },
@@ -241,6 +286,7 @@ export async function index(c: C) {
               attribute('indexer', source),
               ...v.category.map((cat) => attribute('category', String(cat))),
               ...Object.entries({
+                requiresaction: site(platform).action,
                 downloadvolumefactor: v.downloadVolumeFactor,
                 uploadvolumefactor: v.uploadVolumeFactor,
                 minimumratio: v.minimumRatio,

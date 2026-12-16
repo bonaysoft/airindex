@@ -84,3 +84,35 @@ test('[spec: definitions/reject] reject unsafe YAML and never expose an executab
     reason: 'search',
   })
 })
+
+test('[spec: cardigann/isolation] a site correction can target one upstream version without mutating its siblings', async () => {
+  const { adapters } = await import('./adapters.mjs')
+  const dir = await mkdtemp('artifacts/adapter-')
+  try {
+    const input = { id: 'example', links: ['https://example.org/'], search: { rows: { selector: 'old' } } }
+    const other = { ...input, id: 'neighbor' }
+    const patch = {
+      origin: input.links[0],
+      patches: [{ source: 'Prowlarr/Indexers', version: 12, path: 'search.rows.selector', value: 'new' }],
+    }
+    const write = (config: unknown) => writeFile(dir + '/example.json', JSON.stringify(config))
+    await write(patch)
+    const registry = adapters(dir)
+    expect(registry.apply(input, 'Jackett/Jackett', 0).input).toEqual(input)
+    expect(registry.apply(input, 'Prowlarr/Indexers', 11).input).toEqual(input)
+    expect(() => registry.verify()).toThrow('Unmatched')
+    expect(registry.apply(input, 'Prowlarr/Indexers', 12).input.search.rows.selector).toBe('new')
+    registry.verify()
+    expect(registry.apply(other, 'Prowlarr/Indexers', 12).input).toBe(other)
+    expect(input.search.rows.selector).toBe('old')
+    expect(() => registry.apply({ ...input, links: ['https://changed.invalid/'] }, 'Prowlarr/Indexers', 12)).toThrow(
+      'origin',
+    )
+    for (const path of ['search.rows.missing', 'search.__proto__.x', 'id']) {
+      await write({ ...patch, patches: [{ path, value: 'new' }] })
+      expect(() => adapters(dir).apply(input, 'Prowlarr/Indexers', 12)).toThrow()
+    }
+  } finally {
+    await rm(dir, { recursive: true, force: true })
+  }
+})

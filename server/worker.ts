@@ -4,10 +4,11 @@ import { HTTPException } from 'hono/http-exception'
 import { z } from 'zod'
 import { admin, auth, client, digest, type Env, random } from './auth'
 import { directOnly } from './cardigann'
+import { lookupSite, trackerDirectory } from './cardigann/registry'
 import { TrackerLoginError } from './cardigann/transport'
 import { directory } from './definitions'
-import { AccountMismatch, create, instance, rows, testIndexer, update, view } from './indexers'
-import { checkExit, exitInput, exits, setExit, TunnelError, withExit } from './network'
+import { AccountMismatch, assertTrackerExit, create, instance, rows, testIndexer, update, view } from './indexers'
+import { allowedTrackerExits, checkExit, exitInput, exits, setExit, TunnelError, withExit } from './network'
 import { MusicResourceUnavailableError } from './providers'
 import { connect, login, loginBody } from './sources'
 import { download, find, index, resolve } from './tracks'
@@ -102,6 +103,7 @@ app.get('/admin/exits', async (c) =>
       id,
       name,
       exit,
+      allowedExits: lookupSite(platform)?.route ? allowedTrackerExits(c, lookupSite(platform)!.id) : undefined,
       directOnly: directOnly(platform) || undefined,
     })),
   }),
@@ -113,13 +115,20 @@ app.post('/admin/exits/check', async (c) => {
 app.post('/admin/exits/:source', async (c) => {
   const { id, platform } = await instance(c, c.req.param('source'))
   const { exit } = exitInput.parse(await c.req.json())
-  if ((directOnly(platform) && exit !== 'direct') || !exits(c).includes(exit)) throw new HTTPException(400)
+  assertTrackerExit(c, platform, exit)
+  if (!exits(c).includes(exit)) throw new HTTPException(400)
   await setExit(c, id, exit)
   return c.json({ ok: true })
 })
-app.get('/admin/sources', async (c) =>
-  c.json({ sources: await Promise.all((await rows(c)).map((row) => view(c, row))), directory, exits: exits(c) }),
-)
+app.get('/admin/sources', async (c) => {
+  const { routes, upstreams } = trackerDirectory(c)
+  return c.json({
+    sources: await Promise.all((await rows(c)).map((row) => view(c, row))),
+    directory: [...directory, ...upstreams],
+    routes,
+    exits: exits(c),
+  })
+})
 app.post('/admin/indexer-logins', async (c) => {
   const input = loginBody.extend({ platform: z.string(), exit: exitInput.shape.exit }).parse(await c.req.json())
   return c.json(await withExit(c, input.exit, () => login(c, input.platform, input.platform, input, true)))
@@ -168,4 +177,9 @@ for (const action of ['auth', 'poll']) {
 }
 app.get('/api', index)
 app.get('/dl/:token', download)
+app.post('/dl/:token', async (c) => {
+  if (c.req.header('Origin') !== new URL(c.req.url).origin) throw new HTTPException(403)
+  await admin(c)
+  return download(c)
+})
 export default app

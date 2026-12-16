@@ -1,14 +1,21 @@
 import { HTTPException } from 'hono/http-exception'
 import iconv from 'iconv-lite'
-import { privateTrackerFetch, TunnelError } from '../network'
+import { privateTrackerFetch, routedTrackerFetch, TunnelError } from '../network'
 import { readBoundedBody } from '../providers/bounded-body'
+import { archiveMirror } from './archive'
 import { headerRule } from './login'
 import { type Rule, render } from './rules'
 
 export function target(rule: Rule, value: string, relative = rule.base) {
   if (!value || value.length > 4096) return
   const url = URL.parse(value, relative)
-  if (!url || url.username || url.password || url.origin !== new URL(rule.base).origin || url.protocol !== 'https:')
+  if (
+    !url ||
+    url.username ||
+    url.password ||
+    url.origin !== new URL(rule.base).origin ||
+    (url.protocol !== 'https:' && !(rule.route && url.protocol === 'http:'))
+  )
     return
   return url.href
 }
@@ -70,6 +77,7 @@ export async function request(
   jar?: Cookies,
   vars?: Record<string, string>,
   login = false,
+  follow = true,
 ) {
   if (!!rule.login !== !!jar) throw new TrackerLoginError()
   let url = target(rule, href)
@@ -87,9 +95,13 @@ export async function request(
     }
     let response: Response
     try {
-      response = jar ? await privateTrackerFetch(rule.base, url, options) : await fetch(url, options)
+      response = rule.route
+        ? await routedTrackerFetch(rule.id, rule.base, url, options)
+        : jar
+          ? await privateTrackerFetch(rule.base, url, options)
+          : await fetch(url, options)
     } catch (error) {
-      if (!jar) throw error
+      if (!jar && !rule.route) throw error
       if (error instanceof TunnelError) {
         error.cause = undefined
         throw error
@@ -118,17 +130,15 @@ export async function request(
     }
     if (response.ok) return { bytes: await readBoundedBody(response, download ? 4194304 : 2097152), url }
     await response.body?.cancel()
+    if (!follow && response.status >= 300 && response.status < 400) return { bytes: new Uint8Array(), url }
     const location = response.headers.get('Location')
     if (!location || ![301, 302, 303, 307, 308].includes(response.status)) break
     if (response.status !== 307 && response.status !== 308) body = undefined
-    const next = URL.parse(location, url)
     const mirror =
-      !jar &&
-      download &&
-      rule.base === 'https://archive.org/' &&
-      next &&
-      /^https:\/\/(?:ia|dn)\d+\.[a-z]{2}\.archive\.org\/\d+\/items\/[\w.-]+\/[\w.-]+_archive\.torrent$/.test(next.href)
-    url = mirror ? next.href : target(rule, location, url)
+      !rule.route && !jar && download && rule.mirrors === 'archive'
+        ? archiveMirror(rule.base, URL.parse(location, url))
+        : undefined
+    url = mirror ?? target(rule, location, url)
   }
   throw Error('Tracker request rejected')
 }

@@ -311,8 +311,8 @@ function Setup({
   back,
 }: Modal & { definition: Definition; exits: string[]; back: () => void }) {
   const [name, setName] = useState(definition.name)
-  const [probe, setProbe] = useState(definition.id.endsWith(':internetarchive') ? 'Big Buck Bunny' : 'Ubuntu')
-  const [exit, setExit] = useState('direct')
+  const [probe, setProbe] = useState(definition.probe ?? 'Ubuntu')
+  const [exit, setExit] = useState(exits[0] ?? '')
   const [mode, setMode] = useState<'public' | 'qr' | 'import'>(definition.required ? 'import' : 'public')
   const [attempt, setAttempt] = useState(0)
   const [login, setLogin] = useState<string>()
@@ -379,6 +379,13 @@ function Setup({
             ))}
           </select>
         </label>
+        {definition.route && <small>仅使用部署者授权的出口。上游使用 HTTP 明文传输，请确认网络可信。</small>}
+        {definition.action && (
+          <small>
+            每次取种需管理员确认{{ thanks: '致谢', comment: '评论', login: '重新登录' }[definition.action]}
+            ，不支持无人值守取种。
+          </small>
+        )}
         {definition.type === 'site' && (
           <label>
             测试关键词
@@ -498,7 +505,13 @@ function Setup({
   )
 }
 
-function Directory({ directory, exits, close, done }: Modal & { directory: Definition[]; exits: string[] }) {
+function Directory({
+  directory,
+  exits,
+  routes,
+  close,
+  done,
+}: Modal & { routes: Record<string, string[]>; directory: Definition[]; exits: string[] }) {
   const [chosen, choose] = useState<Definition>()
   const [q, filter] = useState('')
   const [type, setType] = useState('')
@@ -509,7 +522,7 @@ function Directory({ directory, exits, close, done }: Modal & { directory: Defin
     return (
       <Setup
         definition={chosen}
-        exits={chosen.type === 'site' && !chosen.required ? ['direct'] : exits}
+        exits={chosen.allowedExits ?? (chosen.type === 'site' && !chosen.required ? ['direct'] : exits)}
         close={close}
         done={done}
         back={() => choose(undefined)}
@@ -531,14 +544,19 @@ function Directory({ directory, exits, close, done }: Modal & { directory: Defin
           <option value="site">站点</option>
         </select>
         {items.map((d) => (
-          <Button key={d.id} className="directory-item" onClick={() => choose(d)}>
+          <Button
+            key={d.id}
+            disabled={d.allowedExits?.length === 0}
+            className="directory-item"
+            onClick={() => choose(d)}
+          >
             <Disc3 aria-hidden />
             {d.name}
-            <small>{d.type === 'music' ? '音乐' : '站点'}</small>
+            <small>{d.allowedExits?.length === 0 ? '需配置专用出口' : d.type === 'music' ? '音乐' : '站点'}</small>
             <ArrowRight aria-hidden />
           </Button>
         ))}
-        {type !== 'music' && <Sites choose={choose} query={q} onlySites={type === 'site'} />}
+        {type !== 'music' && <Sites routes={routes} choose={choose} query={q} onlySites={type === 'site'} />}
         {!items.length && type === 'music' && <p>没有匹配的索引器。</p>}
       </div>
     </Dialog>
@@ -548,7 +566,7 @@ function Manage({ source, close, done }: Modal & { source: Source }) {
   const [name, setName] = useState(source.name)
   const [enabled, setEnabled] = useState(source.enabled)
   const [mode, setMode] = useState<'edit' | 'account' | 'disconnect' | 'delete'>('edit')
-  const [probe, setProbe] = useState(source.platform.endsWith(':internetarchive') ? 'Big Buck Bunny' : 'Ubuntu')
+  const [probe, setProbe] = useState(source.probe ?? 'Ubuntu')
   const site = source.platform.startsWith('bt:')
   const check = useMutation({ mutationFn: () => diagnoseIndexer(source.id, site ? probe : undefined) })
   const change = useMutation({
@@ -609,7 +627,13 @@ function Manage({ source, close, done }: Modal & { source: Source }) {
           {check.data && (
             <p role="status">
               {source.connected ? '账号验证通过，' : ''}搜索正常 ·{' '}
-              {check.data.exit === 'direct' ? '直连' : check.data.exit} · {check.data.region} / {check.data.colo}
+              {check.data.exit === 'direct' ? '直连' : check.data.exit}{' '}
+              {check.data.region && (
+                <>
+                  {' '}
+                  · {check.data.region} / {check.data.colo}
+                </>
+              )}
             </p>
           )}
           {check.error && <Problem error={check.error} />}
@@ -697,7 +721,7 @@ export function Sources({ selected }: { selected: string | null }) {
       {data &&
         open &&
         (open === 'add' ? (
-          <Directory directory={data.directory} exits={data.exits} close={close} done={done} />
+          <Directory routes={data.routes} directory={data.directory} exits={data.exits} close={close} done={done} />
         ) : (
           <Manage source={open} close={close} done={done} />
         ))}
