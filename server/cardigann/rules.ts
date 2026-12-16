@@ -74,8 +74,28 @@ const detail = z.strictObject({
   infohash: z.strictObject({ hash: field, title: field.optional() }).optional(),
 })
 const mapping = z.object({ id: scalar, cat: z.string(), desc: z.string().optional() })
+const test = z.strictObject({ path: z.string().min(1), selector: z.string().min(1) })
+const loginRule = z.discriminatedUnion('method', [
+  z.strictObject({
+    method: z.literal('cookie'),
+    inputs: z.strictObject({ cookie: z.literal('{{ .Config.cookie }}') }),
+    test,
+  }),
+  z.strictObject({
+    method: z.literal('form'),
+    form: z.string(),
+    path: z.string(),
+    inputs: z.strictObject({
+      username: z.literal('{{ .Config.username }}'),
+      password: z.literal('{{ .Config.password }}'),
+    }),
+    error: z.array(z.strictObject({ selector: z.string() })).default([]),
+    test,
+  }),
+])
 const definition = z.object({
-  type: z.literal('public'),
+  type: z.enum(['public', 'private']),
+  login: loginRule.optional(),
   links: z.array(z.string()).nonempty(),
   encoding: z.enum(['UTF-8', 'windows-1251']),
   settings: z.array(z.object({ name: z.string().optional(), type: z.string(), default: scalar.optional() })),
@@ -173,9 +193,21 @@ export function render(pattern: string, vars: Vars, encode = (s: string) => s) {
 export function compile(input: unknown) {
   const parsed = definition.safeParse(input)
   if (!parsed.success) return
-  const { links, settings, encoding, caps, search, download, requestDelay } = parsed.data
+  const { type, login, links, settings, encoding, caps, search, download, requestDelay } = parsed.data
   const base = URL.parse(links[0])
-  if (!base || settings.some((s) => s.name && /^(?:apikey|password|token|cookie)$/i.test(s.name))) return
+  if (!base || (type === 'private') !== !!login) return
+  if (login) {
+    if (
+      !search.fields.download ||
+      download?.infohash ||
+      encoding !== 'UTF-8' ||
+      search.paths.some((p) => p.response && p.response.type !== 'html')
+    )
+      return
+    if (!Object.keys(login.inputs).every((key) => settings.some((s) => s.name === key))) return
+    for (const path of [login.test.path, login.method === 'form' ? login.path : ''])
+      if (URL.parse(path, base)?.origin !== base.origin) return
+  } else if (settings.some((s) => s.name && /^(?:apikey|password|token|cookie)$/i.test(s.name))) return
   if (
     base.protocol !== 'https:' ||
     base.port ||
@@ -218,7 +250,7 @@ export function compile(input: unknown) {
   }
   const categories =
     caps.categorymappings ?? Object.entries(caps.categories ?? {}).map(([id, cat]) => ({ id, cat, desc: id }))
-  return { base: base.href, vars, encoding, categories, search, download, requestDelay }
+  return { login, base: base.href, vars, encoding, categories, search, download, requestDelay }
 }
 type Compiled = NonNullable<ReturnType<typeof compile>>
 export type Rule = Omit<Compiled, 'categories'> & { categories: (Compiled['categories'][number] & { code: number })[] }

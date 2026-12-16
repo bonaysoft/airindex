@@ -86,7 +86,7 @@ export function inspect(bytes: Uint8Array, accept?: (definition: unknown) => boo
     )
   checkFilters(result.data)
   const { id, name, type, login, download } = result.data
-  const supported = !login && type === 'public' && accept?.(result.data)
+  const supported = accept?.(result.data)
   return {
     id,
     name,

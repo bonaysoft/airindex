@@ -8,11 +8,11 @@
     "/api": {
       "get": {
         "operationId": "getFeed",
-        "summary": "Discover capabilities or search for music and public torrents",
+        "summary": "Discover capabilities or search for music and torrents",
         "tags": [
           "Torznab"
         ],
-        "description": "t=caps advertises capabilities. Use t=music or t=search with q or a combination of artist, album and track (1–160 characters). source filters by platform or UUID. indexer selects an exact saved ID. t=search includes public trackers. cat accepts comma-separated Torznab category IDs. Torrent items carry available details, date, byte size, categories, seeders, leechers and magneturl. t=music returns recordings at the requested quality. Follow enclosure.url to download. A partial response names failed catalogues in X-Failed-Sources.",
+        "description": "t=caps advertises capabilities. Use t=music or t=search with q or a combination of artist, album and track (1–160 characters). source filters by platform or UUID. indexer selects an exact saved ID. t=search includes public and authenticated private trackers. Private results omit upstream URLs and magnets. Sign in again on the indexer if its session expires. cat accepts comma-separated Torznab category IDs. Torrent items carry available details, date, byte size, categories, seeders, leechers and magneturl. t=music returns recordings at the requested quality. Follow enclosure.url to download. A partial response names failed catalogues in X-Failed-Sources.",
         "security": [
           {
             "clientKey": []
@@ -243,6 +243,47 @@
                 }
               },
               "WWW-Authenticate": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "type",
+                    "title",
+                    "status",
+                    "detail",
+                    "instance"
+                  ],
+                  "properties": {
+                    "type": {
+                      "type": "string"
+                    },
+                    "title": {
+                      "type": "string"
+                    },
+                    "status": {
+                      "type": "integer"
+                    },
+                    "detail": {
+                      "type": "string"
+                    },
+                    "instance": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Request failed",
+            "headers": {
+              "Request-Id": {
                 "schema": {
                   "type": "string"
                 }

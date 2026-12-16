@@ -110,7 +110,14 @@ export function readers(
   }
   const $ = load(body, { xmlMode: format === 'xml' })
   if (errors.some((s) => $(s).length)) throw Error('Tracker error')
-  const rows = selector ? $(render(selector, vars)) : $.root()
+  const query = render(selector, vars)
+  const rows = selector
+    ? $(
+        format === 'html' && query.includes(' > tbody > ')
+          ? query + ', ' + query.replaceAll(' > tbody > ', ' > ')
+          : query,
+      )
+    : $.root()
   return rows
     .slice(0, 150)
     .toArray()

@@ -10,7 +10,8 @@ afterEach(() => {
 
 test('[spec: public-trackers/add] count executable public versions without publishing their instructions', () => {
   const available = catalog.sites.flat().filter((v) => v.reason === 'supported')
-  expect(available.every((v) => v.access === 'public')).toBe(true)
+  expect(available.every((v) => ('auth' in v ? v.access === 'private' : v.access === 'public'))).toBe(true)
+  expect(available.filter((v) => !('auth' in v))).toHaveLength(136)
   expect(available.map((v) => ['bt', v.source.split('/')[0], v.version, v.id].join(':')).sort()).toEqual(
     Object.keys(rules).sort(),
   )
