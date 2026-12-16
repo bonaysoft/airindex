@@ -40,18 +40,22 @@ function Result({ track, source, selected }: { track: Track; source: string; sel
       <span className="album">{track.album ?? '—'}</span>
       <span className="platform">
         {source}
-        {track.platform === 'kuwo' ? ' · 标准' : ''}
+        {track.qualities.length === 1 ? ' · ' + qualities[track.qualities[0]] : ''}
       </span>
       <time>{time(track.durationMs)}</time>
-      <Button
-        className="icon"
-        aria-label={`下载 ${track.title}`}
-        title={`下载 · ${qualities[selected]}`}
-        disabled={download.isPending}
-        onClick={() => download.mutate()}
-      >
-        {download.isPending ? <LoaderCircle className="spin" aria-hidden /> : <Download aria-hidden />}
-      </Button>
+      {track.url ? (
+        <Button
+          className="icon"
+          aria-label={`下载 ${track.title}`}
+          title={`下载 · ${qualities[selected]}`}
+          disabled={download.isPending}
+          onClick={() => download.mutate()}
+        >
+          {download.isPending ? <LoaderCircle className="spin" aria-hidden /> : <Download aria-hidden />}
+        </Button>
+      ) : (
+        <span>暂无授权下载</span>
+      )}
       {download.error && <Problem error={download.error} />}
     </li>
   )
@@ -98,7 +102,7 @@ function Results({
             <Result
               key={`${track.source}/${track.id}/${selected}`}
               track={track}
-              selected={track.platform === 'kuwo' ? 'standard' : selected}
+              selected={track.qualities.length === 1 ? track.qualities[0] : selected}
               source={sources.find((s) => s.id === track.source)?.name ?? track.source}
             />
           ))}
@@ -116,9 +120,10 @@ export function SearchPage({ q, initialQuality }: { q: string; initialQuality: Q
     else url.searchParams.delete('source')
     history.replaceState(history.state, '', url)
     setFilter(value)
-    if (searchable?.find((s) => s.id === value)?.platform === 'kuwo') changeQuality('standard')
+    const available = searchable?.find((s) => s.id === value)?.qualities
+    if (available?.length && !available.includes(selected)) changeQuality(available[0])
   }
-  const [selected, setSelected] = useState<Quality>(filter === 'kuwo' ? 'standard' : initialQuality)
+  const [selected, setSelected] = useState<Quality>(initialQuality)
   function changeQuality(value: string) {
     const current = quality.parse(value)
     const url = new URL(location.href)
@@ -128,7 +133,7 @@ export function SearchPage({ q, initialQuality }: { q: string; initialQuality: Q
   }
   const { data, error, refetch } = useQuery(sourcesQuery)
   const searchable = data?.sources.filter((s) => s.search)
-  const standardOnly = searchable?.find((s) => s.id === filter)?.platform === 'kuwo'
+  const available = searchable?.find((s) => s.id === filter)?.qualities ?? quality.options
   if (data && !searchable?.length)
     return (
       <section className="finder sleeve">
@@ -177,18 +182,20 @@ export function SearchPage({ q, initialQuality }: { q: string; initialQuality: Q
               ))}
             </select>
           </label>
-          <label>
-            音质
-            <select name="quality" value={selected} onChange={(e) => changeQuality(e.currentTarget.value)}>
-              {quality.options
-                .filter((v) => !standardOnly || v === 'standard')
-                .map((v) => (
-                  <option key={v} value={v}>
-                    {qualities[v]}
-                  </option>
-                ))}
-            </select>
-          </label>
+          {available.length > 0 && (
+            <label>
+              音质
+              <select name="quality" value={selected} onChange={(e) => changeQuality(e.currentTarget.value)}>
+                {quality.options
+                  .filter((v) => available.includes(v))
+                  .map((v) => (
+                    <option key={v} value={v}>
+                      {qualities[v]}
+                    </option>
+                  ))}
+              </select>
+            </label>
+          )}
         </div>
       </section>
       {error ? (
@@ -211,8 +218,8 @@ export function SearchPage({ q, initialQuality }: { q: string; initialQuality: Q
                 <a className="summary" href={`/?page=sources&source=${encodeURIComponent(s.id)}`}>
                   <Disc3 className="art" aria-hidden />
                   <strong>{s.name}</strong>
-                  <span className="cap">{s.search ? '搜索与下载' : '下载'}</span>
-                  <Status connected={s.connected} />
+                  <span className="cap">{s.qualities.length ? '搜索与下载' : '仅搜索'}</span>
+                  {s.importable && <Status connected={s.connected} />}
                 </a>
               </li>
             ))}

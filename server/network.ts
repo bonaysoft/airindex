@@ -2,6 +2,7 @@ import { AsyncLocalStorage } from 'node:async_hooks'
 import { HTTPException } from 'hono/http-exception'
 import { z } from 'zod'
 import { type C, random } from './auth'
+import { catalogueHosts } from './providers/catalogues/hosts'
 
 type Tunnel = { fetch(url: string, init?: RequestInit): Promise<Response> }
 type Route = { name: string; revision: string; tunnel?: Tunnel; failure?: TunnelError }
@@ -10,7 +11,15 @@ const direct: Route = { name: 'direct', revision: 'direct' }
 const prefix = 'EXIT_'
 const alias = z.string().regex(/^[a-z][a-z0-9_]{0,31}$/)
 const trace = 'https://www.cloudflare.com/cdn-cgi/trace'
-const allowed = ['music.163.com', 'music.126.net', 'kuwo.cn', 'y.qq.com', 'qqmusic.qq.com', 'open.weixin.qq.com']
+const allowed = [
+  ...catalogueHosts,
+  'music.163.com',
+  'music.126.net',
+  'kuwo.cn',
+  'y.qq.com',
+  'qqmusic.qq.com',
+  'open.weixin.qq.com',
+]
 
 export class TunnelError extends HTTPException {
   constructor(status: 502 | 503 = 502) {

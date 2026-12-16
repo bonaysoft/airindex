@@ -48,6 +48,8 @@ export type MusicAvailabilityReason =
   | 'malformed_response'
 
 export interface SearchTrack {
+  qualities?: MusicDownloadQuality[]
+  verified?: ResolvedMusicResource
   id: string
   title: string
   artists: string[]
@@ -109,6 +111,7 @@ export interface MusicPlatformSession {
     trackId: string
     quality: MusicDownloadQuality
     durationMs?: number | null
+    verified?: ResolvedMusicResource
   }): Promise<ResolvedMusicResource>
 }
 

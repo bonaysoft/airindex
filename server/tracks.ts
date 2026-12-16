@@ -3,6 +3,7 @@ import { HTTPException } from 'hono/http-exception'
 import { z } from 'zod'
 import { identity } from '../shared/identity'
 import { type C, open, seal } from './auth'
+import { music } from './definitions'
 import { musicFetch, withSource } from './network'
 import type { ResolvedMusicResource, SearchTrack } from './providers'
 import { matches } from './search'
@@ -17,7 +18,7 @@ export const track = z.object({
 type Track = z.infer<typeof track>
 type Ticket = {
   id: string
-  input: Track
+  input: Track & { verified?: ResolvedMusicResource }
   generation: string
   revision: string
   exp: number
@@ -67,7 +68,20 @@ export async function download(c: C) {
         if (range) headers.set('Range', range)
         const audio = await musicFetch(r.url, { headers, method: c.req.method, redirect: 'manual' })
         const mime = audio.headers.get('content-type')?.split(';')[0]?.toLowerCase()
-        if (!audio.ok || mime?.startsWith('text/') || mime === 'application/json' || mime === 'application/xml') {
+        const changed =
+          ticket.input.verified &&
+          (!mime ||
+            !/^(audio\/|application\/(ogg|octet-stream)$)/.test(mime) ||
+            (audio.status === 206
+              ? !range || !audio.headers.get('content-range')?.endsWith(`/${r.contentLength}`)
+              : audio.status !== 200 || Number(audio.headers.get('content-length')) !== r.contentLength))
+        if (
+          changed ||
+          !audio.ok ||
+          mime?.startsWith('text/') ||
+          mime === 'application/json' ||
+          mime === 'application/xml'
+        ) {
           await audio.body?.cancel()
           throw new HTTPException(audio.status === 416 ? 416 : 502)
         }
@@ -116,8 +130,8 @@ function trackLink(
     revision,
     generation,
     title: t.title,
-    tags,
-    input: { trackId: t.id, quality, durationMs: t.durationMs },
+    tags: t.verified ? undefined : tags,
+    input: { trackId: t.id, quality, durationMs: t.durationMs, verified: t.verified },
   })
 }
 export async function find(c: C) {
@@ -125,8 +139,17 @@ export async function find(c: C) {
   const quality = track.shape.quality.parse(c.req.query('quality'))
   const items = await Promise.all(
     hits.map(async ({ source, platform, generation, revision, track: t }) => {
-      const { coverUrl, release, ...listed } = t
-      return { ...listed, source, platform, url: await trackLink(c, source, generation, revision, t, quality) }
+      const { coverUrl, release, verified, ...listed } = t
+      const qualities = t.qualities ?? music(platform).qualities
+      return {
+        ...listed,
+        source,
+        platform,
+        qualities,
+        url: qualities.length
+          ? await trackLink(c, source, generation, revision, t, verified?.quality ?? quality)
+          : undefined,
+      }
     }),
   )
   return { items, failed, tunnelFailures }
@@ -162,17 +185,19 @@ export async function index(c: C) {
   const { hits, failed } = await matches(c)
   if (failed.length) c.header('X-Failed-Sources', failed.join(','))
   const releases = hits.flatMap((hit) =>
-    qualities.filter((q) => hit.platform !== 'kuwo' || q === 'standard').map((quality) => ({ ...hit, quality })),
+    qualities
+      .filter((q) => (hit.track.qualities ?? music(hit.platform).qualities).includes(q))
+      .map((quality) => ({ ...hit, quality })),
   )
   const items = await Promise.all(
     releases
       .slice(offset, offset + limit)
       .map(async ({ track: v, source, platform, generation, revision, quality }) => ({
-        title: `${[v.artists.join(', '), v.title].filter(Boolean).join(' - ')} [${QUALITIES[quality]}]`,
+        title: `${[v.artists.join(', '), v.title].filter(Boolean).join(' - ')} [${v.verified?.extension.toUpperCase() ?? QUALITIES[quality]}]`,
         guid: { '@_isPermaLink': 'false', '#text': `${identity(source, v.id)}:${quality}` },
         enclosure: {
           '@_url': await trackLink(c, source, generation, revision, v, quality),
-          '@_type': quality === 'lossless' ? 'audio/flac' : 'audio/mpeg',
+          '@_type': v.verified?.contentType ?? (quality === 'lossless' ? 'audio/flac' : 'audio/mpeg'),
         },
         'torznab:attr': [
           attribute('category', '3000'),
