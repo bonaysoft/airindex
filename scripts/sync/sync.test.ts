@@ -193,3 +193,19 @@ test('[spec: cardigann/publish] block a late base change or missing server-side 
     vi.unstubAllEnvs()
   }
 })
+
+test('[spec: cardigann/publish] diagnose stale or blocked responses without logging response bodies', async () => {
+  const digest = sha256('expected')
+  const log = vi.fn()
+  const read = vi.fn().mockResolvedValueOnce(new Response('secret', { status: 403 }))
+    .mockResolvedValueOnce(new Response('stale'))
+    .mockResolvedValueOnce(new Response('expected'))
+    .mockResolvedValueOnce(new Response('secret'))
+  for (let i = 0; i < 3; i++) expect(await live('https://worker.test', digest, read, log)).toBe(false)
+  expect(read.mock.calls[0][0].searchParams.get('revision')).toBe(digest)
+  expect(read.mock.calls[0][1].headers['Cache-Control']).toBe('no-cache')
+  expect(log).toHaveBeenCalledWith('/cardigann.json HTTP 403')
+  expect(log).toHaveBeenCalledWith(expect.stringContaining(sha256('stale')))
+  expect(log).toHaveBeenCalledWith('Worker healthy false')
+  expect(JSON.stringify(log.mock.calls)).not.toContain('secret')
+})

@@ -4,6 +4,10 @@ on:
     - cron: '23 5 * * *'
   workflow_dispatch:
     inputs:
+      verify_only:
+        description: Only compare the deployed catalogue with this ref and check Worker health
+        type: boolean
+        default: false
       dry_run:
         description: Inspect upstream changes without publishing
         type: boolean
@@ -11,11 +15,29 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: tracker-catalog-sync
+  group: ${{ inputs.verify_only && 'tracker-catalog-probe' || 'tracker-catalog-sync' }}
   cancel-in-progress: false
 jobs:
+  probe:
+    if: inputs.verify_only
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile --ignore-scripts
+      - run: node scripts/catalog.mjs && node scripts/sync/github.mjs probe
+        env:
+          PRODUCTION: ${{ vars.TRACKER_PRODUCTION_URL }}
+          PREVIEW_CHECK: ${{ vars.TRACKER_PREVIEW_CHECK }}
   discover:
-    if: github.ref == 'refs/heads/main'
+    if: github.ref == 'refs/heads/main' && !inputs.verify_only
     runs-on: ubuntu-latest
     timeout-minutes: 10
     outputs:

@@ -122,7 +122,7 @@ pnpm run deploy
 
 ### 自动同步站点
 
-GitHub Actions 的 **Tracker sync** 每天 UTC 05:23 检查 Jackett 和 Prowlarr 默认分支。也可在 Actions 中手动运行，勾选 `dry_run` 只输出变更计划。本地使用 Node 24 执行 `node scripts/sync/plan.mjs`，返回 `null` 表示无需更新。
+GitHub Actions 的 **Tracker sync** 每天 UTC 05:23 检查 Jackett 和 Prowlarr 默认分支。也可在 Actions 中手动运行，勾选 `dry_run` 只输出变更计划。勾选 `verify_only` 只核对所选分支的目录摘要和生产健康状态，不创建 PR 或发布，优先于 `dry_run`。本地使用 Node 24 执行 `node scripts/sync/plan.mjs`，返回 `null` 表示无需更新。
 
 有变化时，机器人在 `automation/tracker-catalog` 分支创建或更新同一个 PR，只提交 `trackers.lock.json`。PR 列出新增、修改、删除的站点和需要审核的版本。检查包括完整构建、测试、接口契约和对应提交的 Workers Builds 预览。全部通过且主干与候选提交未变时自动合并。发布后再次核对生产目录的 SHA-256 和健康状态。发布验证失败会让工作流报错，不自动回滚。
 

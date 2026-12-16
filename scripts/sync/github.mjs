@@ -159,21 +159,32 @@ export async function merge(number, head, check, request = api) {
   console.log('Merged ' + result.sha)
   return true
 }
-export async function live(origin, digest, read = fetch) {
+export async function live(origin, digest, read = fetch, log = console.log) {
   const url = new URL(origin)
   if (url.protocol !== 'https:' || url.username || url.password || url.pathname !== '/' || url.search || url.hash)
     throw Error('Invalid production origin')
-  const get = (path) => read(new URL(path, url), { redirect: 'error', signal: AbortSignal.timeout(12000) })
+  if (!/^[a-f0-9]{64}$/.test(digest)) throw Error('Invalid production digest')
+  const get = async (path) => {
+    const target = new URL(path, url)
+    target.searchParams.set('revision', digest)
+    const response = await read(target, {
+      redirect: 'error',
+      signal: AbortSignal.timeout(12000),
+      headers: { 'Cache-Control': 'no-cache', 'User-Agent': 'tracker-catalog-sync' },
+    })
+    log(path + ' HTTP ' + response.status)
+    return response
+  }
   const catalog = await get('/cardigann.json')
-  if (
-    !catalog.ok ||
-    createHash('sha256')
-      .update(new Uint8Array(await catalog.arrayBuffer()))
-      .digest('hex') !== digest
-  )
-    return false
+  if (!catalog.ok) return false
+  const actual = createHash('sha256').update(new Uint8Array(await catalog.arrayBuffer())).digest('hex')
+  log('Catalogue SHA-256 ' + actual + ' expected ' + digest)
+  if (actual !== digest) return false
   const health = await get('/health')
-  return health.ok && (await health.json()).ok === true
+  if (!health.ok) return false
+  const healthy = (await health.json().catch(() => null))?.ok === true
+  log('Worker healthy ' + healthy)
+  return healthy
 }
 async function until(label, test) {
   for (let i = 0; i < 40; i++) {
@@ -202,6 +213,12 @@ if (import.meta.main) {
     case 'merge': {
       const { check } = config()
       await until('Preview', () => merge(PR, HEAD, check))
+      break
+    }
+    case 'probe': {
+      const { origin } = config()
+      const digest = createHash('sha256').update(readFileSync('artifacts/cardigann.json')).digest('hex')
+      if (!(await live(origin, digest))) throw Error('Production verification failed')
       break
     }
     case 'live': {
