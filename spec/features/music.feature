@@ -31,6 +31,7 @@ Feature: Find music and retrieve an authorized full recording
     When a client follows its signed download link
     Then it receives the authorized audio without provider credentials
     And the file carries the recording's title, artists, album, position and cover in its tags
+    And any standards-conforming client saves it under the recording's exact title, whatever characters the title holds
     And invalid grants and preview-only tracks are refused
 
   @music/federated
