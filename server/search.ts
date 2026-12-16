@@ -3,7 +3,7 @@ import { z } from 'zod'
 import type { C } from './auth'
 import { music } from './definitions'
 import { connection, rows } from './indexers'
-import { currentRevision, withExit } from './network'
+import { currentRevision, TunnelError, withExit } from './network'
 import type { SearchTrack } from './providers'
 
 export const sourceId = z.enum(['netease', 'qqmusic', 'kuwo'])
@@ -36,20 +36,23 @@ export async function matches(c: C) {
   const active = (await rows(c)).filter(
     (r) => r.status === 'enabled' && (!exact || r.id === exact) && (!selected || r.platform === selected),
   )
-  if (!active.length) return { hits: [], failed: [] }
+  if (!active.length) return { hits: [], failed: [], tunnelFailures: [] }
   const pages = await Promise.allSettled(
     active.map((row) => withExit(c, row.exit_name, () => catalogue(c, row, q), row.revision)),
   )
   const failed: string[] = []
+  const tunnelFailures: string[] = []
   const lists = pages.map((page, i) => {
     if (page.status === 'fulfilled') return page.value
+    if (page.reason instanceof TunnelError) tunnelFailures.push(active[i].id)
     failed.push(active[i].id)
     return []
   })
+  if (tunnelFailures.length === active.length) throw new TunnelError()
   if (failed.length === active.length) throw new HTTPException(502)
   const hits: Match[] = []
   for (let i = 0; i < Math.max(...lists.map((list) => list.length)); i++) {
     for (const list of lists) if (list[i]) hits.push(list[i])
   }
-  return { hits, failed }
+  return { hits, failed, tunnelFailures }
 }

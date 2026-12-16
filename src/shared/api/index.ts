@@ -62,6 +62,13 @@ export const testIndexer = (input: {
   account?: unknown
   login?: string
 }) => request('/admin/indexer-tests', z.object({ token: z.string() }), 'POST', input)
+export const diagnoseIndexer = (id: string) =>
+  request(
+    '/admin/indexer-tests',
+    z.object({ id: z.string(), exit: z.string(), region: z.string(), colo: z.string() }),
+    'POST',
+    { id },
+  )
 export const saveIndexer = (token: string) => request('/admin/indexers', source, 'POST', { token })
 export const updateIndexer = (id: string, name: string, enabled: boolean) =>
   request(`/admin/indexers/${encodeURIComponent(id)}`, source, 'PUT', { name, enabled })
@@ -93,7 +100,7 @@ export async function resolveTrack(item: Pick<Track, 'url'>, selected: Quality) 
   return request('/admin/tracks', track.pick({ url: true }), 'POST', { token, quality: selected })
 }
 
-const results = z.object({ items: z.array(track), failed: z.array(z.string()) })
+const results = z.object({ items: z.array(track), failed: z.array(z.string()), tunnelFailures: z.array(z.string()) })
 export const searchQuery = (q: string, source = '') =>
   queryOptions({
     queryKey: ['tracks', q, source],
