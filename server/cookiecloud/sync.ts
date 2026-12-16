@@ -37,14 +37,14 @@ function candidates(cookies: BrowserCookie[]) {
       continue
     }
     found.push({
-        platform,
-        name: rule.name ?? platform,
-        account,
-        verify: async () => {
-          await session(rule, account)
-          return { displayName: '站点已登录', externalAccountId: await digest(rule.base), avatarUrl: null }
-        },
-      })
+      platform,
+      name: rule.name ?? platform,
+      account,
+      verify: async () => {
+        await session(rule, account)
+        return { displayName: '站点已登录', externalAccountId: await digest(rule.base), avatarUrl: null }
+      },
+    })
   }
   return { found, unusable }
 }
