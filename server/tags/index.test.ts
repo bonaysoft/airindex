@@ -25,11 +25,6 @@ const track = {
   coverUrl: 'https://p3.music.126.net/track-cover.jpg',
   durationMs: 180_000,
   isrcs: [],
-  identity: {
-    status: 'matched',
-    songKey: 'airmeta:song:mb-r-1',
-    albumKey: 'airmeta:album:mb-rg-1',
-  },
 }
 
 const tags = buildMusicFileTags(track)

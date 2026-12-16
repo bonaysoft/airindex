@@ -81,7 +81,7 @@ describe('fetchNeteaseCoverBytes', () => {
     expect([...bytes]).toEqual([7, 8])
     expect(requested(fetchMock)).toEqual(['https://p1.music.126.net/a.jpg?param=300y300'])
     const init = fetchMock.mock.calls[0]?.[1]
-    expect(init?.headers).toEqual({ Referer: 'https://music.163.com/', 'User-Agent': 'Mozilla/5.0 Airtrove/0.0.1' })
+    expect(init?.headers).toEqual({ Referer: 'https://music.163.com/', 'User-Agent': 'MusicIndexer/1.0' })
     expect(init?.redirect).toBe('manual')
     expect(init?.signal).toBe(signal)
   })

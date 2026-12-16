@@ -844,7 +844,7 @@ function buildFlacMetadata(blocks: FlacBlock[]): Uint8Array {
 }
 
 function emptyVorbisComments(): { vendor: string; entries: string[] } {
-  return { vendor: 'Airtrove', entries: [] }
+  return { vendor: 'MusicIndexer', entries: [] }
 }
 
 function parseVorbisComments(data: Uint8Array): { vendor: string; entries: string[] } {

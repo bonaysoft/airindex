@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs'
 import { DatabaseSync } from 'node:sqlite'
 import { beforeEach, expect, test, vi } from 'vitest'
 import type { Env } from './auth'
-import { type C, digest, seal } from './auth'
+import { type C, digest, open, seal } from './auth'
 import app from './worker'
 
 const provider = vi.hoisted(() => ({
@@ -195,4 +195,25 @@ test('[spec: music/selection] fresh grant selects lossless and keeps platform UR
   } finally {
     fetcher.mockRestore()
   }
+})
+
+test('[spec: music/federated] each enclosure pins the provider, song and album for tagging', async () => {
+  const feed = await (await call('/api?t=music&q=test&quality=standard')).text()
+  const urls = [...feed.matchAll(/enclosure url="([^"]+)"/g)].map((m) => new URL(m[1]))
+  expect(urls).toHaveLength(3)
+  const tickets = await Promise.all(
+    urls.map((url) =>
+      open<{ id: string; input: { trackId: string }; tags: { album: string } }>(
+        { env } as C,
+        'track',
+        url.pathname.slice(4),
+      ),
+    ),
+  )
+  expect(tickets.map((t) => [t.id, t.input.trackId])).toEqual([
+    ['netease', '42'],
+    ['qqmusic', '42'],
+    ['kuwo', '42'],
+  ])
+  expect(tickets[1].tags.album).toBe('Album')
 })
