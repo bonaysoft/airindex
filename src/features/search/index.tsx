@@ -40,7 +40,7 @@ function Result({ track, source, selected }: { track: Track; source: string; sel
       <span className="album">{track.album ?? '—'}</span>
       <span className="platform">
         {source}
-        {track.source === 'kuwo' ? ' · 标准' : ''}
+        {track.platform === 'kuwo' ? ' · 标准' : ''}
       </span>
       <time>{time(track.durationMs)}</time>
       <Button
@@ -83,7 +83,7 @@ function Results({
             .filter((s) => data.failed.includes(s.id))
             .map((s) => s.name)
             .join('、')}{' '}
-          暂时无法搜索，已显示其他音源的结果。
+          暂时无法搜索，已显示其他索引器的结果。
         </p>
       ) : null}
       {error ? (
@@ -98,7 +98,7 @@ function Results({
             <Result
               key={`${track.source}/${track.id}/${selected}`}
               track={track}
-              selected={track.source === 'kuwo' ? 'standard' : selected}
+              selected={track.platform === 'kuwo' ? 'standard' : selected}
               source={sources.find((s) => s.id === track.source)?.name ?? track.source}
             />
           ))}
@@ -116,7 +116,7 @@ export function SearchPage({ q, initialQuality }: { q: string; initialQuality: Q
     else url.searchParams.delete('source')
     history.replaceState(history.state, '', url)
     setFilter(value)
-    if (value === 'kuwo') changeQuality('standard')
+    if (searchable?.find((s) => s.id === value)?.platform === 'kuwo') changeQuality('standard')
   }
   const [selected, setSelected] = useState<Quality>(filter === 'kuwo' ? 'standard' : initialQuality)
   function changeQuality(value: string) {
@@ -128,6 +128,18 @@ export function SearchPage({ q, initialQuality }: { q: string; initialQuality: Q
   }
   const { data, error, refetch } = useQuery(sourcesQuery)
   const searchable = data?.sources.filter((s) => s.search)
+  const standardOnly = searchable?.find((s) => s.id === filter)?.platform === 'kuwo'
+  if (data && !searchable?.length)
+    return (
+      <section className="finder sleeve">
+        <div className="record" aria-hidden="true" />
+        <h1>搜索音乐</h1>
+        <p>添加或启用索引器后即可搜索。</p>
+        <a className="btn primary" href="/?page=sources">
+          管理索引器 <ArrowRight aria-hidden />
+        </a>
+      </section>
+    )
   return (
     <>
       <section className={q ? 'finder compact' : 'finder sleeve'}>
@@ -155,9 +167,9 @@ export function SearchPage({ q, initialQuality }: { q: string; initialQuality: Q
         </search>
         <div className="row search-meta">
           <label>
-            音源
-            <select aria-label="音源" value={filter} onChange={(e) => chooseFilter(e.currentTarget.value)}>
-              <option value="">全部音源</option>
+            索引器
+            <select aria-label="索引器" value={filter} onChange={(e) => chooseFilter(e.currentTarget.value)}>
+              <option value="">全部索引器</option>
               {searchable?.map((s) => (
                 <option key={s.id} value={s.id}>
                   {s.name}
@@ -169,7 +181,7 @@ export function SearchPage({ q, initialQuality }: { q: string; initialQuality: Q
             音质
             <select name="quality" value={selected} onChange={(e) => changeQuality(e.currentTarget.value)}>
               {quality.options
-                .filter((v) => filter !== 'kuwo' || v === 'standard')
+                .filter((v) => !standardOnly || v === 'standard')
                 .map((v) => (
                   <option key={v} value={v}>
                     {qualities[v]}
@@ -188,13 +200,13 @@ export function SearchPage({ q, initialQuality }: { q: string; initialQuality: Q
       ) : (
         <section>
           <header className="row">
-            <h2>音乐来源</h2>
+            <h2>索引器</h2>
             <a className="text-link" href="/?page=sources">
-              管理音源 <ArrowRight aria-hidden />
+              管理索引器 <ArrowRight aria-hidden />
             </a>
           </header>
           <ul className="panel">
-            {data.sources.map((s) => (
+            {searchable?.map((s) => (
               <li key={s.id}>
                 <a className="summary" href={`/?page=sources&source=${encodeURIComponent(s.id)}`}>
                   <Disc3 className="art" aria-hidden />

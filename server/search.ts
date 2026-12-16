@@ -1,20 +1,20 @@
 import { HTTPException } from 'hono/http-exception'
 import { z } from 'zod'
 import type { C } from './auth'
-import { currentRevision, withSource } from './network'
-import { type SearchTrack, search, searchKuwo, searchQQ } from './providers'
-import { read } from './sources'
+import { music } from './definitions'
+import { connection, rows } from './indexers'
+import { currentRevision, withExit } from './network'
+import type { SearchTrack } from './providers'
 
 export const sourceId = z.enum(['netease', 'qqmusic', 'kuwo'])
-type Source = z.infer<typeof sourceId>
-type Match = { source: Source; generation: string; revision: string; track: SearchTrack }
-const catalogues = { netease: search, qqmusic: searchQQ, kuwo: searchKuwo }
-
-async function catalogue(c: C, source: Source, q: string): Promise<Match[]> {
-  const { account, generation } = await read(c, source)
-  const tracks = await catalogues[source](account, q)
+type Match = { source: string; platform: string; generation: string; revision: string; track: SearchTrack }
+async function catalogue(c: C, row: Awaited<ReturnType<typeof rows>>[number], q: string): Promise<Match[]> {
+  const { id: source, platform, generation } = row
+  const tracks = await music(platform).search((await connection(c, row))?.account ?? null, q)
   const unique = new Map(tracks.map((t) => [t.id, t]))
-  return [...unique.values()].slice(0, 30).map((track) => ({ source, generation, revision: currentRevision(), track }))
+  return [...unique.values()]
+    .slice(0, 30)
+    .map((track) => ({ source, platform, generation, revision: currentRevision(), track }))
 }
 
 export async function matches(c: C) {
@@ -24,19 +24,29 @@ export async function matches(c: C) {
     .join(' ')
     .trim()
   if (!q || q.length > 160) throw new HTTPException(400)
-  const filter = sourceId.optional().parse(c.req.query('source'))
+  const selector = z.union([sourceId, z.uuidv7()]).optional()
+  const filter = selector.parse(c.req.query('source'))
+  const requested = selector.parse(c.req.query('indexer'))
+  const platform = sourceId.safeParse(filter).data
+  if (requested && filter && !platform && requested !== filter) throw new HTTPException(400)
+  const exact = requested ?? (platform ? undefined : filter)
   const prefix = /^(netease|qqmusic|kuwo):(?:track:)?[\w-]+$/.exec(q)?.[1]
-  if (prefix && filter && prefix !== filter) throw new HTTPException(400)
-  const selected = filter ?? sourceId.optional().parse(prefix) ?? (/^\d+$/.test(q) ? 'netease' : undefined)
-  const ids = selected ? [selected] : sourceId.options
-  const pages = await Promise.allSettled(ids.map((id) => withSource(c, id, () => catalogue(c, id, q))))
-  const failed: Source[] = []
+  if (prefix && platform && prefix !== platform) throw new HTTPException(400)
+  const selected = platform ?? prefix ?? (!exact && /^\d+$/.test(q) ? 'netease' : undefined)
+  const active = (await rows(c)).filter(
+    (r) => r.status === 'enabled' && (!exact || r.id === exact) && (!selected || r.platform === selected),
+  )
+  if (!active.length) return { hits: [], failed: [] }
+  const pages = await Promise.allSettled(
+    active.map((row) => withExit(c, row.exit_name, () => catalogue(c, row, q), row.revision)),
+  )
+  const failed: string[] = []
   const lists = pages.map((page, i) => {
     if (page.status === 'fulfilled') return page.value
-    failed.push(ids[i])
+    failed.push(active[i].id)
     return []
   })
-  if (failed.length === ids.length) throw new HTTPException(502)
+  if (failed.length === active.length) throw new HTTPException(502)
   const hits: Match[] = []
   for (let i = 0; i < Math.max(...lists.map((list) => list.length)); i++) {
     for (const list of lists) if (list[i]) hits.push(list[i])

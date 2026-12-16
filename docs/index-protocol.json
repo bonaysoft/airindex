@@ -12,7 +12,7 @@
         "tags": [
           "Torznab"
         ],
-        "description": "t=caps advertises capabilities. Use t=music or t=search with q or a combination of artist, album and track (1–160 characters). Each item identifies one source, recording and requested quality. Follow enclosure.url to download. A partial response names failed catalogues in X-Failed-Sources.",
+        "description": "t=caps advertises capabilities. Use t=music or t=search with q or a combination of artist, album and track (1–160 characters). source filters by platform or UUID. indexer selects an exact saved ID. Each item identifies one source, recording and requested quality. Follow enclosure.url to download. A partial response names failed catalogues in X-Failed-Sources.",
         "security": [
           {
             "clientKey": []
@@ -71,12 +71,28 @@
             "name": "source",
             "in": "query",
             "schema": {
-              "type": "string",
-              "enum": [
-                "netease",
-                "qqmusic",
-                "kuwo"
+              "oneOf": [
+                {
+                  "type": "string",
+                  "enum": [
+                    "netease",
+                    "qqmusic",
+                    "kuwo"
+                  ]
+                },
+                {
+                  "type": "string",
+                  "format": "uuid"
+                }
               ]
+            },
+            "required": false
+          },
+          {
+            "name": "indexer",
+            "in": "query",
+            "schema": {
+              "type": "string"
             },
             "required": false
           },

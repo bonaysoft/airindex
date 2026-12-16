@@ -6,6 +6,11 @@ import { type C, digest, open, seal } from './auth'
 import app from './worker'
 
 const provider = vi.hoisted(() => ({
+  login: vi.fn(async () => ({
+    status: 'connected',
+    credentials: ['scan-secret'],
+    account: { displayName: 'Scanned', externalAccountId: 'private-id' },
+  })),
   account: vi.fn(async () => ({ externalAccountId: '123', displayName: 'Music', avatarUrl: null })),
   qq: vi.fn(async () => [{ id: '42', title: 'QQ Song', artists: ['X', 'Y'], album: 'Album', durationMs: 123000 }]),
   kuwo: vi.fn(async () => [{ id: '42', title: 'Kuwo Song', artists: ['Z'] }]),
@@ -22,7 +27,12 @@ vi.mock('./providers', async (original) => ({
   searchKuwo: provider.kuwo,
   search: async () => [{ id: '42', title: 'Song & <test>', artists: ['Me'] }],
   createMusicPlatformRegistry: () =>
-    new Map(['netease', 'qqmusic', 'kuwo'].map((id) => [id, { id, open: () => provider }])),
+    new Map(
+      ['netease', 'qqmusic', 'kuwo'].map((id) => [
+        id,
+        { id, open: () => provider, accountAuth: { modes: ['qr'], start: provider.login } },
+      ]),
+    ),
 }))
 let env: Env['Bindings']
 const origin = 'https://example.org'
@@ -38,11 +48,15 @@ const call = (path: string, body?: unknown, key = 'client', cookie = '') =>
 async function owner() {
   return `__Host-index=${await seal({ env } as C, 'owner', { name: 'Owner', sub: 'owner', exp: Date.now() / 1000 + 600 })}`
 }
+let db: DatabaseSync
+const upgrade = readFileSync('migrations/0003_indexers.sql', 'utf8')
 beforeEach(async () => {
   vi.clearAllMocks()
-  const db = new DatabaseSync(':memory:')
+  db = new DatabaseSync(':memory:')
   db.exec(readFileSync('migrations/0001_music.sql', 'utf8'))
   db.exec(readFileSync('migrations/0002_source_exits.sql', 'utf8'))
+  db.exec('DROP VIEW new_installation')
+  db.exec(upgrade)
   db.prepare('INSERT INTO client_keys(id,digest,created_at,updated_at) VALUES(?,?,?,?)').run(
     'test',
     await digest('client'),
@@ -274,4 +288,145 @@ test('[spec: music/egress] tunnel loss cannot send audio directly, and reassignm
   } finally {
     direct.mockRestore()
   }
+})
+
+async function fresh() {
+  db.exec(
+    'DROP TABLE indexers; DROP VIEW new_installation; DROP TABLE sources; DROP TABLE source_exits; DROP TABLE client_keys',
+  )
+  for (const file of ['0001_music', '0002_source_exits', '0003_indexers'])
+    db.exec(readFileSync(`migrations/${file}.sql`, 'utf8'))
+  db.exec(upgrade)
+  const cookie = await owner()
+  const { key } = (await (await call('/admin/keys', {}, '', cookie)).json()) as { key: string }
+  return { cookie, key }
+}
+async function add(cookie: string, name: string) {
+  const test = await call(
+    '/admin/indexer-tests',
+    { name, platform: 'qqmusic', exit: 'direct', account: ['secret-cookie'] },
+    '',
+    cookie,
+  )
+  const proof = await test.json()
+  expect(JSON.stringify(proof)).not.toContain('secret-cookie')
+  const result = await call('/admin/indexers', proof, '', cookie)
+  expect(result.status).toBe(201)
+  expect((await call('/admin/indexers', proof, '', cookie)).status).toBe(409)
+  return ((await result.json()) as { id: string }).id
+}
+function change(cookie: string, id: string, enabled?: boolean) {
+  return app.request(
+    `${origin}/admin/indexers/${id}`,
+    {
+      method: enabled === undefined ? 'DELETE' : 'PUT',
+      headers: { Origin: origin, Cookie: cookie, 'Content-Type': 'application/json' },
+      body: enabled === undefined ? undefined : JSON.stringify({ enabled, name: 'Renamed' }),
+    },
+    env,
+  )
+}
+test('[spec: indexers/add] tests and cancellation create nothing, only a successful proof saves', async () => {
+  const { cookie, key } = await fresh()
+  const list = async () => (await call('/admin/sources', undefined, '', cookie)).json()
+  expect(await list()).toMatchObject({ sources: [], directory: [{ id: 'netease' }, { id: 'qqmusic' }, { id: 'kuwo' }] })
+  expect(await (await call('/api?t=music&q=test', undefined, key)).text()).not.toContain('<item>')
+  expect(provider.qq).not.toHaveBeenCalled()
+  expect(provider.kuwo).not.toHaveBeenCalled()
+  const input = { name: 'Test', platform: 'qqmusic', exit: 'direct' }
+  expect((await call('/admin/indexers', input, '', cookie)).status).toBe(400)
+  provider.qq.mockRejectedValueOnce(new Error('secret'))
+  expect((await call('/admin/indexer-tests', input, '', cookie)).status).toBe(502)
+  expect((await call('/admin/indexer-tests', input, '', cookie)).status).toBe(200)
+  expect(await list()).toMatchObject({ sources: [] })
+  const id = await add(cookie, 'Test')
+  expect(await list()).toMatchObject({ sources: [{ id, name: 'Test', exit: 'direct', account: 'Music' }] })
+  expect(JSON.stringify(await list())).not.toContain('secret-cookie')
+})
+test('[spec: indexers/search] selected instance in console and RSS delivers its audio', async () => {
+  const { cookie, key } = await fresh()
+  const id = await add(cookie, 'First')
+  await add(cookie, 'Other')
+  provider.qq.mockClear()
+  const results = await (await call(`/admin/search?q=test&indexer=${id}`, undefined, '', cookie)).json()
+  expect(results).toMatchObject({ items: [{ source: id, platform: 'qqmusic' }] })
+  const feed = await (await call(`/api?t=music&q=test&quality=standard&source=${id}`, undefined, key)).text()
+  expect(feed).toContain(`${id}:track:42:standard`)
+  expect(provider.qq).toHaveBeenCalledTimes(2)
+  expect(provider.kuwo).not.toHaveBeenCalled()
+  const audio = vi
+    .spyOn(globalThis, 'fetch')
+    .mockResolvedValue(new Response('full recording', { headers: { 'Content-Type': 'audio/mpeg' } }))
+  try {
+    const path = new URL(feed.match(/enclosure url="([^"]+)"/)?.[1] ?? '').pathname
+    expect(await (await call(path)).text()).toContain('full recording')
+  } finally {
+    audio.mockRestore()
+  }
+})
+test('[spec: indexers/manage] status transitions and removal invalidate only the affected grants', async () => {
+  const { cookie, key } = await fresh()
+  const id = await add(cookie, 'First')
+  const other = await add(cookie, 'Other')
+  const feed = async (id: string) => (await call(`/api?t=music&q=test&indexer=${id}`, undefined, key)).text()
+  const path = async (id: string) => new URL((await feed(id)).match(/enclosure url="([^"]+)"/)?.[1] ?? '').pathname
+  const old = await path(id)
+  const kept = await path(other)
+  expect(await (await change(cookie, id, true)).json()).toMatchObject({ id, name: 'Renamed' })
+  expect((await change(cookie, id, false)).status).toBe(200)
+  expect(await feed(id)).not.toContain('<item>')
+  expect((await call(old)).status).toBe(410)
+  await change(cookie, id, true)
+  expect((await call(old)).status).toBe(410)
+  const next = await path(id)
+  expect((await change(cookie, id)).status).toBe(204)
+  expect(await feed(id)).not.toContain('<item>')
+  expect((await call(next)).status).toBe(410)
+  expect((await call('/admin/tracks', { token: kept.slice(4) }, '', cookie)).status).toBe(200)
+})
+test('[spec: indexers/upgrade] repeated migration preserves legacy credentials, filters, routes and tombstones', async () => {
+  const cookie = await owner()
+  db.exec('DROP TABLE indexers')
+  const encrypted = await seal({ env } as C, 'source:qqmusic', {
+    account: ['private'],
+    profile: { displayName: 'Original' },
+  })
+  db.prepare("INSERT INTO sources VALUES('qqmusic',?,'original',1,1,NULL)").run(encrypted)
+  db.exec("INSERT INTO source_exits VALUES('qqmusic','home','r',1,1,NULL)")
+  Object.assign(env, { EXIT_HOME: { fetch: vi.fn() } })
+  db.exec(upgrade)
+  db.exec(upgrade)
+  const list = await (await call('/admin/sources', undefined, '', cookie)).text()
+  expect(list).not.toContain('private')
+  expect(list).not.toContain(encrypted)
+  expect(JSON.parse(list).sources).toMatchObject([
+    { id: 'netease' },
+    { id: 'qqmusic', account: 'Original', exit: 'home' },
+    { id: 'kuwo' },
+  ])
+  expect(await (await call('/api?t=music&q=42')).text()).toContain('netease:track:42')
+  expect(provider.qq).not.toHaveBeenCalled()
+  expect(await (await call('/api?t=music&q=qqmusic:track:42')).text()).toContain('qqmusic:track:42')
+  expect(provider.qq).toHaveBeenCalledWith(['private'], 'qqmusic:track:42')
+  await change(cookie, 'qqmusic')
+  db.exec(upgrade)
+  expect(await (await call('/api?t=music&q=test&source=qqmusic')).text()).not.toContain('<item>')
+})
+
+test('[spec: indexers/add] scanned credentials stay private and tied to the tested exit until saved', async () => {
+  const { cookie } = await fresh()
+  Object.assign(env, { EXIT_HOME: { fetch: vi.fn() } })
+  const config = { platform: 'qqmusic', exit: 'home' }
+  const response = await call('/admin/indexer-logins', config, '', cookie)
+  const result = (await response.json()) as { login: string }
+  expect(result).toMatchObject({ status: 'connected', login: expect.any(String) })
+  expect(JSON.stringify(result)).not.toContain('scan-secret')
+  const draft = { ...config, name: 'Scanned', login: result.login }
+  expect((await call('/admin/indexer-tests', { ...draft, exit: 'direct' }, '', cookie)).status).toBe(401)
+  const proof = await (await call('/admin/indexer-tests', draft, '', cookie)).json()
+  expect(provider.qq).toHaveBeenCalledWith(['scan-secret'], '晴天')
+  expect(await (await call('/admin/sources', undefined, '', cookie)).json()).toMatchObject({ sources: [] })
+  const saved = await (await call('/admin/indexers', proof, '', cookie)).json()
+  expect(saved).toMatchObject({ account: 'Scanned', exit: 'home' })
+  expect(JSON.stringify(saved)).not.toMatch(/private-id|scan-secret/)
 })

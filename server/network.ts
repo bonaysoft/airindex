@@ -28,26 +28,31 @@ export function exits(c: C) {
   ]
 }
 export async function assigned(c: C, id: string) {
-  return (
-    (await c.env.DB.prepare('SELECT exit_name AS name, revision FROM source_exits WHERE id=? AND deleted_at IS NULL')
-      .bind(id)
-      .first<{ name: string; revision: string }>()) ?? direct
+  const route = await c.env.DB.prepare(
+    'SELECT exit_name AS name, revision FROM indexers WHERE id=? AND deleted_at IS NULL',
   )
+    .bind(id)
+    .first<{ name: string; revision: string }>()
+  if (!route) throw new HTTPException(410)
+  return route
 }
 export const exitInput = z.object({ exit: alias }).strict()
 export async function setExit(c: C, id: string, name: string) {
   binding(c, name)
   const now = Date.now()
   await c.env.DB.prepare(
-    'INSERT INTO source_exits(id,exit_name,revision,created_at,updated_at) VALUES(?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET exit_name=excluded.exit_name,revision=excluded.revision,updated_at=excluded.updated_at WHERE source_exits.exit_name <> excluded.exit_name',
+    'UPDATE indexers SET exit_name=?,revision=?,updated_at=? WHERE id=? AND exit_name<>? AND deleted_at IS NULL',
   )
-    .bind(id, name, random(), now, now)
+    .bind(name, random(), now, id, name)
     .run()
+}
+export async function withExit<T>(c: C, name: string, fn: () => Promise<T>, revision = name) {
+  return active.run({ name, revision, tunnel: binding(c, name) }, fn)
 }
 export async function withSource<T>(c: C, id: string, fn: () => Promise<T>, revision?: string) {
   const route = await assigned(c, id)
   if (revision !== undefined && revision !== route.revision) throw new HTTPException(410)
-  return active.run({ ...route, tunnel: binding(c, route.name) }, fn)
+  return withExit(c, route.name, fn, route.revision)
 }
 export function currentRevision() {
   return (active.getStore() ?? direct).revision
@@ -61,7 +66,7 @@ export function musicFetch(input: URL | string, init?: RequestInit) {
     url.username ||
     url.password ||
     url.port ||
-    !allowed.some((h) => url.hostname === h || url.hostname.endsWith('.' + h))
+    !allowed.some((h) => url.hostname === h || url.hostname.endsWith(`.${h}`))
   )
     throw new HTTPException(403)
   return tunnel.fetch(url.href, { ...init, redirect: 'manual' })

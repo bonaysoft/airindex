@@ -15,12 +15,13 @@ const downloadHeaders={'Content-Disposition':header,'Content-Length':{schema:{ty
 const paths={
   '/api':{get:{
     operationId:'getFeed',summary:'Discover capabilities or search for music',tags:['Torznab'],
-    description:'t=caps advertises capabilities. Use t=music or t=search with q or a combination of artist, album and track (1–160 characters). Each item identifies one source, recording and requested quality. Follow enclosure.url to download. A partial response names failed catalogues in X-Failed-Sources.',
+    description:'t=caps advertises capabilities. Use t=music or t=search with q or a combination of artist, album and track (1–160 characters). source filters by platform or UUID. indexer selects an exact saved ID. Each item identifies one source, recording and requested quality. Follow enclosure.url to download. A partial response names failed catalogues in X-Failed-Sources.',
     security:[{clientKey:[]},{queryKey:[]}],
     parameters:[
       param('t',{type:'string',enum:['caps','music','search']},true),
       ...['q','artist','album','track'].map(k=>param(k)),
-      param('source',{type:'string',enum:sourceId.options}),
+      param('source',{oneOf:[{type:'string',enum:sourceId.options},{type:'string',format:'uuid'}]}),
+      param('indexer',string),
       param('quality',{type:'string',enum:['standard','exhigh','lossless']}),
       param('offset',{type:'integer',minimum:0,default:0}),param('limit',{type:'integer',minimum:1,maximum:300,default:100})
     ],

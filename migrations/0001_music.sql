@@ -14,3 +14,5 @@ CREATE TABLE client_keys (
   deleted_at INTEGER
 );
 CREATE UNIQUE INDEX keys_by_digest ON client_keys (digest) WHERE deleted_at IS NULL;
+
+CREATE VIEW new_installation AS SELECT 1 AS fresh;

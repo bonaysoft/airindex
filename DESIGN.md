@@ -23,6 +23,8 @@ rounded:
 
 The record sleeve anchors sign-in and the empty search page. Results replace it with a compact search field so the first track stays above the fold.
 
-Use a centered column up to 1088px wide. Keep source names and account status together. At narrow widths the navigation moves below the identity row and track metadata stacks under the title.
+Use a centered column up to 1088px wide. Keep indexer names, platform, exit and account status together. At narrow widths the navigation moves below the identity row and track metadata stacks under the title.
 
-Lime marks primary actions, keyboard focus and connected sources. Pair status dots with text. Reserve coral for failures and destructive actions. Use tabular numerals for track durations and the system Chinese fallback for catalogue text.
+Lime marks primary actions, keyboard focus and enabled indexers and connected accounts. Pair status dots with text. Reserve coral for failures and destructive actions. Use tabular numerals for track durations and the system Chinese fallback for catalogue text.
+
+Use the existing dialog for the directory and setup. Stack fields vertically, keep the primary action at the end, and wrap actions on narrow screens. Keep the management button beside the name at mobile widths.

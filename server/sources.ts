@@ -1,68 +1,47 @@
 import { HTTPException } from 'hono/http-exception'
 import { z } from 'zod'
 import { type C, open, random, seal } from './auth'
+import { music } from './definitions'
+import { type Connection, connection, instance } from './indexers'
 import { currentRevision } from './network'
-import { type ConnectedMusicAccount, type ConnectorAuthTransition, createMusicPlatformRegistry } from './providers'
+import type { ConnectorAuthTransition } from './providers'
 
-const platforms = createMusicPlatformRegistry()
-export const names: Record<string, string> = { netease: '网易云音乐', qqmusic: 'QQ 音乐', kuwo: '酷我音乐' }
-export function platform(id: string) {
-  const p = platforms.get(id)
-  if (!p) throw new HTTPException(404)
-  return p
-}
-type Connection = { account: unknown; profile: ConnectedMusicAccount }
-export async function read(c: C, id: string) {
-  const row = await c.env.DB.prepare('SELECT ciphertext,generation FROM sources WHERE id=?')
-    .bind(id)
-    .first<{ ciphertext: string; generation: string }>()
-  if (!row) return { account: null, profile: null, generation: 'public' }
-  return { ...(await open<Connection>(c, `source:${id}`, row.ciphertext)), generation: row.generation }
-}
 export async function session(c: C, id: string) {
-  const p = platform(id)
-  const conn = await read(c, id)
-  return { ...conn, provider: p.open(conn.account) }
-}
-export async function sources(c: C) {
-  return Promise.all(
-    [...platforms.values()].map(async (p) => {
-      const { profile } = await read(c, p.id)
-      return {
-        id: p.id,
-        name: names[p.id],
-        connected: !!profile,
-        account: profile?.displayName,
-        search: true,
-        qr: p.accountAuth?.modes.includes('qr'),
-        authModes: p.accountAuth?.modes,
-      }
-    }),
-  )
+  const row = await instance(c, id, 410)
+  const value = await connection(c, row)
+  return { generation: row.generation, provider: music(row.platform).platform.open(value?.account ?? null) }
 }
 async function save(c: C, id: string, value: Connection) {
   const cipher = await seal(c, `source:${id}`, value)
-  const sql =
-    'INSERT INTO sources (id,ciphertext,generation,created_at,updated_at) VALUES(?,?,?,?,?) ON CONFLICT(id) DO ' +
-    'UPDATE SET ciphertext=excluded.ciphertext,generation=excluded.generation,updated_at=excluded.updated_at'
-  await c.env.DB.prepare(sql).bind(id, cipher, random(), Date.now(), Date.now()).run()
+  const saved = await c.env.DB.prepare(
+    'UPDATE indexers SET credentials_encrypted=?,generation=?,updated_at=? WHERE id=? AND deleted_at IS NULL AND revision=? RETURNING id',
+  )
+    .bind(cipher, random(), Date.now(), id, currentRevision())
+    .first()
+  if (!saved) throw new HTTPException(410)
 }
 export async function connect(c: C, id: string, account: unknown) {
-  const p = platform(id)
+  const p = music((await instance(c, id)).platform).platform
   if (!account) throw new HTTPException(400)
   const profile = await p.open(account).account()
   if (!profile) throw new HTTPException(409)
   await save(c, id, { account, profile })
-  return (await read(c, id)).profile
+  return { displayName: profile.displayName }
 }
-export async function transition(c: C, id: string, result: ConnectorAuthTransition) {
+export async function transition(c: C, id: string, result: ConnectorAuthTransition, draft: boolean) {
   if (result.status === 'connected') {
-    await save(c, id, { account: result.credentials, profile: result.account })
-    return { status: result.status, account: result.account }
+    const value = { account: result.credentials, profile: result.account }
+    if (draft)
+      return {
+        status: result.status,
+        login: await seal(c, `draft:${id}:${currentRevision()}`, { ...value, exp: Date.now() + 600000 }),
+      }
+    await save(c, id, value)
+    return { status: result.status, account: { displayName: result.account.displayName } }
   }
   if (result.status !== 'pending') return { status: result.status }
   const { challenge } = result
-  const state = await seal(c, `login:${id}:${currentRevision()}`, {
+  const state = await seal(c, `login:${draft}:${id}:${currentRevision()}`, {
     state: result.state,
     exp: Date.parse(challenge.expiresAt),
   })
@@ -72,17 +51,19 @@ export async function login(
   c: C,
   id: string,
   body: { state?: string; method?: string; action?: string; input?: Record<string, string> },
+  draft = false,
 ) {
-  const handler = platform(id).accountAuth
+  const handler = music(draft ? id : (await instance(c, id)).platform).platform.accountAuth
   if (!handler) throw new HTTPException(404)
   if (!body.state)
-    return transition(c, id, await handler.start({ method: body.method ?? 'qr', input: body.input ?? {} }))
-  const saved = await open<{ state: unknown; exp: number }>(c, `login:${id}:${currentRevision()}`, body.state)
+    return transition(c, id, await handler.start({ method: body.method ?? 'qr', input: body.input ?? {} }), draft)
+  const saved = await open<{ state: unknown; exp: number }>(c, `login:${draft}:${id}:${currentRevision()}`, body.state)
   if (!(saved.exp > Date.now())) return { status: 'expired' }
   return transition(
     c,
     id,
     await handler.continue(saved.state, { action: body.action ?? 'poll', input: body.input ?? {} }),
+    draft,
   )
 }
 export const loginBody = z.object({

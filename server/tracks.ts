@@ -124,9 +124,9 @@ export async function find(c: C) {
   const { hits, failed } = await matches(c)
   const quality = track.shape.quality.parse(c.req.query('quality'))
   const items = await Promise.all(
-    hits.map(async ({ source, generation, revision, track: t }) => {
+    hits.map(async ({ source, platform, generation, revision, track: t }) => {
       const { coverUrl, release, ...listed } = t
-      return { ...listed, source, url: await trackLink(c, source, generation, revision, t, quality) }
+      return { ...listed, source, platform, url: await trackLink(c, source, generation, revision, t, quality) }
     }),
   )
   return { items, failed }
@@ -140,10 +140,10 @@ export async function index(c: C) {
       xml.build({
         caps: {
           searching: {
-            search: { '@_available': 'yes', '@_supportedParams': 'q,source,quality,limit,offset' },
+            search: { '@_available': 'yes', '@_supportedParams': 'q,source,indexer,quality,limit,offset' },
             'music-search': {
               '@_available': 'yes',
-              '@_supportedParams': 'q,artist,album,track,source,quality,limit,offset',
+              '@_supportedParams': 'q,artist,album,track,source,indexer,quality,limit,offset',
             },
           },
           categories: { category: { '@_id': 3000, '@_name': 'Audio' } },
@@ -162,27 +162,30 @@ export async function index(c: C) {
   const { hits, failed } = await matches(c)
   if (failed.length) c.header('X-Failed-Sources', failed.join(','))
   const releases = hits.flatMap((hit) =>
-    qualities.filter((q) => hit.source !== 'kuwo' || q === 'standard').map((quality) => ({ ...hit, quality })),
+    qualities.filter((q) => hit.platform !== 'kuwo' || q === 'standard').map((quality) => ({ ...hit, quality })),
   )
   const items = await Promise.all(
-    releases.slice(offset, offset + limit).map(async ({ track: v, source, generation, revision, quality }) => ({
-      title: `${[v.artists.join(', '), v.title].filter(Boolean).join(' - ')} [${QUALITIES[quality]}]`,
-      guid: { '@_isPermaLink': 'false', '#text': `${identity(source, v.id)}:${quality}` },
-      enclosure: {
-        '@_url': await trackLink(c, source, generation, revision, v, quality),
-        '@_type': quality === 'lossless' ? 'audio/flac' : 'audio/mpeg',
-      },
-      'torznab:attr': [
-        attribute('category', '3000'),
-        attribute('protocol', 'http'),
-        attribute('source', source),
-        attribute('track', v.title),
-        ...v.artists.map((artist) => attribute('artist', artist)),
-        ...(v.durationMs ? [attribute('durationms', String(v.durationMs))] : []),
-        attribute('album', v.album ?? ''),
-        attribute('quality', quality),
-      ],
-    })),
+    releases
+      .slice(offset, offset + limit)
+      .map(async ({ track: v, source, platform, generation, revision, quality }) => ({
+        title: `${[v.artists.join(', '), v.title].filter(Boolean).join(' - ')} [${QUALITIES[quality]}]`,
+        guid: { '@_isPermaLink': 'false', '#text': `${identity(source, v.id)}:${quality}` },
+        enclosure: {
+          '@_url': await trackLink(c, source, generation, revision, v, quality),
+          '@_type': quality === 'lossless' ? 'audio/flac' : 'audio/mpeg',
+        },
+        'torznab:attr': [
+          attribute('category', '3000'),
+          attribute('protocol', 'http'),
+          attribute('source', platform),
+          attribute('indexer', source),
+          attribute('track', v.title),
+          ...v.artists.map((artist) => attribute('artist', artist)),
+          ...(v.durationMs ? [attribute('durationms', String(v.durationMs))] : []),
+          attribute('album', v.album ?? ''),
+          attribute('quality', quality),
+        ],
+      })),
   )
   const channel = {
     title: 'Music',

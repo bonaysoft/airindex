@@ -3,10 +3,11 @@ import { bodyLimit } from 'hono/body-limit'
 import { HTTPException } from 'hono/http-exception'
 import { z } from 'zod'
 import { admin, auth, client, digest, type Env, random } from './auth'
-import { assigned, checkExit, exitInput, exits, setExit, withSource } from './network'
+import { directory } from './definitions'
+import { create, instance, rows, testIndexer, update, view } from './indexers'
+import { checkExit, exitInput, exits, setExit, withExit, withSource } from './network'
 import { MusicResourceUnavailableError } from './providers'
-import { sourceId } from './search'
-import { connect, login, loginBody, names, sources } from './sources'
+import { connect, login, loginBody } from './sources'
 import { download, find, index, resolve } from './tracks'
 
 const app = new Hono<Env>()
@@ -15,7 +16,7 @@ const problems: Record<string, string> = {
   purchase_required: '此曲需要单独购买。',
   trial_only: '当前账号只能试听，无法下载完整文件。',
   region_restricted: '此曲在当前地区不可用。',
-  authentication_required: '请先连接音源或重新登录。',
+  authentication_required: '请先连接索引器或重新登录。',
   removed_or_unlicensed: '此曲已下架或暂未获授权。',
   risk_control: '平台暂时限制了访问，请稍后重试。',
   rate_limited: '请求过于频繁，请稍后再试。',
@@ -36,8 +37,8 @@ app.onError((e, c) => {
         400: '请求参数有误',
         401: '请先登录或检查访问密钥',
         403: '无权访问',
-        404: '未找到音乐源',
-        409: '音源无法提供该资源',
+        404: '未找到索引器',
+        409: '索引器无法提供该资源',
         410: '链接已失效',
         413: '请求过大',
         416: '音频范围无效',
@@ -45,7 +46,7 @@ app.onError((e, c) => {
     )[status] ?? '音乐服务暂时无法响应'
   const detail =
     e instanceof MusicResourceUnavailableError
-      ? (problems[e.availability.reason ?? ''] ?? '当前音源无法提供完整歌曲。')
+      ? (problems[e.availability.reason ?? ''] ?? '当前索引器无法提供完整歌曲。')
       : title
   return c.body(
     JSON.stringify({ type: 'about:blank', title, status, detail, instance: `urn:request:${c.get('requestId')}` }),
@@ -93,9 +94,7 @@ app.delete('/admin/keys/:id', async (c) => {
 app.get('/admin/exits', async (c) =>
   c.json({
     exits: exits(c),
-    sources: await Promise.all(
-      sourceId.options.map(async (id) => ({ id, name: names[id], exit: (await assigned(c, id)).name })),
-    ),
+    sources: (await rows(c)).map(({ id, name, exit_name: exit }) => ({ id, name, exit })),
   }),
 )
 app.post('/admin/exits/check', async (c) => {
@@ -103,18 +102,45 @@ app.post('/admin/exits/check', async (c) => {
   return c.json(await checkExit(c, exit))
 })
 app.post('/admin/exits/:source', async (c) => {
-  const id = sourceId.parse(c.req.param('source'))
+  const id = (await instance(c, c.req.param('source'))).id
   const { exit } = exitInput.parse(await c.req.json())
   if (!exits(c).includes(exit)) throw new HTTPException(400)
   await setExit(c, id, exit)
   return c.json({ ok: true })
 })
-app.use('/admin/sources/:id/*', (c, next) => withSource(c, sourceId.parse(c.req.param('id')), next))
-app.get('/admin/sources', async (c) => c.json({ sources: await sources(c) }))
+app.use('/admin/sources/:id/*', async (c, next) => withSource(c, (await instance(c, c.req.param('id'))).id, next))
+app.get('/admin/sources', async (c) =>
+  c.json({ sources: await Promise.all((await rows(c)).map((row) => view(c, row))), directory, exits: exits(c) }),
+)
+app.post('/admin/indexer-logins', async (c) => {
+  const input = loginBody.extend({ platform: z.string(), exit: exitInput.shape.exit }).parse(await c.req.json())
+  return c.json(await withExit(c, input.exit, () => login(c, input.platform, input, true)))
+})
+app.post('/admin/indexer-tests', async (c) => c.json(await testIndexer(c)))
+app.post('/admin/indexers', async (c) => {
+  const result = await create(c)
+  c.header('Location', `/admin/indexers/${result.id}`)
+  return c.json(result, 201)
+})
+app.get('/admin/indexers/:id', async (c) => c.json(await view(c, await instance(c, c.req.param('id')))))
+app.put('/admin/indexers/:id', async (c) => c.json(await update(c, c.req.param('id'))))
+app.delete('/admin/indexers/:id', async (c) => {
+  const now = Date.now()
+  await c.env.DB.prepare(
+    'UPDATE indexers SET deleted_at=?,updated_at=?,credentials_encrypted=NULL WHERE id=? AND deleted_at IS NULL',
+  )
+    .bind(now, now, c.req.param('id'))
+    .run()
+  return c.body(null, 204)
+})
 app.post('/admin/tracks', resolve)
 app.get('/admin/search', async (c) => c.json(await find(c)))
 app.delete('/admin/sources/:id', async (c) => {
-  await c.env.DB.prepare('DELETE FROM sources WHERE id=?').bind(c.req.param('id')).run()
+  await c.env.DB.prepare(
+    'UPDATE indexers SET credentials_encrypted=NULL,generation=?,updated_at=? WHERE id=? AND deleted_at IS NULL',
+  )
+    .bind(random(), Date.now(), c.req.param('id'))
+    .run()
   return c.json({ ok: true })
 })
 app.post('/admin/sources/:id/import', async (c) =>
