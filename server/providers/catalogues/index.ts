@@ -1,3 +1,4 @@
+import { TunnelError } from '../../network'
 import { webMusicUnavailable } from '../music-web-platform'
 import type { MusicPlatform, SearchTrack } from '../ports'
 import { asia } from './asia'
@@ -59,7 +60,12 @@ function adapter(c: Catalogue) {
         tracks
           .filter((t) => t.file)
           .map(async (t) => {
-            if (t.file) t.verified = await verifyAudio(c, t.file, keys).catch(() => undefined)
+            if (!t.file) return
+            try {
+              t.verified = await verifyAudio(c, t.file, keys)
+            } catch (error) {
+              if (error instanceof TunnelError) throw error
+            }
           }),
       )
       return tracks.map(({ file, ...track }) => ({

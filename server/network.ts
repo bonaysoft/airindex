@@ -5,7 +5,7 @@ import { type C, random } from './auth'
 import { catalogueHosts } from './providers/catalogues/hosts'
 
 type Tunnel = { fetch(url: string, init?: RequestInit): Promise<Response> }
-type Route = { name: string; revision: string; tunnel?: Tunnel }
+type Route = { name: string; revision: string; tunnel?: Tunnel; failure?: TunnelError }
 const active = new AsyncLocalStorage<Route>()
 const direct: Route = { name: 'direct', revision: 'direct' }
 const prefix = 'EXIT_'
@@ -21,10 +21,16 @@ const allowed = [
   'open.weixin.qq.com',
 ]
 
+export class TunnelError extends HTTPException {
+  constructor(status: 502 | 503 = 502) {
+    super(status, { message: '隧道无法连接音乐服务，请检查网络出口。未切换到直连。' })
+  }
+}
+
 function binding(c: C, name: string) {
   if (name === 'direct') return
   const tunnel = (c.env as Record<string, unknown>)[prefix + alias.parse(name).toUpperCase()] as Tunnel | undefined
-  if (typeof tunnel?.fetch !== 'function') throw new HTTPException(503)
+  if (typeof tunnel?.fetch !== 'function') throw new TunnelError(503)
   return tunnel
 }
 export function exits(c: C) {
@@ -56,7 +62,12 @@ export async function setExit(c: C, id: string, name: string) {
     .run()
 }
 export async function withExit<T>(c: C, name: string, fn: () => Promise<T>, revision = name) {
-  return active.run({ name, revision, tunnel: binding(c, name) }, fn)
+  const route: Route = { name, revision, tunnel: binding(c, name) }
+  try {
+    return await active.run(route, fn)
+  } catch (error) {
+    throw route.failure ?? error
+  }
 }
 export async function withSource<T>(c: C, id: string, fn: () => Promise<T>, revision?: string) {
   const route = await assigned(c, id)
@@ -78,7 +89,24 @@ export function musicFetch(input: URL | string, init?: RequestInit) {
     !allowed.some((h) => url.hostname === h || url.hostname.endsWith(`.${h}`))
   )
     throw new HTTPException(403)
-  return tunnel.fetch(url.href, { ...init, redirect: 'manual' })
+  return throughTunnel(tunnel, url.href, { ...init, redirect: 'manual' })
+}
+async function throughTunnel(tunnel: Tunnel, url: string, options: RequestInit) {
+  try {
+    const response = await tunnel.fetch(url, options)
+    if (response.status < 500) return response
+    await response.body?.cancel()
+  } catch (cause) {
+    throw tunnelFailure(cause)
+  }
+  throw tunnelFailure()
+}
+function tunnelFailure(cause?: unknown) {
+  const error = new TunnelError()
+  error.cause = cause
+  const route = active.getStore()
+  if (route) route.failure = error
+  return error
 }
 export async function checkExit(c: C, name: string) {
   const tunnel = binding(c, name)
@@ -87,7 +115,7 @@ export async function checkExit(c: C, name: string) {
     signal: AbortSignal.timeout(10000),
     headers: { 'Cache-Control': 'no-cache' },
   }
-  const response = await (tunnel ? tunnel.fetch(trace, options) : fetch(trace, options))
+  const response = await (tunnel ? throughTunnel(tunnel, trace, options) : fetch(trace, options))
   if (!response.ok) {
     await response.body?.cancel()
     throw new HTTPException(502)

@@ -2,9 +2,14 @@ import { HTTPException } from 'hono/http-exception'
 import { z } from 'zod'
 import { type C, open, random, seal } from './auth'
 import { music } from './definitions'
-import { exitInput, withExit } from './network'
+import { checkExit, exitInput, withExit } from './network'
 import type { ConnectedMusicAccount } from './providers'
 
+export class AccountMismatch extends HTTPException {
+  constructor() {
+    super(409, { message: '账号验证失败，请重新连接账号。' })
+  }
+}
 export type Connection = { account: unknown; profile: ConnectedMusicAccount }
 type Row = {
   id: string
@@ -64,7 +69,29 @@ function uuid7() {
   return `${time.slice(0, 8)}-${time.slice(8)}-7${uuid.slice(15)}`
 }
 export async function testIndexer(c: C) {
-  const { platform, exit, name, account, login } = draft.parse(await c.req.json())
+  const input = z.union([z.object({ id: z.string() }).strict(), draft]).parse(await c.req.json())
+  if ('id' in input) {
+    const row = await instance(c, input.id)
+    const definition = music(row.platform)
+    return withExit(
+      c,
+      row.exit_name,
+      async () => {
+        const location = await checkExit(c, row.exit_name)
+        const saved = await connection(c, row)
+        if (saved) {
+          const profile = await definition.platform.open(saved.account).account()
+          if (!profile || profile.externalAccountId !== saved.profile.externalAccountId) throw new AccountMismatch()
+        }
+        if (!(await definition.search(saved?.account ?? null, definition.probe)).length) throw new HTTPException(502)
+        const current = await instance(c, row.id)
+        if (current.revision !== row.revision) throw new HTTPException(410)
+        return { id: row.id, exit: row.exit_name, ...location }
+      },
+      row.revision,
+    )
+  }
+  const { platform, exit, name, account, login } = input
   const definition = music(platform)
   return withExit(c, exit, async () => {
     let value: Connection | null = null

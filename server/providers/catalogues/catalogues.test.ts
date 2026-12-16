@@ -135,3 +135,18 @@ test.each(['text/html', 'audio/mpeg', 'redirect', 'valid'])(
       })
   },
 )
+
+test('[spec: music-1/evidence] loss of the selected tunnel during file verification fails the source', async () => {
+  const request = vi.fn(async (url: string) =>
+    url.includes('/v3.0/tracks/')
+      ? Response.json({
+          results: [{ ...song, audiodownload_allowed: true, audiodownload: 'https://api.jamendo.com/file' }],
+        })
+      : new Response(null, { status: 503 }),
+  )
+  const c = { env: { EXIT_TEST: { fetch: request } } } as unknown as C
+  await expect(
+    withExit(c, 'test', () => music('jamendo').search({ clientId: 'fixture' }, 'Song')),
+  ).rejects.toMatchObject({ status: 502 })
+  expect(request).toHaveBeenCalledTimes(2)
+})

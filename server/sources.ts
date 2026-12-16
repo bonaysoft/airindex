@@ -14,14 +14,14 @@ export async function session(c: C, id: string) {
 async function save(c: C, id: string, value: Connection) {
   const cipher = await seal(c, `source:${id}`, value)
   const saved = await c.env.DB.prepare(
-    'UPDATE indexers SET credentials_encrypted=?,generation=?,updated_at=? WHERE id=? AND deleted_at IS NULL AND revision=? RETURNING id',
+    'UPDATE indexers SET credentials_encrypted=?,generation=?,revision=?,updated_at=? WHERE id=? AND deleted_at IS NULL AND revision=? RETURNING id',
   )
-    .bind(cipher, random(), Date.now(), id, currentRevision())
+    .bind(cipher, random(), random(), Date.now(), id, currentRevision())
     .first()
   if (!saved) throw new HTTPException(410)
 }
-export async function connect(c: C, id: string, account: unknown) {
-  const p = music((await instance(c, id)).platform).platform
+export async function connect(c: C, id: string, platform: string, account: unknown) {
+  const p = music(platform).platform
   if (!account) throw new HTTPException(400)
   const profile = await p.open(account).account()
   if (!profile) throw new HTTPException(409)
@@ -41,8 +41,9 @@ export async function transition(c: C, id: string, result: ConnectorAuthTransiti
   }
   if (result.status !== 'pending') return { status: result.status }
   const { challenge } = result
-  const state = await seal(c, `login:${draft}:${id}:${currentRevision()}`, {
+  const state = await seal(c, `login:${draft}:${id}`, {
     state: result.state,
+    revision: currentRevision(),
     exp: Date.parse(challenge.expiresAt),
   })
   return { status: result.status, state, challenge, url: challenge.type === 'qr' ? challenge.url : undefined }
@@ -50,15 +51,16 @@ export async function transition(c: C, id: string, result: ConnectorAuthTransiti
 export async function login(
   c: C,
   id: string,
+  platform: string,
   body: { state?: string; method?: string; action?: string; input?: Record<string, string> },
   draft = false,
 ) {
-  const handler = music(draft ? id : (await instance(c, id)).platform).platform.accountAuth
+  const handler = music(platform).platform.accountAuth
   if (!handler) throw new HTTPException(404)
   if (!body.state)
     return transition(c, id, await handler.start({ method: body.method ?? 'qr', input: body.input ?? {} }), draft)
-  const saved = await open<{ state: unknown; exp: number }>(c, `login:${draft}:${id}:${currentRevision()}`, body.state)
-  if (!(saved.exp > Date.now())) return { status: 'expired' }
+  const saved = await open<{ state: unknown; exp: number; revision: string }>(c, `login:${draft}:${id}`, body.state)
+  if (saved.revision !== currentRevision() || !(saved.exp > Date.now())) return { status: 'expired' }
   return transition(
     c,
     id,

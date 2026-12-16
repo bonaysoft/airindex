@@ -135,7 +135,7 @@ function trackLink(
   })
 }
 export async function find(c: C) {
-  const { hits, failed } = await matches(c)
+  const { hits, failed, tunnelFailures } = await matches(c)
   const quality = track.shape.quality.parse(c.req.query('quality'))
   const items = await Promise.all(
     hits.map(async ({ source, platform, generation, revision, track: t }) => {
@@ -152,7 +152,7 @@ export async function find(c: C) {
       }
     }),
   )
-  return { items, failed }
+  return { items, failed, tunnelFailures }
 }
 const xml = new XMLBuilder({ ignoreAttributes: false, suppressEmptyNode: true })
 const attribute = (name: string, value: string) => ({ '@_name': name, '@_value': value })
