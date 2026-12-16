@@ -20,7 +20,7 @@ function candidates(cookies: BrowserCookie[]) {
   const found: Candidate[] = []
   const unusable = new Set<string>()
   for (const definition of musicCatalogues) {
-    const account = definition.platform.fromCookies?.(read)
+    const account = definition.platform.browser?.fromCookies(read)
     if (account)
       found.push({
         platform: definition.id,

@@ -25,12 +25,12 @@ describe('Kuwo', () => {
       { name: 'uname3', value: 'Kuwo%20listener', domain: '.kuwo.cn' },
       { name: 'Hm_lvt', value: 'analytics', domain: '.kuwo.cn' },
     ])
-    expect(kuwoMusicPlatform.fromCookies?.(read)).toEqual({
+    expect(kuwoMusicPlatform.browser?.fromCookies(read)).toEqual({
       ...KUWO_ACCOUNT,
       cookies: { userid: '42', websid: 'fake-session' },
     })
     expect(
-      kuwoMusicPlatform.fromCookies?.(cookieReader([{ name: 'userid', value: '42', domain: '.kuwo.cn' }])),
+      kuwoMusicPlatform.browser?.fromCookies(cookieReader([{ name: 'userid', value: '42', domain: '.kuwo.cn' }])),
     ).toBeNull()
     expect(musicWebAudioUrl('not a URL', ['example.test'])).toBeNull()
     expect(musicWebAudioUrl('https://example.test.other.test/song.mp3', ['example.test'])).toBeNull()
@@ -127,7 +127,7 @@ describe('Music source web sessions', () => {
         contentLength: 1,
       }
     })
-    const platform = musicWebPlatform('example', 'Example', () => null, resolveFull)
+    const platform = musicWebPlatform('example', 'Example', undefined, resolveFull)
     const expired = platform.open({ ...KUWO_ACCOUNT, expiresAt: 1 })
     await expect(expired.account()).resolves.toBeNull()
     await expect(expired.resolve({ trackId: 'song-1', quality: 'standard' })).rejects.toMatchObject({

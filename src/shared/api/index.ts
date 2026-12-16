@@ -65,6 +65,7 @@ const source = z.object({
   account: z.string().nullish(),
   search: z.boolean(),
   browserSync: z.boolean(),
+  signIn: z.string().url().optional(),
   sync: z.string().optional(),
 })
 export type Source = z.infer<typeof source>
@@ -74,6 +75,7 @@ const definition = z.object({
   name: z.string(),
   type: z.enum(['music', 'site']),
   browserSync: z.boolean(),
+  signIn: z.string().url().optional(),
 })
 export type Definition = z.infer<typeof definition>
 const sources = z.object({

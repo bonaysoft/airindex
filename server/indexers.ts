@@ -67,7 +67,7 @@ export async function trackerConnection(platform: string, input: unknown): Promi
   }
 }
 export function browserSync(platform: string) {
-  if (!platform.startsWith('bt:')) return !!music(platform).platform.fromCookies
+  if (!platform.startsWith('bt:')) return !!music(platform).platform.browser
   const rule = lookupSite(platform)
   return !!rule && browserSignIn(rule)
 }
@@ -96,6 +96,7 @@ export async function view(c: C, row: Row) {
     account: profile?.displayName,
     search: row.status === 'enabled' && !!(definition || tracker) && (!method || !!profile),
     browserSync: synced,
+    signIn: synced ? (definition?.platform.browser?.signIn ?? tracker?.base) : undefined,
     sync: row.cookie_sync_id ?? undefined,
     importable: importable && !synced,
     fields,

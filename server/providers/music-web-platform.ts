@@ -3,6 +3,7 @@ import { readBoundedBody } from './bounded-body'
 import { type MusicWebCredentials, musicWebCredentials, sessionCookies, webAccount } from './music-web-session'
 import {
   type MusicAvailabilityReason,
+  type BrowserSignIn,
   type MusicPlatform,
   type MusicPlatformSession,
   MusicResourceUnavailableError,
@@ -128,13 +129,13 @@ export function musicWebAudioUrl(value: string, allowedDomains: readonly string[
 export function musicWebPlatform(
   id: string,
   title: string,
-  fromCookies: NonNullable<MusicPlatform['fromCookies']>,
+  browser: BrowserSignIn | undefined,
   resolveFull: WebResolve,
   readAccount = webAccount,
 ): MusicPlatform {
   return {
     id,
-    fromCookies,
+    browser,
     open(value) {
       const credentials = musicWebCredentials.safeParse(value).data ?? null
       const resolve: MusicPlatformSession['resolve'] = async ({ trackId, quality, durationMs }) => {

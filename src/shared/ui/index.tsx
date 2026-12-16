@@ -34,11 +34,13 @@ export function Dialog({
   children,
   close,
   busy = false,
+  wide = false,
 }: {
   title: string
   children: ReactNode
   close: () => void
   busy?: boolean
+  wide?: boolean
 }) {
   const ref = useRef<HTMLDialogElement>(null)
   const id = useId()
@@ -50,6 +52,7 @@ export function Dialog({
   return (
     <dialog
       ref={ref}
+      className={wide ? 'wide' : undefined}
       aria-labelledby={id}
       onCancel={(event) => {
         event.preventDefault()

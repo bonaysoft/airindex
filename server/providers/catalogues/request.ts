@@ -12,6 +12,7 @@ export type Catalogue = {
   name: string
   host: string
   credentials?: string[]
+  signIn?: string
   optional?: boolean
   media?: string[]
   fileHeaders?: (keys: Keys) => Keys

@@ -1428,7 +1428,7 @@ test('[spec: cookiecloud/manual-only] browser sync sites cannot be added or conn
   const { directory } = (await (await call('/admin/sources', undefined, '', cookie)).json()) as {
     directory: { id: string; browserSync: boolean }[]
   }
-  expect(directory.filter((d) => d.browserSync).map((d) => d.id)).toEqual(['netease', 'qqmusic', 'kuwo', 'soda', 'fma'])
+  expect(directory.filter((d) => d.browserSync).map((d) => d.id)).toEqual(['netease', 'qqmusic', 'kuwo', 'fma'])
   expect((await call('/admin/sources/netease/import', { account: ['manual'] }, '', cookie)).status).toBe(409)
   for (const platform of ['qqmusic', 'bt:Jackett:0:ourbits'])
     expect(
@@ -1489,4 +1489,22 @@ test('[spec: cookiecloud/refresh] an unusable tracker cookie set keeps the index
   await upload(key, { 'proaudiotorrents.org': { sid: 'controlled-home' } })
   await upload(key, { 'proaudiotorrents.org': { sid: 'x'.repeat(9000) } })
   expect(await listed()).toMatchObject([{ platform: privatePlatform, connected: true, sync: key.id }])
+})
+test('[spec: cookiecloud/sign-in-link] link browser sync sites to their own sign-in page', async () => {
+  const { cookie, listed } = await privateSetup()
+  const { directory } = (await (await call('/admin/sources', undefined, '', cookie)).json()) as {
+    directory: { id: string; browserSync: boolean; signIn?: string }[]
+  }
+  const byId = Object.fromEntries(directory.map((d) => [d.id, d]))
+  expect(byId.netease).toMatchObject({ browserSync: true, signIn: 'https://music.163.com/' })
+  expect(byId.qqmusic).toMatchObject({ browserSync: true, signIn: 'https://y.qq.com/' })
+  expect(byId.fma).toMatchObject({ browserSync: true, signIn: 'https://freemusicarchive.org/login' })
+  expect(byId.soda).toMatchObject({ browserSync: false })
+  expect(byId.soda.signIn).toBeUndefined()
+  const key = await syncKey(cookie, 'home')
+  await upload(key, { 'proaudiotorrents.org': { sid: 'controlled-home' } })
+  await upload(key, {})
+  expect(await listed()).toMatchObject([
+    { platform: privatePlatform, connected: false, signIn: 'https://proaudiotorrents.org/' },
+  ])
 })

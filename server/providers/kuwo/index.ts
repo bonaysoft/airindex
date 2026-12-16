@@ -64,4 +64,9 @@ function mpegFrameAt(sample: Uint8Array, offset: number) {
   return { bitrate, size: Math.floor((144 * bitrate) / rate) + ((flags >> 1) & 1) }
 }
 
-export const kuwoMusicPlatform = musicWebPlatform('kuwo', NAME, kuwoFromCookies, resolveKuwo)
+export const kuwoMusicPlatform = musicWebPlatform(
+  'kuwo',
+  NAME,
+  { signIn: 'https://www.kuwo.cn/', fromCookies: kuwoFromCookies },
+  resolveKuwo,
+)

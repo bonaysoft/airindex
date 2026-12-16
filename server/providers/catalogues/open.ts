@@ -90,6 +90,7 @@ export const openMusic: Catalogue[] = [
     id: 'fma',
     name: 'Free Music Archive',
     ...origins.fma,
+    signIn: 'https://freemusicarchive.org/login',
     fileHeaders: ({ cookie }) => ({ cookie }),
     credentials: ['cookie'],
     optional: true,

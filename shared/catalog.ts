@@ -21,6 +21,7 @@ export const entry = z.object({
   privateHash: z.boolean().optional(),
   route: z.enum(['http', 'i2p', 'local']).optional(),
   browserSync: z.literal(true).optional(),
+  site: z.string().url().optional(),
   diagnostic: z.string().optional(),
   source,
   revision: z.string().regex(/^[a-f0-9]{40}$/),
@@ -44,14 +45,6 @@ export const catalog = z.object({
   ),
   sites: z.array(z.array(entry).nonempty()),
 })
-export function matches(versions: Entry[], query: string, filter: string) {
-  const needle = query.trim().toLowerCase()
-  return (
-    (!filter || versions[0].access === filter) &&
-    versions.some(({ name, id }) => [name, id].some((value) => value.toLowerCase().includes(needle)))
-  )
-}
-
 export function platformId(item: Pick<Entry, 'source' | 'version' | 'id'>) {
   return 'bt:' + item.source.split('/')[0] + ':' + item.version + ':' + item.id
 }
