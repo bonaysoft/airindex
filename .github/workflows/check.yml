@@ -3,6 +3,9 @@ on:
   push:
   workflow_call:
     inputs:
+      digest:
+        required: false
+        type: string
       revision:
         required: true
         type: string
@@ -26,4 +29,8 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - run: pnpm verify
+      - if: inputs.digest != ''
+        run: test "$(sha256sum dist/cardigann.json | cut -d' ' -f1)" = "$DIGEST"
+        env:
+          DIGEST: ${{ inputs.digest }}
       - run: pnpm contract && git diff --exit-code -- docs/index-protocol.json

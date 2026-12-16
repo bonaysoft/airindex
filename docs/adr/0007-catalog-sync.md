@@ -14,4 +14,4 @@ Run the existing verification workflow against the candidate SHA explicitly. A p
 
 ## Consequences
 
-Routine compatible changes require no operator. A failed download leaves the deployed lock alone. An incompatible candidate stays in review. After a merge, the workflow verifies the published directory against the build digest and checks the Worker health endpoint. Recovery remains a reviewed revert of the lock. Live availability of individual sites still depends on their operators and on the deployment's credentials and routes.
+Routine compatible changes require no operator. A failed download leaves the deployed lock alone. An incompatible candidate stays in review. The hosted GitHub runner received HTTP 403 from the production origin. The candidate build must match the planned digest. Workers Builds verifies the deployed directory against its own build digest and checks the Worker health endpoint. The workflow checks the Cloudflare result for the exact merge commit. Recovery remains a reviewed revert of the lock. Live availability of individual sites still depends on their operators and on the deployment's credentials and routes.

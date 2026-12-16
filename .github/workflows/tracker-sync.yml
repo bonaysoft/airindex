@@ -4,6 +4,10 @@ on:
     - cron: '23 5 * * *'
   workflow_dispatch:
     inputs:
+      verify_only:
+        description: Only verify the Workers Builds deployment for the current main commit
+        type: boolean
+        default: false
       dry_run:
         description: Inspect upstream changes without publishing
         type: boolean
@@ -15,7 +19,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   discover:
-    if: github.ref == 'refs/heads/main'
+    if: github.ref == 'refs/heads/main' && !inputs.verify_only
     runs-on: ubuntu-latest
     timeout-minutes: 10
     outputs:
@@ -59,12 +63,15 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           PLAN: ${{ needs.discover.outputs.plan }}
   checks:
-    needs: publish
+    needs: [discover, publish]
     uses: ./.github/workflows/check.yml
     with:
       revision: ${{ needs.publish.outputs.head }}
+      digest: ${{ fromJSON(needs.discover.outputs.plan).digest || '' }}
   merge:
     needs: [publish, checks]
+    outputs:
+      merged: ${{ steps.merge.outputs.merged }}
     if: needs.publish.outputs.safe == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -79,7 +86,8 @@ jobs:
       - uses: actions/setup-node@v6
         with:
           node-version: 24
-      - run: node scripts/sync/github.mjs merge
+      - id: merge
+        run: node scripts/sync/github.mjs merge
         env:
           GH_TOKEN: ${{ github.token }}
           PR: ${{ needs.publish.outputs.number }}
@@ -87,7 +95,11 @@ jobs:
           PREVIEW_CHECK: ${{ vars.TRACKER_PREVIEW_CHECK }}
           PRODUCTION: ${{ vars.TRACKER_PRODUCTION_URL }}
   production:
-    needs: [discover, merge]
+    needs: merge
+    if: ${{ !cancelled() && github.ref == 'refs/heads/main' && (inputs.verify_only || needs.merge.result == 'success') }}
+    permissions:
+      contents: read
+      checks: read
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -97,8 +109,9 @@ jobs:
       - uses: actions/setup-node@v6
         with:
           node-version: 24
-      - run: node scripts/sync/github.mjs live
+      - run: node scripts/sync/github.mjs deployed
         env:
           PREVIEW_CHECK: ${{ vars.TRACKER_PREVIEW_CHECK }}
-          DIGEST: ${{ fromJSON(needs.discover.outputs.plan).digest }}
+          MERGED: ${{ inputs.verify_only && github.sha || needs.merge.outputs.merged }}
+          GH_TOKEN: ${{ github.token }}
           PRODUCTION: ${{ vars.TRACKER_PRODUCTION_URL }}

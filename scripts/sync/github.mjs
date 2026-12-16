@@ -131,7 +131,7 @@ export function preview(checks, name) {
     (c) => c.name === name && (c.details_url ?? c.html_url)?.startsWith('https://dash.cloudflare.com/'),
   )
   if (!run || run.status !== 'completed') return false
-  if (run.conclusion !== 'success') throw Error('Worker preview failed')
+  if (run.conclusion !== 'success') throw Error('Worker build failed')
   return true
 }
 export async function merge(number, head, check, request = api) {
@@ -157,23 +157,44 @@ export async function merge(number, head, check, request = api) {
   const result = await request('pulls/' + number + '/merge', 'PUT', { sha: head, merge_method: 'squash' })
   if (!result.merged) throw Error('Not merged')
   console.log('Merged ' + result.sha)
-  return true
+  return result.sha
 }
-export async function live(origin, digest, read = fetch) {
+export async function deployed(sha, check, request = api) {
+  if (!/^[a-f0-9]{40}$/.test(sha)) throw Error('Missing merge commit')
+  const { check_runs } = await request('commits/' + sha + '/check-runs?per_page=100')
+  return preview(
+    check_runs.filter((run) => run.head_sha === sha && run.app?.slug === 'cloudflare-workers-and-pages'),
+    check,
+  )
+}
+export async function live(origin, digest, read = fetch, log = console.log) {
   const url = new URL(origin)
   if (url.protocol !== 'https:' || url.username || url.password || url.pathname !== '/' || url.search || url.hash)
     throw Error('Invalid production origin')
-  const get = (path) => read(new URL(path, url), { redirect: 'error', signal: AbortSignal.timeout(12000) })
+  if (!/^[a-f0-9]{64}$/.test(digest)) throw Error('Invalid production digest')
+  const get = async (path) => {
+    const target = new URL(path, url)
+    target.searchParams.set('revision', digest)
+    const response = await read(target, {
+      redirect: 'error',
+      signal: AbortSignal.timeout(12000),
+      headers: { 'Cache-Control': 'no-cache', 'User-Agent': 'tracker-catalog-sync' },
+    })
+    log(path + ' HTTP ' + response.status)
+    return response
+  }
   const catalog = await get('/cardigann.json')
-  if (
-    !catalog.ok ||
-    createHash('sha256')
-      .update(new Uint8Array(await catalog.arrayBuffer()))
-      .digest('hex') !== digest
-  )
-    return false
+  if (!catalog.ok) return false
+  const actual = createHash('sha256')
+    .update(new Uint8Array(await catalog.arrayBuffer()))
+    .digest('hex')
+  log('Catalogue SHA-256 ' + actual + ' expected ' + digest)
+  if (actual !== digest) return false
   const health = await get('/health')
-  return health.ok && (await health.json()).ok === true
+  if (!health.ok) return false
+  const healthy = (await health.json().catch(() => null))?.ok === true
+  log('Worker healthy ' + healthy)
+  return healthy
 }
 async function until(label, test) {
   for (let i = 0; i < 40; i++) {
@@ -186,7 +207,7 @@ async function until(label, test) {
   throw Error(label + ' timed out')
 }
 if (import.meta.main) {
-  const { PLAN, PR, HEAD, DIGEST } = process.env
+  const { PLAN, PR, HEAD, MERGED } = process.env
   const config = () => deployment(readFileSync('wrangler.toml', 'utf8'), process.env)
   switch (process.argv[2]) {
     case 'publish': {
@@ -201,12 +222,24 @@ if (import.meta.main) {
     }
     case 'merge': {
       const { check } = config()
-      await until('Preview', () => merge(PR, HEAD, check))
+      await until('Preview', async () => {
+        const sha = await merge(PR, HEAD, check)
+        if (sha) output('merged', sha)
+        return sha
+      })
       break
     }
-    case 'live': {
+    case 'live':
+    case 'probe': {
       const { origin } = config()
-      await until('Production', () => live(origin, DIGEST))
+      const digest = createHash('sha256').update(readFileSync('dist/cardigann.json')).digest('hex')
+      if (process.argv[2] === 'live') await until('Production', () => live(origin, digest))
+      else if (!(await live(origin, digest))) throw Error('Production verification failed')
+      break
+    }
+    case 'deployed': {
+      const { check } = config()
+      await until('Production deployment ' + MERGED, () => deployed(MERGED, check))
       break
     }
     default:
