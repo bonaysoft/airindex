@@ -1,0 +1,104 @@
+name: Tracker sync
+on:
+  schedule:
+    - cron: '23 5 * * *'
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: Inspect upstream changes without publishing
+        type: boolean
+        default: false
+permissions:
+  contents: read
+concurrency:
+  group: tracker-catalog-sync
+  cancel-in-progress: false
+jobs:
+  discover:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      plan: ${{ steps.scan.outputs.plan }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile --ignore-scripts
+      - id: scan
+        run: node scripts/sync/plan.mjs
+        env:
+          GH_TOKEN: ${{ github.token }}
+  publish:
+    needs: discover
+    if: ${{ !inputs.dry_run && needs.discover.outputs.plan != 'null' && needs.discover.outputs.plan != '' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+      pull-requests: write
+    outputs:
+      head: ${{ steps.pr.outputs.head }}
+      number: ${{ steps.pr.outputs.number }}
+      safe: ${{ steps.pr.outputs.safe }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+      - id: pr
+        run: node scripts/sync/github.mjs publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PLAN: ${{ needs.discover.outputs.plan }}
+  checks:
+    needs: publish
+    uses: ./.github/workflows/check.yml
+    with:
+      revision: ${{ needs.publish.outputs.head }}
+  merge:
+    needs: [publish, checks]
+    if: needs.publish.outputs.safe == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+      pull-requests: write
+      checks: read
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+      - run: node scripts/sync/github.mjs merge
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ needs.publish.outputs.number }}
+          HEAD: ${{ needs.publish.outputs.head }}
+          PREVIEW_CHECK: ${{ vars.TRACKER_PREVIEW_CHECK }}
+          PRODUCTION: ${{ vars.TRACKER_PRODUCTION_URL }}
+  production:
+    needs: [discover, merge]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+      - run: node scripts/sync/github.mjs live
+        env:
+          PREVIEW_CHECK: ${{ vars.TRACKER_PREVIEW_CHECK }}
+          DIGEST: ${{ fromJSON(needs.discover.outputs.plan).digest }}
+          PRODUCTION: ${{ vars.TRACKER_PRODUCTION_URL }}

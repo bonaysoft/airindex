@@ -1,5 +1,6 @@
 import { afterEach, expect, test, vi } from 'vitest'
 import catalog from '../../artifacts/cardigann.json'
+import lock from '../../trackers.lock.json'
 import rules from '../../artifacts/rules.json'
 import { deliver, searchSite } from './index'
 import { validateTorrent } from './torrent'
@@ -15,7 +16,7 @@ test('[spec: public-trackers/add] count executable public versions without publi
       'auth' in v ? v.access !== 'public' : v.access === 'public' || ('route' in v && v.route === 'local'),
     ),
   ).toBe(true)
-  expect(available.filter((v) => v.access === 'public')).toHaveLength(166)
+  expect(available.filter((v) => v.access === 'public')).toHaveLength(lock.publicVersions)
   expect(available.map((v) => ['bt', v.source.split('/')[0], v.version, v.id].join(':')).sort()).toEqual(
     Object.keys(rules)
       .filter((k) => !k.startsWith('bt:Torznab:'))

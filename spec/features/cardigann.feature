@@ -56,3 +56,23 @@ Feature: Execute pinned Cardigann definitions across tracker families
     Given a deployment-configured Jackett or Prowlarr Torznab endpoint
     When the operator tests an authenticated instance and searches
     Then valid results use signed delivery without exposing the upstream URL or its key
+
+  @cardigann/sync
+  Scenario: Discover changed definitions on a schedule or on demand
+    Given verified upstream archives and a deployed catalogue
+    When the daily or manual sync checks both default branches
+    Then unchanged definitions produce no commit
+    And updates share one pull request with added, changed and removed site IDs
+
+  @cardigann/review
+  Scenario: Hold sensitive updates for review
+    Given a removal, credential destination change, incompatible instruction or local correction conflict
+    When the candidate is evaluated
+    Then the pull request identifies the risk and cannot merge automatically
+
+  @cardigann/publish
+  Scenario: Publish only a verified revision
+    Given a compatible update and successful project and preview checks
+    When the verified revision and its base are still current
+    Then automation merges the pull request and checks the published directory
+    And a failed check or a new commit prevents unattended merge

@@ -40,6 +40,7 @@ export function adapters(dir = fileURLToPath(new URL('../trackers', import.meta.
     const { origin, patches, ...policy } = config
     if (input.links[0] !== origin) throw Error('Unexpected origin for ' + input.id)
     const copy = structuredClone(input)
+    const original = []
     pending.delete(input.id)
     for (const patch of patches ?? []) {
       if ((patch.source && patch.source !== source) || (patch.version !== undefined && patch.version !== version))
@@ -57,11 +58,12 @@ export function adapters(dir = fileURLToPath(new URL('../trackers', import.meta.
         parent = parent[k]
       }
       if (!Object.hasOwn(parent, key) && patch.path !== 'login') throw Error('Stale patch ' + patch.path)
+      original.push(parent[key])
       if (patch.value === null) delete parent[key]
       else parent[key] = structuredClone(patch.value)
       pending.delete(patch)
     }
-    return { input: copy, policy }
+    return { input: copy, policy, original }
   }
   function verify() {
     if (pending.size) throw Error('Unmatched site adapters: ' + JSON.stringify([...pending]))
