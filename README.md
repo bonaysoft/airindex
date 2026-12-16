@@ -2,7 +2,7 @@
 
 Air Index is a self-hosted Torznab indexer for Cloudflare Workers. Connect sources once in a web console and give each media client a key to search them through one endpoint.
 
-**Available today** — Choose from 10 music sources that each deliver full recordings, and retrieve authorized recordings through signed links. See the [per-source checks](#music-source-checks) for access requirements and current limitations.
+**Available today** — Choose from 13 music sources that each deliver full recordings, and retrieve authorized recordings through signed links. See the [per-source checks](#music-source-checks) for access requirements and current limitations.
 
 Public BitTorrent trackers support Torznab search, magnet links and torrent delivery. See the [current directory counts](trackers.lock.json) and [automatic update policy](#自动同步站点). Live checks covered two public sites. Form and Cookie sessions were exercised on controlled private trackers.
 
@@ -52,11 +52,29 @@ These are observations from a local D1 installation, not preview or production c
 | OpenGameArt | 5 detail pages, original files only | love-theme, standard Ogg Vorbis, 2,850,096 bytes, 172.01 s. No catalogue duration |
 | SoundCloud | token missing, 409 | Pending playable and downloadable flags plus download endpoint |
 
-For each successful download the local Worker returned HTTP 200 through the signed file route. The complete response length matched Content-Length and music-metadata parsed the codec and duration. Fixture tests cover all 10 source shapes and isolated exits. They do not establish live access for rows marked pending.
+### Mainland China sources
+
+Migu, Qianqian and 5sing serve full recordings without an account, but only to a mainland China network. Give each of these instances a network exit in mainland China. From elsewhere their searches return nothing or their files are refused. Each source checks the file again at download time.
+
+- **Migu** lists recordings that have its 128 kbps MP3. The file must match the song's length.
+- **Qianqian** lists only songs that are not member-only, in 320 kbps MP3. The file must match the size Qianqian reports and the song's length.
+- **5sing** lists original songs, covers and accompaniments with the best MP3 the singer uploaded. Its search is plain HTTP, so an exit allows plain HTTP for that host alone. Song files use HTTPS.
+
+Kugou and Bodian are not offered. Kugou releases mainstream songs only to VIP accounts. Bodian finds nothing without its app's account. Neither path could be verified.
+
+Preview through a mainland China tunnel, 2026-12-17. Each source was added on that exit, searched for 晴天, and the first result downloaded in full through its signed link. Sizes include the tags Air Index writes.
+
+| Platform | Search | Download evidence |
+| --- | --- | --- |
+| Migu | 20 results, all with a link | 晴天 by 周杰伦, MP3, 4,317,385 bytes from a 4,317,311-byte file |
+| Qianqian | 5 results that are not member-only | 晴れの日(晴天), 320 kbps MP3, 11,984,976 bytes from an 11,984,884-byte file |
+| 5sing | 10 results | fc-15622111, MP3, 10,462,666 bytes from a 10,462,607-byte file |
+
+For each successful download the local Worker returned HTTP 200 through the signed file route. The complete response length matched Content-Length and music-metadata parsed the codec and duration. Fixture tests cover all 13 source shapes and isolated exits. They do not establish live access for rows marked pending.
 
 ## Browser sync
 
-Sites that hold a browser session sign in through [CookieCloud](https://github.com/easychen/CookieCloud) instead of the console. In Indexers, create a sync key and choose its network exit. Enter the endpoint, the key's UUID and its password in the CookieCloud extension, then sign in to the sites in that browser. Add indexer links each of these sites to its own sign-in page. Each sync checks every supported session on the key's exit and enables an indexer for each site that passes. NetEase, QQ Music, Kuwo, Free Music Archive and private trackers with cookie or form sign-in sync this way. Soda Music has no web sign-in, so its cookie is still added by hand. Air Index never refreshes these sessions, so keep the browser signed in and syncing. The endpoint follows the extension's own protocol and is not part of the [index protocol](docs/index-protocol.json). The design is recorded in [ADR 0008](docs/adr/0008-browser-sync-sign-in.md).
+Sites that hold a browser session sign in through [CookieCloud](https://github.com/easychen/CookieCloud) instead of the console. In Indexers, create a sync key and choose its network exit. Enter the endpoint, the key's UUID and its password in the CookieCloud extension, then sign in to the sites in that browser. Add indexer links each of these sites to its own sign-in page. Each sync checks every supported session on the key's exit and enables an indexer for each site that passes. NetEase, QQ Music, Kuwo, Free Music Archive and private trackers with cookie or form sign-in sync this way. Air Index never refreshes these sessions, so keep the browser signed in and syncing. The endpoint follows the extension's own protocol and is not part of the [index protocol](docs/index-protocol.json). The design is recorded in [ADR 0008](docs/adr/0008-browser-sync-sign-in.md).
 
 ## Network exits
 

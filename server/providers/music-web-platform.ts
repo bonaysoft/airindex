@@ -2,8 +2,8 @@ import { musicFetch } from '../network'
 import { readBoundedBody } from './bounded-body'
 import { type MusicWebCredentials, musicWebCredentials, sessionCookies, webAccount } from './music-web-session'
 import {
-  type MusicAvailabilityReason,
   type BrowserSignIn,
+  type MusicAvailabilityReason,
   type MusicPlatform,
   type MusicPlatformSession,
   MusicResourceUnavailableError,
@@ -39,18 +39,14 @@ function interruptedHttp(provider: string, status: number) {
   return webMusicUnavailable('provider_error', `${provider} did not provide an answer.`, status)
 }
 
-export async function musicWebJson(
+export async function musicWebBytes(
   url: URL,
   provider: string,
-  origin: string,
-  account?: MusicWebCredentials,
-): Promise<unknown> {
+  headers: Record<string, string>,
+  limit = 64 * 1024,
+): Promise<Uint8Array> {
   const response = await musicFetch(url, {
-    headers: {
-      Accept: 'application/json',
-      Referer: `${origin}/`,
-      ...(account && { Cookie: sessionCookies(account) }),
-    },
+    headers: { Accept: 'application/json', ...headers },
     redirect: 'manual',
     signal: AbortSignal.timeout(10_000),
   }).catch(() => null)
@@ -59,11 +55,27 @@ export async function musicWebJson(
     await response.body?.cancel().catch(() => undefined)
     throw interruptedHttp(provider, response.status)
   }
+  return readBoundedBody(response, limit).catch(() => {
+    throw webMusicUnavailable('malformed_response', `${provider} returned an unexpected answer.`)
+  })
+}
+
+export function parseMusicWebJson(bytes: Uint8Array, provider: string): unknown {
   try {
-    return JSON.parse(new TextDecoder().decode(await readBoundedBody(response, 64 * 1024)))
+    return JSON.parse(new TextDecoder().decode(bytes))
   } catch {
     throw webMusicUnavailable('malformed_response', `${provider} returned an unexpected answer.`)
   }
+}
+
+export async function musicWebJson(
+  url: URL,
+  provider: string,
+  origin: string,
+  account?: MusicWebCredentials,
+): Promise<unknown> {
+  const headers = { Referer: `${origin}/`, ...(account && { Cookie: sessionCookies(account) }) }
+  return parseMusicWebJson(await musicWebBytes(url, provider, headers), provider)
 }
 
 export async function musicWebAudio(
@@ -150,6 +162,27 @@ export function musicWebPlatform(
       return {
         account: async () => readAccount(credentials),
         resolve,
+      }
+    },
+  }
+}
+
+export function anonymousMusicPlatform(
+  id: string,
+  title: string,
+  resolveFull: (trackId: string, durationMs?: number | null) => Promise<ResolvedMusicResource>,
+): MusicPlatform {
+  return {
+    id,
+    open() {
+      return {
+        account: async () => null,
+        async resolve({ trackId, quality, durationMs }) {
+          if (quality !== 'standard') {
+            throw webMusicUnavailable('provider_unavailable', `${title} does not offer this download quality.`)
+          }
+          return resolveFull(trackId, durationMs)
+        },
       }
     },
   }
