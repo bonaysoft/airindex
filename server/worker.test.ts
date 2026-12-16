@@ -129,6 +129,15 @@ test('[spec: music/search] offer each quality as an HTTP release named by its fo
   expect(only.match(/<item>/g)).toHaveLength(1)
   expect((await call('/api?t=music&q=Song&source=netease&quality=hires')).status).toBe(400)
 })
+test('[spec: music/search-retrievable] offer a recording only at the qualities its search allowed', async () => {
+  provider.qq.mockResolvedValueOnce([
+    { id: '42', title: 'Granted', artists: ['X'], qualities: ['exhigh'] },
+    { id: '43', title: 'Refused', artists: ['Y'], qualities: [] },
+  ] as never)
+  const feed = await (await call('/api?t=music&q=Song&source=qqmusic')).text()
+  const titles = [...feed.matchAll(/<title>([^<]+)<\/title>/g)].map((m) => m[1]).slice(1)
+  expect(titles).toEqual(['X - Granted [MP3 320]'])
+})
 test('[spec: music/retrieve] stream authorized audio and refuse tampering', async () => {
   const feed = await (await call('/api?t=music&q=Song&source=netease')).text()
   const url = new URL(feed.match(/enclosure url="([^"]+)"/)?.[1] ?? '')
