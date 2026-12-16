@@ -26,11 +26,19 @@ Feature: Find music and retrieve an authorized full recording
     And the file carries the recording's title, artists, album, position and cover in its tags
     And invalid grants and preview-only tracks are refused
 
-  @music/library
-  Scenario: Library integration
-    Given a connected account with playlists
-    When a client requests its playlists and tracks
-    Then it can select and retrieve a track using the original provider identity
+  @music/federated
+  Scenario: Search across independent catalogues
+    Given NetEase, QQ Music and Kuwo share some titles and track numbers
+    When a client searches for a title
+    Then the results identify the provider and preserve each provider's ranking
+    And a source filter narrows the feed to one provider
+    And a failed provider leaves the other results available
+
+  @music/boundary
+  Scenario: Index clients can search and download only
+    Given an index access key
+    When a client tries to import accounts or list private playlists
+    Then no such public operation is available
 
   @music/admin
   Scenario: Admin console

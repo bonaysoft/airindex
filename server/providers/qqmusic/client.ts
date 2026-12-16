@@ -3,8 +3,8 @@ import type { MusicProxy } from '../music-proxy'
 import { decodeCookie, readLoginCookie } from '../music-web-session'
 import {
   type MusicAvailabilityProviderDetails,
+  type MusicAvailabilityReason,
   MusicResourceUnavailableError,
-  type MusicTrackAvailabilityResult,
 } from '../ports'
 import { directFetch, type MusicFetch, MusicProxyError, proxyFetch } from '../proxy-fetch'
 
@@ -36,7 +36,7 @@ const rpcAnswer = z.object({
 })
 
 export function qqMusicUnavailable(
-  reason: NonNullable<MusicTrackAvailabilityResult['reason']>,
+  reason: MusicAvailabilityReason,
   message: string,
   code?: number,
   providerDetails: MusicAvailabilityProviderDetails = {},

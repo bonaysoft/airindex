@@ -36,73 +36,37 @@ export type ConnectorAuthChallenge =
     }
 
 export type MusicDownloadQuality = 'standard' | 'exhigh' | 'lossless' | 'hires'
-export type MusicReleaseKind =
-  | 'album'
-  | 'single'
-  | 'ep'
-  | 'compilation'
-  | 'soundtrack'
-  | 'live'
-  | 'broadcast'
-  | 'other'
-  | 'unknown'
-export const MUSIC_DOWNLOAD_STATUSES = ['available', 'unavailable', 'unknown'] as const
-export type MusicDownloadStatus = (typeof MUSIC_DOWNLOAD_STATUSES)[number]
-export const MUSIC_AVAILABILITY_REASONS = [
-  'membership_required',
-  'purchase_required',
-  'trial_only',
-  'region_restricted',
-  'removed_or_unlicensed',
-  'authentication_required',
-  'risk_control',
-  'rate_limited',
-  'provider_unavailable',
-  'provider_error',
-  'malformed_response',
-] as const
-export type MusicAvailabilityReason = (typeof MUSIC_AVAILABILITY_REASONS)[number]
+export type MusicAvailabilityReason =
+  | 'membership_required'
+  | 'purchase_required'
+  | 'trial_only'
+  | 'region_restricted'
+  | 'removed_or_unlicensed'
+  | 'authentication_required'
+  | 'risk_control'
+  | 'rate_limited'
+  | 'provider_unavailable'
+  | 'provider_error'
+  | 'malformed_response'
 
-export interface MusicReleaseInput extends ImportedMusicRelease {
-  provider: string
-  discNumber: number | null
-  trackNumber: number | null
-  metadataUpdatedAt?: string | null
-}
-export interface ImportedMusicTrack {
-  provider: string
-  externalId: string
-  mediaKey: string
+export interface SearchTrack {
+  id: string
   title: string
   artists: string[]
-  release: MusicReleaseInput | null
-  coverUrl: string | null
-  durationMs: number | null
-  isrcs: string[]
-  addedAt?: string | null
+  album?: string
+  durationMs?: number
+  coverUrl?: string | null
+  release?: {
+    title: string
+    artists: string[]
+    releaseDate: string | null
+    discNumber: number | null
+    trackNumber: number | null
+    coverUrl: string | null
+  } | null
 }
 
 export type MusicAvailabilityProviderDetails = Record<string, string | number | boolean | null>
-
-export interface ImportedMusicPlaylist {
-  externalId: string
-  title: string
-  description: string | null
-  coverUrl: string | null
-  ownerName: string | null
-  trackCount: number
-  remoteUpdatedAt: string | null
-}
-
-export interface ImportedMusicRelease {
-  externalId: string
-  title: string
-  artists: string[]
-  releaseDate: string | null
-  releaseType: MusicReleaseKind
-  providerReleaseType: string | null
-  coverUrl: string | null
-}
 
 export interface ConnectedMusicAccount {
   externalAccountId: string
@@ -141,18 +105,8 @@ export interface MusicPlatformAuth {
   continue(state: unknown, input: ConnectorAuthContinueInput): Promise<ConnectorAuthTransition>
 }
 
-export type MusicPlatformCapability = 'profiles' | 'download'
-
-export type MusicPlatformProfile = ConnectedMusicAccount
-
 export interface MusicPlatformSession {
-  findProfile(input: string): Promise<MusicPlatformProfile[]>
-  listPlaylists(profileId: string): Promise<ImportedMusicPlaylist[]>
-  listTracks(playlistId: string): Promise<ImportedMusicTrack[]>
-  getReleases(releaseIds: string[]): Promise<ImportedMusicRelease[]>
-  account(): Promise<MusicPlatformProfile | null>
-  membershipExpired?(): Promise<boolean>
-  checkTrackAvailability(trackIds: string[]): Promise<MusicTrackAvailabilityCheckResult>
+  account(): Promise<ConnectedMusicAccount | null>
   resolve(input: {
     trackId: string
     quality: MusicDownloadQuality
@@ -166,37 +120,16 @@ export interface MusicPlatformConnection {
 
 export interface MusicPlatform {
   id: string
-  capabilities: readonly MusicPlatformCapability[]
   accountAuth?: MusicPlatformAuth
   acceptsProxy?: boolean
   open(account: unknown | null, connection?: MusicPlatformConnection): MusicPlatformSession
 }
 
-export interface MusicTrackAvailabilityCheckResult {
-  results: Map<string, MusicTrackAvailabilityResult>
-  interrupted: MusicAvailabilityInterruption | null
-}
-
 export interface MusicTrackAvailabilityResult {
-  status: MusicDownloadStatus
-  reason: MusicAvailabilityReason | null
+  status: 'unavailable' | 'unknown'
+  reason: MusicAvailabilityReason
   providerCode: string | null
   providerDetails: MusicAvailabilityProviderDetails
-}
-
-export interface MusicAvailabilityInterruption {
-  reason: Extract<
-    MusicAvailabilityReason,
-    'authentication_required' | 'risk_control' | 'rate_limited' | 'provider_error'
-  >
-  providerCode: string | null
-  message: string
-}
-
-export function isMusicSourceBusy(error: unknown): boolean {
-  if (!(error instanceof MusicResourceUnavailableError)) return false
-  const { reason } = error.availability
-  return reason === 'risk_control' || reason === 'rate_limited'
 }
 
 export interface ResolvedMusicResource {

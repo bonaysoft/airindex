@@ -6,12 +6,11 @@ export type Env = {
   Bindings: {
     DB: D1Database
     MASTER_KEY: string
-    BRIDGE_KEY: string
     ADMIN_SUB: string
     OIDC_ISSUER: string
     OIDC_CLIENT_ID: string
   }
-  Variables: { name: string }
+  Variables: { name: string; requestId: string }
 }
 export type C = Context<Env>
 const bytes = new TextEncoder()
@@ -51,17 +50,7 @@ export async function open<T>(c: C, scope: string, value: string): Promise<T> {
     throw new HTTPException(401)
   }
 }
-export async function bridge(c: C) {
-  const token = c.req.header('Authorization')?.slice(7)
-  return !!(
-    c.env.BRIDGE_KEY &&
-    token &&
-    c.req.header('Authorization')?.startsWith('Bearer ') &&
-    (await digest(token)) === (await digest(c.env.BRIDGE_KEY))
-  )
-}
 export async function client(c: C) {
-  if (await bridge(c)) return
   const token = c.req.header('Authorization')?.match(/^Bearer (.+)$/)?.[1] || c.req.query('apikey')
   if (
     !token ||

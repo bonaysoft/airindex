@@ -2,12 +2,13 @@ import { readFileSync } from 'node:fs'
 import { DatabaseSync } from 'node:sqlite'
 import { beforeEach, expect, test, vi } from 'vitest'
 import type { Env } from './auth'
-import { type C, seal } from './auth'
+import { type C, digest, open, seal } from './auth'
 import app from './worker'
 
 const provider = vi.hoisted(() => ({
   account: vi.fn(async () => ({ externalAccountId: '123', displayName: 'Music', avatarUrl: null })),
-  listPlaylists: vi.fn(async () => [{ externalId: '456' }]),
+  qq: vi.fn(async () => [{ id: '42', title: 'QQ Song', artists: ['X', 'Y'], album: 'Album', durationMs: 123000 }]),
+  kuwo: vi.fn(async () => [{ id: '42', title: 'Kuwo Song', artists: ['Z'] }]),
   resolve: vi.fn(async () => ({
     url: 'https://example.org/recording',
     headers: {},
@@ -17,8 +18,11 @@ const provider = vi.hoisted(() => ({
 }))
 vi.mock('./providers', async (original) => ({
   ...(await original<typeof import('./providers')>()),
+  searchQQ: provider.qq,
+  searchKuwo: provider.kuwo,
   search: async () => [{ id: '42', title: 'Song & <test>', artists: ['Me'] }],
-  createMusicPlatformRegistry: () => new Map([['netease', { id: 'netease', open: () => provider }]]),
+  createMusicPlatformRegistry: () =>
+    new Map(['netease', 'qqmusic', 'kuwo'].map((id) => [id, { id, open: () => provider }])),
 }))
 let env: Env['Bindings']
 const origin = 'https://example.org'
@@ -31,9 +35,19 @@ const call = (path: string, body?: unknown, key = 'client', cookie = '') =>
     },
     env,
   )
-beforeEach(() => {
+async function owner() {
+  return `__Host-index=${await seal({ env } as C, 'owner', { name: 'Owner', sub: 'owner', exp: Date.now() / 1000 + 600 })}`
+}
+beforeEach(async () => {
+  vi.clearAllMocks()
   const db = new DatabaseSync(':memory:')
   db.exec(readFileSync('migrations/0001_music.sql', 'utf8'))
+  db.prepare('INSERT INTO client_keys(id,digest,created_at,updated_at) VALUES(?,?,?,?)').run(
+    'test',
+    await digest('client'),
+    0,
+    0,
+  )
   env = {
     DB: {
       prepare: (sql: string) => ({
@@ -46,32 +60,30 @@ beforeEach(() => {
     } as unknown as D1Database,
     MASTER_KEY: 'a'.repeat(64),
     ADMIN_SUB: 'owner',
-    BRIDGE_KEY: 'client',
     OIDC_CLIENT_ID: 'client',
     OIDC_ISSUER: origin,
   }
 })
 test('[spec: music/private] deny anonymous API and wrong owner', async () => {
-  for (const path of ['/api?t=caps', '/v1/sources', '/admin/sources'])
-    expect((await call(path, undefined, '')).status).toBe(401)
+  for (const path of ['/api?t=caps', '/admin/sources']) expect((await call(path, undefined, '')).status).toBe(401)
   expect((await call('/admin/me')).status).toBe(401)
 })
-test('[spec: music/connect] import once and never expose the credential', async () => {
+test('[spec: music/connect] import as administrator and never expose the credential', async () => {
   const conn = { account: ['sensitive-cookie'] }
-  for (let i = 0; i < 2; i++) expect((await call('/v1/netease/import', conn)).status).toBe(200)
+  expect((await call('/admin/sources/netease/import', conn, '', await owner())).status).toBe(200)
   expect(provider.account).toHaveBeenCalledTimes(1)
-  const sources = await (await call('/v1/sources')).text()
+  const sources = await (await call('/admin/sources', undefined, '', await owner())).text()
   expect(sources).toContain('Music')
   expect(sources).not.toContain('sensitive-cookie')
 })
 test('[spec: music/search] emit an escaped title and stable id', async () => {
-  const feed = await (await call('/api?t=music&q=Song')).text()
+  const feed = await (await call('/api?t=music&q=Song&source=netease')).text()
   expect(feed).toContain('Song &amp; &lt;test&gt;')
   expect(feed).toContain('netease:track:42')
   expect(feed).toContain('audio/mpeg')
 })
 test('[spec: music/search] offer each quality as an HTTP release named by its format', async () => {
-  const feed = await (await call('/api?t=music&q=Song')).text()
+  const feed = await (await call('/api?t=music&q=Song&source=netease')).text()
   const titles = [...feed.matchAll(/<title>([^<]+)<\/title>/g)].map((m) => m[1]).slice(1)
   expect(titles).toEqual([
     'Me - Song &amp; &lt;test&gt; [FLAC]',
@@ -81,12 +93,12 @@ test('[spec: music/search] offer each quality as an HTTP release named by its fo
   expect(feed).toContain('netease:track:42:lossless')
   expect(feed).toContain('audio/flac')
   expect(feed.match(/name="protocol" value="http"/g)).toHaveLength(3)
-  const only = await (await call('/api?t=music&q=Song&quality=exhigh')).text()
+  const only = await (await call('/api?t=music&q=Song&source=netease&quality=exhigh')).text()
   expect(only.match(/<item>/g)).toHaveLength(1)
-  expect((await call('/api?t=music&q=Song&quality=hires')).status).toBe(400)
+  expect((await call('/api?t=music&q=Song&source=netease&quality=hires')).status).toBe(400)
 })
 test('[spec: music/retrieve] stream authorized audio and refuse tampering', async () => {
-  const feed = await (await call('/api?t=music&q=Song')).text()
+  const feed = await (await call('/api?t=music&q=Song&source=netease')).text()
   const url = new URL(feed.match(/enclosure url="([^"]+)"/)?.[1] ?? '')
   expect((await call(`${url.pathname}x`)).status).toBe(401)
   const recording = new Uint8Array(1024).fill(0x55)
@@ -99,20 +111,51 @@ test('[spec: music/retrieve] stream authorized audio and refuse tampering', asyn
     expect(new TextDecoder().decode(file.slice(0, 3))).toBe('ID3')
     expect(new TextDecoder().decode(file)).toContain('Song & <test>')
     expect(file.slice(-recording.length)).toEqual(recording)
-    await call('/v1/netease/import', { account: ['secret'] })
+    await call('/admin/sources/netease/import', { account: ['secret'] }, '', await owner())
     expect((await call(url.pathname)).status).toBe(410)
   } finally {
     upstream.mockRestore()
   }
 })
-test('[spec: music/library] preserve playlist ids', async () => {
-  expect(await (await call('/v1/netease/playlists', { profileId: '123' })).json()).toEqual([{ externalId: '456' }])
+test('[spec: music/boundary] no private library or provider APIs for index clients', async () => {
+  expect((await call('/v1/sources')).status).toBe(404)
+  for (const op of ['auth', 'resolve', 'playlists', 'import', 'account', 'availability'])
+    expect((await call(`/v1/netease/${op}`, {})).status).toBe(404)
+  expect((await call('/api?t=caps', undefined, '')).headers.get('www-authenticate')).toBe('Bearer')
+})
+test('[spec: music/federated] independent provider ids, pagination and source selection', async () => {
+  const feed = await (await call('/api?t=music&q=test&quality=standard')).text()
+  expect([...feed.matchAll(/<guid[^>]+>([^<]+)/g)].map((m) => m[1])).toEqual([
+    'netease:track:42:standard',
+    'qqmusic:track:42:standard',
+    'kuwo:track:42:standard',
+  ])
+  expect(feed).toContain('name="durationms" value="123000"')
+  const filtered = await (await call('/api?t=search&q=test&source=kuwo')).text()
+  expect(filtered).toContain('Kuwo Song')
+  expect(filtered).not.toContain('QQ Song')
+  expect(filtered).not.toContain('FLAC')
+  const page = await (await call('/api?t=music&q=test&quality=standard&offset=1&limit=1')).text()
+  expect(page).toContain('QQ Song')
+  expect(page).toContain('offset="1" total="3"')
+  expect(page.match(/<item>/g)).toHaveLength(1)
+  expect((await call('/api?t=music&q=test&source=unknown')).status).toBe(400)
+})
+test('[spec: music/federated] report a partial outage and refuse an entirely failed search', async () => {
+  provider.qq.mockRejectedValueOnce(new Error('secret'))
+  const response = await call('/api?t=music&q=test')
+  expect(response.headers.get('X-Failed-Sources')).toBe('qqmusic')
+  const feed = await response.text()
+  expect(feed).toContain('Kuwo Song')
+  expect(feed).not.toContain('secret')
+  provider.kuwo.mockRejectedValueOnce(new Error('outage'))
+  expect((await call('/api?t=music&q=test&source=kuwo')).status).toBe(502)
 })
 test('[spec: music/admin] issue API access without granting account import', async () => {
   const cookie = `__Host-index=${await seal({ env } as C, 'owner', { name: 'Owner', sub: 'owner', exp: Date.now() / 1000 + 600 })}`
   const { key } = (await (await call('/admin/keys', {}, '', cookie)).json()) as { key: string }
   expect((await call('/api?t=caps', undefined, key)).status).toBe(200)
-  expect((await call('/v1/netease/import', { account: [] }, key)).status).toBe(403)
+  expect((await call('/admin/sources/netease/import', { account: [] }, key)).status).toBe(401)
   expect((await call('/admin/search?q=music', undefined, '', cookie)).status).toBe(200)
   expect(await (await call('/admin/keys', undefined, '', cookie)).text()).toContain(key.slice(0, 10))
 })
@@ -120,21 +163,25 @@ test('[spec: music/admin] issue API access without granting account import', asy
 test('[spec: music/admin] start PKCE with Workers-compatible redirect handling', async () => {
   const fetcher = vi
     .spyOn(globalThis, 'fetch')
-    .mockResolvedValue(Response.json({ issuer: origin, authorization_endpoint: origin + '/authorize' }))
+    .mockResolvedValue(Response.json({ issuer: origin, authorization_endpoint: `${origin}/authorize` }))
   try {
     const response = await call('/auth/login')
     expect(response.status).toBe(302)
     expect(response.headers.get('location')).toContain('code_challenge_method=S256')
-    expect(fetcher).toHaveBeenCalledWith(origin + '/.well-known/openid-configuration', { redirect: 'manual' })
+    expect(fetcher).toHaveBeenCalledWith(`${origin}/.well-known/openid-configuration`, { redirect: 'manual' })
   } finally {
     fetcher.mockRestore()
   }
 })
 
 test('[spec: music/selection] fresh grant selects lossless and keeps platform URL private', async () => {
-  const cookie =
-    '__Host-index=' + (await seal({ env } as C, 'owner', { name: 'Owner', sub: 'owner', exp: Date.now() / 1000 + 600 }))
-  const input = { source: 'netease', trackId: '42', quality: 'lossless' }
+  const cookie = `__Host-index=${await seal({ env } as C, 'owner', { name: 'Owner', sub: 'owner', exp: Date.now() / 1000 + 600 })}`
+  const results = (await (await call('/admin/search?q=test&source=netease', undefined, '', cookie)).json()) as {
+    items: { url: string }[]
+  }
+  const token = new URL(results.items[0].url).pathname.slice('/dl/'.length)
+  const input = { token, quality: 'lossless' }
+  expect((await call('/admin/tracks', { ...input, token: 'bad' }, '', cookie)).status).toBe(401)
   expect((await call('/admin/tracks', input)).status).toBe(401)
   const response = await call('/admin/tracks', input, '', cookie)
   expect(response.status).toBe(200)
@@ -148,4 +195,25 @@ test('[spec: music/selection] fresh grant selects lossless and keeps platform UR
   } finally {
     fetcher.mockRestore()
   }
+})
+
+test('[spec: music/federated] each enclosure pins the provider, song and album for tagging', async () => {
+  const feed = await (await call('/api?t=music&q=test&quality=standard')).text()
+  const urls = [...feed.matchAll(/enclosure url="([^"]+)"/g)].map((m) => new URL(m[1]))
+  expect(urls).toHaveLength(3)
+  const tickets = await Promise.all(
+    urls.map((url) =>
+      open<{ id: string; input: { trackId: string }; tags: { album: string } }>(
+        { env } as C,
+        'track',
+        url.pathname.slice(4),
+      ),
+    ),
+  )
+  expect(tickets.map((t) => [t.id, t.input.trackId])).toEqual([
+    ['netease', '42'],
+    ['qqmusic', '42'],
+    ['kuwo', '42'],
+  ])
+  expect(tickets[1].tags.album).toBe('Album')
 })

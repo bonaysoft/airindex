@@ -3,8 +3,9 @@ import { HTTPException } from 'hono/http-exception'
 import { z } from 'zod'
 import { identity } from '../shared/identity'
 import { type C, open, seal } from './auth'
-import { type ResolvedMusicResource, type SearchTrack, search } from './providers'
-import { read, session } from './sources'
+import type { ResolvedMusicResource, SearchTrack } from './providers'
+import { matches } from './search'
+import { session } from './sources'
 import { buildMusicFileTags, type MusicFileTags, prepareMusicFile, supportsMusicFileTagging } from './tags'
 import { fetchNeteaseMusicCover } from './tags/cover-loader'
 export const track = z.object({
@@ -26,16 +27,24 @@ async function link(c: C, data: Omit<Ticket, 'exp'>) {
   const token = await seal(c, 'track', { ...data, exp: Date.now() + 900000 })
   return new URL(`/dl/${token}`, c.req.url).href
 }
-export async function resolve(c: C, id: string, input: Track, title?: string) {
-  const { provider, generation } = await session(c, id)
-  const resource = await provider.resolve(input)
-  return { ...resource, headers: {}, url: await link(c, { id, input, generation, resource, title }) }
-}
-export async function download(c: C) {
-  const ticket = await open<Ticket>(c, 'track', c.req.param('token') ?? '')
+async function authorized(c: C, token: string) {
+  const ticket = await open<Ticket>(c, 'track', token)
   if (ticket.exp <= Date.now()) throw new HTTPException(410)
   const { provider, generation } = await session(c, ticket.id)
   if (generation !== ticket.generation) throw new HTTPException(410)
+  return { ticket, provider }
+}
+
+const selection = z.object({ token: z.string().min(1).max(16000), quality: track.shape.quality }).strict()
+export async function resolve(c: C) {
+  const { token, quality } = selection.parse(await c.req.json())
+  const { provider, ticket } = await authorized(c, token)
+  const input = { ...ticket.input, quality }
+  const resource = await provider.resolve(input)
+  return c.json({ quality: resource.quality, url: await link(c, { ...ticket, input, resource }) })
+}
+export async function download(c: C) {
+  const { provider, ticket } = await authorized(c, c.req.param('token') ?? '')
   const r = ticket.resource ?? (await provider.resolve(ticket.input))
   const tags = ticket.tags && supportsMusicFileTagging(r.extension) ? ticket.tags : null
   const h = new Headers({
@@ -80,34 +89,27 @@ async function tagged(audio: Response, extension: string, tags: MusicFileTags, h
 }
 const QUALITIES = { lossless: 'FLAC', exhigh: 'MP3 320', standard: 'MP3' } as const
 type Offered = keyof typeof QUALITIES
-async function matches(c: C) {
-  const q = ['artist', 'album', 'q', 'track']
-    .map((k) => c.req.query(k))
-    .filter(Boolean)
-    .join(' ')
-    .trim()
-  if (!q || q.length > 160) throw new HTTPException(400)
-  const { account, generation } = await read(c, 'netease')
-  return { generation, tracks: await search(account, q) }
-}
-function trackLink(c: C, generation: string, t: SearchTrack, quality: Track['quality']) {
+function trackLink(c: C, source: string, generation: string, t: SearchTrack, quality: Track['quality']) {
+  const tags = buildMusicFileTags({ ...t, release: t.release ?? null, coverUrl: t.coverUrl ?? null })
+  if (!t.release && t.album) tags.album = t.album
   return link(c, {
-    id: 'netease',
+    id: source,
     generation,
     title: t.title,
-    tags: buildMusicFileTags(t),
+    tags,
     input: { trackId: t.id, quality, durationMs: t.durationMs },
   })
 }
 export async function find(c: C) {
-  const { generation, tracks } = await matches(c)
+  const { hits, failed } = await matches(c)
   const quality = track.shape.quality.parse(c.req.query('quality'))
-  return Promise.all(
-    tracks.map(async (t) => {
+  const items = await Promise.all(
+    hits.map(async ({ source, generation, track: t }) => {
       const { coverUrl, release, ...listed } = t
-      return { ...listed, source: 'netease', url: await trackLink(c, generation, t, quality) }
+      return { ...listed, source, url: await trackLink(c, source, generation, t, quality) }
     }),
   )
+  return { items, failed }
 }
 const xml = new XMLBuilder({ ignoreAttributes: false, suppressEmptyNode: true })
 const attribute = (name: string, value: string) => ({ '@_name': name, '@_value': value })
@@ -118,8 +120,11 @@ export async function index(c: C) {
       xml.build({
         caps: {
           searching: {
-            search: { '@_available': 'yes', '@_supportedParams': 'q' },
-            'music-search': { '@_available': 'yes', '@_supportedParams': 'q,artist,album,track' },
+            search: { '@_available': 'yes', '@_supportedParams': 'q,source,quality,limit,offset' },
+            'music-search': {
+              '@_available': 'yes',
+              '@_supportedParams': 'q,artist,album,track,source,quality,limit,offset',
+            },
           },
           categories: { category: { '@_id': 3000, '@_name': 'Audio' } },
         },
@@ -132,30 +137,38 @@ export async function index(c: C) {
   const qualities: Offered[] = asked
     ? [z.enum(['lossless', 'exhigh', 'standard']).parse(asked)]
     : ['lossless', 'exhigh', 'standard']
-  const { generation, tracks } = await matches(c)
+  const limit = z.coerce.number().int().min(1).max(300).default(100).parse(c.req.query('limit'))
+  const offset = z.coerce.number().int().nonnegative().default(0).parse(c.req.query('offset'))
+  const { hits, failed } = await matches(c)
+  if (failed.length) c.header('X-Failed-Sources', failed.join(','))
+  const releases = hits.flatMap((hit) =>
+    qualities.filter((q) => hit.source !== 'kuwo' || q === 'standard').map((quality) => ({ ...hit, quality })),
+  )
   const items = await Promise.all(
-    tracks.flatMap((v) =>
-      qualities.map(async (quality) => ({
-        title: `${[v.artists.join(', '), v.title].filter(Boolean).join(' - ')} [${QUALITIES[quality]}]`,
-        guid: { '@_isPermaLink': 'false', '#text': `${identity('netease', v.id)}:${quality}` },
-        enclosure: {
-          '@_url': await trackLink(c, generation, v, quality),
-          '@_type': quality === 'lossless' ? 'audio/flac' : 'audio/mpeg',
-        },
-        'torznab:attr': [
-          attribute('category', '3000'),
-          attribute('protocol', 'http'),
-          attribute('artist', v.artists.join(', ')),
-          attribute('album', v.album ?? ''),
-          attribute('quality', quality),
-        ],
-      })),
-    ),
+    releases.slice(offset, offset + limit).map(async ({ track: v, source, generation, quality }) => ({
+      title: `${[v.artists.join(', '), v.title].filter(Boolean).join(' - ')} [${QUALITIES[quality]}]`,
+      guid: { '@_isPermaLink': 'false', '#text': `${identity(source, v.id)}:${quality}` },
+      enclosure: {
+        '@_url': await trackLink(c, source, generation, v, quality),
+        '@_type': quality === 'lossless' ? 'audio/flac' : 'audio/mpeg',
+      },
+      'torznab:attr': [
+        attribute('category', '3000'),
+        attribute('protocol', 'http'),
+        attribute('source', source),
+        attribute('track', v.title),
+        ...v.artists.map((artist) => attribute('artist', artist)),
+        ...(v.durationMs ? [attribute('durationms', String(v.durationMs))] : []),
+        attribute('album', v.album ?? ''),
+        attribute('quality', quality),
+      ],
+    })),
   )
   const channel = {
     title: 'Music',
     link: new URL('/', c.req.url).href,
     description: 'Music search',
+    'torznab:response': { '@_offset': offset, '@_total': releases.length },
     item: items,
   }
   return c.body(

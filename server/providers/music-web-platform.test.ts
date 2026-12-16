@@ -141,7 +141,7 @@ describe('Music source web sessions', () => {
     expect(musicWebAudioUrl('https://example.test.other.test/song.mp3', ['example.test'])).toBeNull()
   })
 
-  it('checks the source account and records availability per song without trying unconfigured profiles', async () => {
+  it('checks the source account and only resolves authorized recordings', async () => {
     const resolveFull = vi.fn(async (_account: unknown, trackId: string) => {
       if (trackId !== 'song-1') throw webMusicUnavailable('provider_unavailable', 'Not served.')
       return {
@@ -157,24 +157,21 @@ describe('Music source web sessions', () => {
     const platform = musicWebPlatform('example', 'Example', auth, resolveFull)
     const expired = platform.open({ ...KUWO_ACCOUNT, expiresAt: 1 })
     await expect(expired.account()).resolves.toBeNull()
-    await expect(expired.checkTrackAvailability(['song-1'])).resolves.toMatchObject({
-      interrupted: { reason: 'authentication_required' },
+    await expect(expired.resolve({ trackId: 'song-1', quality: 'standard' })).rejects.toMatchObject({
+      availability: { reason: 'authentication_required' },
     })
     expect(resolveFull).not.toHaveBeenCalled()
     const session = platform.open(KUWO_ACCOUNT)
     expect(await session.account()).toMatchObject({ externalAccountId: '42' })
-    expect(await session.findProfile('42')).toEqual([])
-    expect(await session.listPlaylists('42')).toEqual([])
-    expect(await session.listTracks('42')).toEqual([])
-    expect(await session.getReleases(['42'])).toEqual([])
     await expect(session.resolve({ trackId: 'song-1', quality: 'lossless' })).rejects.toMatchObject({
       availability: { reason: 'provider_unavailable' },
     })
-    const checked = await session.checkTrackAvailability(['song-1', 'song-1', 'unknown'])
-    expect(checked.interrupted).toBeNull()
-    expect(checked.results.size).toBe(2)
-    expect(checked.results.get('song-1')?.status).toBe('available')
-    expect(checked.results.get('unknown')?.reason).toBe('provider_unavailable')
+    await expect(session.resolve({ trackId: 'song-1', quality: 'standard' })).resolves.toMatchObject({
+      extension: 'mp3',
+    })
+    await expect(session.resolve({ trackId: 'unknown', quality: 'standard' })).rejects.toMatchObject({
+      availability: { reason: 'provider_unavailable' },
+    })
     expect(resolveFull).toHaveBeenCalledTimes(2)
   })
 })

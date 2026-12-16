@@ -8,16 +8,6 @@ export interface NeteaseProfile {
   avatarUrl?: string
 }
 
-export interface NeteasePlaylist {
-  id?: number
-  name?: string
-  description?: string | null
-  coverImgUrl?: string
-  trackCount?: number
-  updateTime?: number
-  creator?: { nickname?: string }
-}
-
 export interface NeteaseSong {
   id?: number
   name?: string
@@ -26,17 +16,6 @@ export interface NeteaseSong {
   cd?: string | number
   ar?: NeteaseArtist[]
   al?: { id?: number; name?: string; picUrl?: string }
-}
-
-export interface NeteaseAlbum {
-  id?: number
-  name?: string
-  type?: string
-  subType?: string
-  publishTime?: number
-  picUrl?: string
-  artist?: NeteaseArtist
-  artists?: NeteaseArtist[]
 }
 
 export interface NeteasePlaybackResource {

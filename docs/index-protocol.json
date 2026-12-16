@@ -1,27 +1,24 @@
 {
   "openapi": "3.1.0",
   "info": {
-    "title": "Music index service",
-    "version": "1.0.0"
+    "title": "Music index",
+    "version": "2.0.0"
   },
   "paths": {
     "/api": {
       "get": {
         "operationId": "getFeed",
-        "summary": "Discover capabilities or search for recordings",
+        "summary": "Discover capabilities or search for music",
         "tags": [
           "Torznab"
         ],
-        "description": "t=caps returns capabilities. t=music and t=search return RSS audio enclosures for HTTP clients. Supply artist, album, q or track. Joined terms must contain 1–160 characters. A numeric NetEase ID or netease:track:<id> by itself performs exact lookup. Signed audio links expire after 15 minutes.",
+        "description": "t=caps advertises capabilities. Use t=music or t=search with q or a combination of artist, album and track (1–160 characters). Each item identifies one source, recording and requested quality. Follow enclosure.url to download. A partial response names failed catalogues in X-Failed-Sources.",
         "security": [
           {
             "clientKey": []
           },
           {
             "queryKey": []
-          },
-          {
-            "bridgeKey": []
           }
         ],
         "parameters": [
@@ -37,6 +34,14 @@
               ]
             },
             "required": true
+          },
+          {
+            "name": "q",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            },
+            "required": false
           },
           {
             "name": "artist",
@@ -55,14 +60,6 @@
             "required": false
           },
           {
-            "name": "q",
-            "in": "query",
-            "schema": {
-              "type": "string"
-            },
-            "required": false
-          },
-          {
             "name": "track",
             "in": "query",
             "schema": {
@@ -71,30 +68,66 @@
             "required": false
           },
           {
+            "name": "source",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "netease",
+                "qqmusic",
+                "kuwo"
+              ]
+            },
+            "required": false
+          },
+          {
             "name": "quality",
             "in": "query",
             "schema": {
-              "default": "standard",
               "type": "string",
               "enum": [
                 "standard",
                 "exhigh",
-                "lossless",
-                "hires"
+                "lossless"
               ]
+            },
+            "required": false
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "default": 0
+            },
+            "required": false
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 300,
+              "default": 100
             },
             "required": false
           }
         ],
         "responses": {
           "200": {
-            "description": "Capabilities or RSS feed",
+            "description": "Capabilities or audio releases",
             "headers": {
               "Request-Id": {
                 "schema": {
                   "type": "string"
-                },
-                "description": "Server request identifier."
+                }
+              },
+              "X-Failed-Sources": {
+                "schema": {
+                  "type": "string"
+                }
               }
             },
             "content": {
@@ -111,29 +144,186 @@
             }
           },
           "400": {
-            "$ref": "#/components/responses/Error400"
+            "description": "Request failed",
+            "headers": {
+              "Request-Id": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "type",
+                    "title",
+                    "status",
+                    "detail",
+                    "instance"
+                  ],
+                  "properties": {
+                    "type": {
+                      "type": "string"
+                    },
+                    "title": {
+                      "type": "string"
+                    },
+                    "status": {
+                      "type": "integer"
+                    },
+                    "detail": {
+                      "type": "string"
+                    },
+                    "instance": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
           },
           "401": {
-            "$ref": "#/components/responses/Error401"
+            "description": "Request failed",
+            "headers": {
+              "Request-Id": {
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "WWW-Authenticate": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "type",
+                    "title",
+                    "status",
+                    "detail",
+                    "instance"
+                  ],
+                  "properties": {
+                    "type": {
+                      "type": "string"
+                    },
+                    "title": {
+                      "type": "string"
+                    },
+                    "status": {
+                      "type": "integer"
+                    },
+                    "detail": {
+                      "type": "string"
+                    },
+                    "instance": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
           },
           "502": {
-            "$ref": "#/components/responses/Error502"
+            "description": "Request failed",
+            "headers": {
+              "Request-Id": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "type",
+                    "title",
+                    "status",
+                    "detail",
+                    "instance"
+                  ],
+                  "properties": {
+                    "type": {
+                      "type": "string"
+                    },
+                    "title": {
+                      "type": "string"
+                    },
+                    "status": {
+                      "type": "integer"
+                    },
+                    "detail": {
+                      "type": "string"
+                    },
+                    "instance": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
           },
           "503": {
-            "$ref": "#/components/responses/Error503"
+            "description": "Request failed",
+            "headers": {
+              "Request-Id": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "type",
+                    "title",
+                    "status",
+                    "detail",
+                    "instance"
+                  ],
+                  "properties": {
+                    "type": {
+                      "type": "string"
+                    },
+                    "title": {
+                      "type": "string"
+                    },
+                    "status": {
+                      "type": "integer"
+                    },
+                    "detail": {
+                      "type": "string"
+                    },
+                    "instance": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
           }
         }
       }
     },
     "/dl/{token}": {
       "get": {
+        "security": [],
         "operationId": "getAudio",
-        "summary": "Fetch a signed full recording",
+        "summary": "Fetch an authorized recording",
         "tags": [
           "Delivery"
         ],
-        "description": "The opaque path token authorizes the request. Keep the complete URL private. No additional key is required. Reissue after 15 minutes or a source connection change.",
-        "security": [],
+        "description": "Treat the entire signed URL as a secret. Refresh by searching again after 15 minutes or a provider account change. Tagged files are served in full.",
         "parameters": [
           {
             "name": "token",
@@ -154,13 +344,12 @@
         ],
         "responses": {
           "200": {
-            "description": "Complete recording",
+            "description": "Full recording",
             "headers": {
               "Request-Id": {
                 "schema": {
                   "type": "string"
-                },
-                "description": "Server request identifier."
+                }
               },
               "Content-Disposition": {
                 "schema": {
@@ -189,8 +378,7 @@
               "Request-Id": {
                 "schema": {
                   "type": "string"
-                },
-                "description": "Server request identifier."
+                }
               },
               "Content-Disposition": {
                 "schema": {
@@ -219,1181 +407,296 @@
             }
           },
           "401": {
-            "$ref": "#/components/responses/Error401"
+            "description": "Request failed",
+            "headers": {
+              "Request-Id": {
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "WWW-Authenticate": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "type",
+                    "title",
+                    "status",
+                    "detail",
+                    "instance"
+                  ],
+                  "properties": {
+                    "type": {
+                      "type": "string"
+                    },
+                    "title": {
+                      "type": "string"
+                    },
+                    "status": {
+                      "type": "integer"
+                    },
+                    "detail": {
+                      "type": "string"
+                    },
+                    "instance": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
           },
           "404": {
-            "$ref": "#/components/responses/Error404"
+            "description": "Request failed",
+            "headers": {
+              "Request-Id": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "type",
+                    "title",
+                    "status",
+                    "detail",
+                    "instance"
+                  ],
+                  "properties": {
+                    "type": {
+                      "type": "string"
+                    },
+                    "title": {
+                      "type": "string"
+                    },
+                    "status": {
+                      "type": "integer"
+                    },
+                    "detail": {
+                      "type": "string"
+                    },
+                    "instance": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
           },
           "409": {
-            "$ref": "#/components/responses/Error409"
+            "description": "Request failed",
+            "headers": {
+              "Request-Id": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "type",
+                    "title",
+                    "status",
+                    "detail",
+                    "instance"
+                  ],
+                  "properties": {
+                    "type": {
+                      "type": "string"
+                    },
+                    "title": {
+                      "type": "string"
+                    },
+                    "status": {
+                      "type": "integer"
+                    },
+                    "detail": {
+                      "type": "string"
+                    },
+                    "instance": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
           },
           "410": {
-            "$ref": "#/components/responses/Error410"
+            "description": "Request failed",
+            "headers": {
+              "Request-Id": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "type",
+                    "title",
+                    "status",
+                    "detail",
+                    "instance"
+                  ],
+                  "properties": {
+                    "type": {
+                      "type": "string"
+                    },
+                    "title": {
+                      "type": "string"
+                    },
+                    "status": {
+                      "type": "integer"
+                    },
+                    "detail": {
+                      "type": "string"
+                    },
+                    "instance": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
           },
           "416": {
-            "$ref": "#/components/responses/Error416"
-          },
-          "502": {
-            "$ref": "#/components/responses/Error502"
-          }
-        }
-      }
-    },
-    "/v1/sources": {
-      "get": {
-        "operationId": "listSources",
-        "deprecated": true,
-        "summary": "Inspect configured providers and supported features",
-        "tags": [
-          "Music"
-        ],
-        "security": [
-          {
-            "clientKey": []
-          },
-          {
-            "queryKey": []
-          },
-          {
-            "bridgeKey": []
-          }
-        ],
-        "parameters": [],
-        "responses": {
-          "200": {
-            "description": "Successful response",
+            "description": "Request failed",
             "headers": {
               "Request-Id": {
                 "schema": {
                   "type": "string"
-                },
-                "description": "Server request identifier."
-              }
-            },
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Sources"
                 }
               }
-            }
-          },
-          "401": {
-            "$ref": "#/components/responses/Error401"
-          },
-          "502": {
-            "$ref": "#/components/responses/Error502"
-          }
-        }
-      }
-    },
-    "/v1/search": {
-      "get": {
-        "operationId": "listRecordings",
-        "deprecated": true,
-        "summary": "Search NetEase recordings",
-        "tags": [
-          "Music"
-        ],
-        "description": "Supply artist, album, q or track. Joined terms must contain 1–160 characters. A numeric NetEase ID or netease:track:<id> by itself performs exact lookup. Signed audio links expire after 15 minutes.",
-        "security": [
-          {
-            "clientKey": []
-          },
-          {
-            "queryKey": []
-          },
-          {
-            "bridgeKey": []
-          }
-        ],
-        "parameters": [
-          {
-            "name": "artist",
-            "in": "query",
-            "schema": {
-              "type": "string"
-            },
-            "required": false
-          },
-          {
-            "name": "album",
-            "in": "query",
-            "schema": {
-              "type": "string"
-            },
-            "required": false
-          },
-          {
-            "name": "q",
-            "in": "query",
-            "schema": {
-              "type": "string"
-            },
-            "required": false
-          },
-          {
-            "name": "track",
-            "in": "query",
-            "schema": {
-              "type": "string"
-            },
-            "required": false
-          },
-          {
-            "name": "quality",
-            "in": "query",
-            "schema": {
-              "default": "standard",
-              "type": "string",
-              "enum": [
-                "standard",
-                "exhigh",
-                "lossless",
-                "hires"
-              ]
-            },
-            "required": false
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Successful response",
-            "headers": {
-              "Request-Id": {
-                "schema": {
-                  "type": "string"
-                },
-                "description": "Server request identifier."
-              }
             },
             "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/SearchResults"
-                }
-              }
-            }
-          },
-          "400": {
-            "$ref": "#/components/responses/Error400"
-          },
-          "401": {
-            "$ref": "#/components/responses/Error401"
-          },
-          "502": {
-            "$ref": "#/components/responses/Error502"
-          },
-          "503": {
-            "$ref": "#/components/responses/Error503"
-          }
-        }
-      }
-    },
-    "/v1/{id}/import": {
-      "post": {
-        "operationId": "createAccountImport",
-        "deprecated": true,
-        "summary": "Import a provider account once",
-        "tags": [
-          "Music"
-        ],
-        "description": "The service key is required. An existing connection is returned unchanged. Optional proxy applies only to QQ Music.",
-        "security": [
-          {
-            "bridgeKey": []
-          }
-        ],
-        "parameters": [
-          {
-            "name": "id",
-            "in": "path",
-            "schema": {
-              "type": "string",
-              "enum": [
-                "netease",
-                "qqmusic",
-                "kuwo"
-              ]
-            },
-            "required": true
-          }
-        ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "type": "object",
-                "properties": {
-                  "account": {
-                    "$ref": "#/components/schemas/ProviderCredentials"
-                  },
-                  "proxy": {
-                    "anyOf": [
-                      {
-                        "type": "string"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ],
-                    "writeOnly": true
-                  }
-                },
-                "required": [
-                  "account"
-                ]
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": "Successful response",
-            "headers": {
-              "Request-Id": {
-                "schema": {
-                  "type": "string"
-                },
-                "description": "Server request identifier."
-              }
-            },
-            "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
                   "type": "object",
-                  "properties": {
-                    "account": {
-                      "anyOf": [
-                        {
-                          "$ref": "#/components/schemas/ConnectedMusicAccount"
-                        },
-                        {
-                          "type": "null"
-                        }
-                      ]
-                    }
-                  },
                   "required": [
-                    "account"
-                  ]
-                }
-              }
-            }
-          },
-          "400": {
-            "$ref": "#/components/responses/Error400"
-          },
-          "401": {
-            "$ref": "#/components/responses/Error401"
-          },
-          "403": {
-            "$ref": "#/components/responses/Error403"
-          },
-          "404": {
-            "$ref": "#/components/responses/Error404"
-          },
-          "409": {
-            "$ref": "#/components/responses/Error409"
-          },
-          "413": {
-            "$ref": "#/components/responses/Error413"
-          },
-          "502": {
-            "$ref": "#/components/responses/Error502"
-          },
-          "503": {
-            "$ref": "#/components/responses/Error503"
-          }
-        }
-      }
-    },
-    "/v1/{id}/auth": {
-      "post": {
-        "operationId": "createProviderLogin",
-        "deprecated": true,
-        "summary": "Begin or continue a provider sign-in",
-        "tags": [
-          "Music"
-        ],
-        "description": "Send {\"method\":\"qr\"} to start. Keep the opaque state confidential. Use the latest state with action poll for QR or the form action and input for a form. Stop on expired, failed or connected.",
-        "security": [
-          {
-            "bridgeKey": []
-          }
-        ],
-        "parameters": [
-          {
-            "name": "id",
-            "in": "path",
-            "schema": {
-              "type": "string",
-              "enum": [
-                "netease",
-                "qqmusic",
-                "kuwo"
-              ]
-            },
-            "required": true
-          }
-        ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/LoginRequest"
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": "Successful response",
-            "headers": {
-              "Request-Id": {
-                "schema": {
-                  "type": "string"
-                },
-                "description": "Server request identifier."
-              }
-            },
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/LoginResult"
-                }
-              }
-            }
-          },
-          "400": {
-            "$ref": "#/components/responses/Error400"
-          },
-          "401": {
-            "$ref": "#/components/responses/Error401"
-          },
-          "403": {
-            "$ref": "#/components/responses/Error403"
-          },
-          "404": {
-            "$ref": "#/components/responses/Error404"
-          },
-          "409": {
-            "$ref": "#/components/responses/Error409"
-          },
-          "413": {
-            "$ref": "#/components/responses/Error413"
-          },
-          "502": {
-            "$ref": "#/components/responses/Error502"
-          },
-          "503": {
-            "$ref": "#/components/responses/Error503"
-          }
-        }
-      }
-    },
-    "/v1/{id}/resolve": {
-      "post": {
-        "operationId": "createDownload",
-        "deprecated": true,
-        "summary": "Resolve an authorized full recording",
-        "tags": [
-          "Music"
-        ],
-        "description": "Use a provider track ID and requested quality. The returned quality can differ. Fetch the signed URL within 15 minutes. Credentials stay on the service.",
-        "security": [
-          {
-            "clientKey": []
-          },
-          {
-            "queryKey": []
-          },
-          {
-            "bridgeKey": []
-          }
-        ],
-        "parameters": [
-          {
-            "name": "id",
-            "in": "path",
-            "schema": {
-              "type": "string",
-              "enum": [
-                "netease",
-                "qqmusic",
-                "kuwo"
-              ]
-            },
-            "required": true
-          }
-        ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/TrackRequest"
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": "Successful response",
-            "headers": {
-              "Request-Id": {
-                "schema": {
-                  "type": "string"
-                },
-                "description": "Server request identifier."
-              }
-            },
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ResolvedTrack"
-                }
-              }
-            }
-          },
-          "400": {
-            "$ref": "#/components/responses/Error400"
-          },
-          "401": {
-            "$ref": "#/components/responses/Error401"
-          },
-          "404": {
-            "$ref": "#/components/responses/Error404"
-          },
-          "409": {
-            "$ref": "#/components/responses/Error409"
-          },
-          "413": {
-            "$ref": "#/components/responses/Error413"
-          },
-          "502": {
-            "$ref": "#/components/responses/Error502"
-          },
-          "503": {
-            "$ref": "#/components/responses/Error503"
-          }
-        }
-      }
-    },
-    "/v1/{id}/account": {
-      "post": {
-        "operationId": "getAccount",
-        "deprecated": true,
-        "summary": "Read the connected profile",
-        "tags": [
-          "Music"
-        ],
-        "description": "Send an empty JSON object. The result may be null.",
-        "security": [
-          {
-            "clientKey": []
-          },
-          {
-            "queryKey": []
-          },
-          {
-            "bridgeKey": []
-          }
-        ],
-        "parameters": [
-          {
-            "name": "id",
-            "in": "path",
-            "schema": {
-              "type": "string",
-              "enum": [
-                "netease",
-                "qqmusic",
-                "kuwo"
-              ]
-            },
-            "required": true
-          }
-        ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "type": "object",
-                "properties": {},
-                "required": []
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": "Successful response",
-            "headers": {
-              "Request-Id": {
-                "schema": {
-                  "type": "string"
-                },
-                "description": "Server request identifier."
-              }
-            },
-            "content": {
-              "application/json": {
-                "schema": {
-                  "anyOf": [
-                    {
-                      "$ref": "#/components/schemas/ConnectedMusicAccount"
+                    "type",
+                    "title",
+                    "status",
+                    "detail",
+                    "instance"
+                  ],
+                  "properties": {
+                    "type": {
+                      "type": "string"
                     },
-                    {
-                      "type": "null"
-                    }
-                  ]
-                }
-              }
-            }
-          },
-          "400": {
-            "$ref": "#/components/responses/Error400"
-          },
-          "401": {
-            "$ref": "#/components/responses/Error401"
-          },
-          "404": {
-            "$ref": "#/components/responses/Error404"
-          },
-          "409": {
-            "$ref": "#/components/responses/Error409"
-          },
-          "413": {
-            "$ref": "#/components/responses/Error413"
-          },
-          "502": {
-            "$ref": "#/components/responses/Error502"
-          },
-          "503": {
-            "$ref": "#/components/responses/Error503"
-          }
-        }
-      }
-    },
-    "/v1/{id}/membership": {
-      "post": {
-        "operationId": "getMembershipExpiry",
-        "deprecated": true,
-        "summary": "Check whether membership has expired",
-        "tags": [
-          "Music"
-        ],
-        "description": "True indicates expiry. False is also returned for providers without this check.",
-        "security": [
-          {
-            "clientKey": []
-          },
-          {
-            "queryKey": []
-          },
-          {
-            "bridgeKey": []
-          }
-        ],
-        "parameters": [
-          {
-            "name": "id",
-            "in": "path",
-            "schema": {
-              "type": "string",
-              "enum": [
-                "netease",
-                "qqmusic",
-                "kuwo"
-              ]
-            },
-            "required": true
-          }
-        ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "type": "object",
-                "properties": {},
-                "required": []
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": "Successful response",
-            "headers": {
-              "Request-Id": {
-                "schema": {
-                  "type": "string"
-                },
-                "description": "Server request identifier."
-              }
-            },
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "boolean"
-                }
-              }
-            }
-          },
-          "400": {
-            "$ref": "#/components/responses/Error400"
-          },
-          "401": {
-            "$ref": "#/components/responses/Error401"
-          },
-          "404": {
-            "$ref": "#/components/responses/Error404"
-          },
-          "409": {
-            "$ref": "#/components/responses/Error409"
-          },
-          "413": {
-            "$ref": "#/components/responses/Error413"
-          },
-          "502": {
-            "$ref": "#/components/responses/Error502"
-          },
-          "503": {
-            "$ref": "#/components/responses/Error503"
-          }
-        }
-      }
-    },
-    "/v1/{id}/profiles": {
-      "post": {
-        "operationId": "listProfiles",
-        "deprecated": true,
-        "summary": "Find public profiles",
-        "tags": [
-          "Music"
-        ],
-        "description": "Requires the profiles capability.",
-        "security": [
-          {
-            "clientKey": []
-          },
-          {
-            "queryKey": []
-          },
-          {
-            "bridgeKey": []
-          }
-        ],
-        "parameters": [
-          {
-            "name": "id",
-            "in": "path",
-            "schema": {
-              "type": "string",
-              "enum": [
-                "netease",
-                "qqmusic",
-                "kuwo"
-              ]
-            },
-            "required": true
-          }
-        ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "type": "object",
-                "properties": {
-                  "input": {
-                    "type": "string",
-                    "minLength": 1,
-                    "maxLength": 512
-                  }
-                },
-                "required": [
-                  "input"
-                ]
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": "Successful response",
-            "headers": {
-              "Request-Id": {
-                "schema": {
-                  "type": "string"
-                },
-                "description": "Server request identifier."
-              }
-            },
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "array",
-                  "items": {
-                    "$ref": "#/components/schemas/ConnectedMusicAccount"
-                  }
-                }
-              }
-            }
-          },
-          "400": {
-            "$ref": "#/components/responses/Error400"
-          },
-          "401": {
-            "$ref": "#/components/responses/Error401"
-          },
-          "404": {
-            "$ref": "#/components/responses/Error404"
-          },
-          "409": {
-            "$ref": "#/components/responses/Error409"
-          },
-          "413": {
-            "$ref": "#/components/responses/Error413"
-          },
-          "502": {
-            "$ref": "#/components/responses/Error502"
-          },
-          "503": {
-            "$ref": "#/components/responses/Error503"
-          }
-        }
-      }
-    },
-    "/v1/{id}/playlists": {
-      "post": {
-        "operationId": "listPlaylists",
-        "deprecated": true,
-        "summary": "List playlists by profile",
-        "tags": [
-          "Music"
-        ],
-        "security": [
-          {
-            "clientKey": []
-          },
-          {
-            "queryKey": []
-          },
-          {
-            "bridgeKey": []
-          }
-        ],
-        "parameters": [
-          {
-            "name": "id",
-            "in": "path",
-            "schema": {
-              "type": "string",
-              "enum": [
-                "netease",
-                "qqmusic",
-                "kuwo"
-              ]
-            },
-            "required": true
-          }
-        ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "type": "object",
-                "properties": {
-                  "profileId": {
-                    "type": "string",
-                    "minLength": 1,
-                    "maxLength": 512
-                  }
-                },
-                "required": [
-                  "profileId"
-                ]
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": "Successful response",
-            "headers": {
-              "Request-Id": {
-                "schema": {
-                  "type": "string"
-                },
-                "description": "Server request identifier."
-              }
-            },
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "array",
-                  "items": {
-                    "$ref": "#/components/schemas/ImportedMusicPlaylist"
-                  }
-                }
-              }
-            }
-          },
-          "400": {
-            "$ref": "#/components/responses/Error400"
-          },
-          "401": {
-            "$ref": "#/components/responses/Error401"
-          },
-          "404": {
-            "$ref": "#/components/responses/Error404"
-          },
-          "409": {
-            "$ref": "#/components/responses/Error409"
-          },
-          "413": {
-            "$ref": "#/components/responses/Error413"
-          },
-          "502": {
-            "$ref": "#/components/responses/Error502"
-          },
-          "503": {
-            "$ref": "#/components/responses/Error503"
-          }
-        }
-      }
-    },
-    "/v1/{id}/tracks": {
-      "post": {
-        "operationId": "listPlaylistTracks",
-        "deprecated": true,
-        "summary": "List playlist recordings",
-        "tags": [
-          "Music"
-        ],
-        "security": [
-          {
-            "clientKey": []
-          },
-          {
-            "queryKey": []
-          },
-          {
-            "bridgeKey": []
-          }
-        ],
-        "parameters": [
-          {
-            "name": "id",
-            "in": "path",
-            "schema": {
-              "type": "string",
-              "enum": [
-                "netease",
-                "qqmusic",
-                "kuwo"
-              ]
-            },
-            "required": true
-          }
-        ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "type": "object",
-                "properties": {
-                  "playlistId": {
-                    "type": "string",
-                    "minLength": 1,
-                    "maxLength": 512
-                  }
-                },
-                "required": [
-                  "playlistId"
-                ]
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": "Successful response",
-            "headers": {
-              "Request-Id": {
-                "schema": {
-                  "type": "string"
-                },
-                "description": "Server request identifier."
-              }
-            },
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "array",
-                  "items": {
-                    "$ref": "#/components/schemas/ImportedMusicTrack"
-                  }
-                }
-              }
-            }
-          },
-          "400": {
-            "$ref": "#/components/responses/Error400"
-          },
-          "401": {
-            "$ref": "#/components/responses/Error401"
-          },
-          "404": {
-            "$ref": "#/components/responses/Error404"
-          },
-          "409": {
-            "$ref": "#/components/responses/Error409"
-          },
-          "413": {
-            "$ref": "#/components/responses/Error413"
-          },
-          "502": {
-            "$ref": "#/components/responses/Error502"
-          },
-          "503": {
-            "$ref": "#/components/responses/Error503"
-          }
-        }
-      }
-    },
-    "/v1/{id}/releases": {
-      "post": {
-        "operationId": "listReleases",
-        "deprecated": true,
-        "summary": "Read release details",
-        "tags": [
-          "Music"
-        ],
-        "security": [
-          {
-            "clientKey": []
-          },
-          {
-            "queryKey": []
-          },
-          {
-            "bridgeKey": []
-          }
-        ],
-        "parameters": [
-          {
-            "name": "id",
-            "in": "path",
-            "schema": {
-              "type": "string",
-              "enum": [
-                "netease",
-                "qqmusic",
-                "kuwo"
-              ]
-            },
-            "required": true
-          }
-        ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "type": "object",
-                "properties": {
-                  "releaseIds": {
-                    "maxItems": 500,
-                    "type": "array",
-                    "items": {
-                      "type": "string",
-                      "minLength": 1,
-                      "maxLength": 128
+                    "title": {
+                      "type": "string"
+                    },
+                    "status": {
+                      "type": "integer"
+                    },
+                    "detail": {
+                      "type": "string"
+                    },
+                    "instance": {
+                      "type": "string"
                     }
                   }
-                },
-                "required": [
-                  "releaseIds"
-                ]
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": "Successful response",
-            "headers": {
-              "Request-Id": {
-                "schema": {
-                  "type": "string"
-                },
-                "description": "Server request identifier."
-              }
-            },
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "array",
-                  "items": {
-                    "$ref": "#/components/schemas/ImportedMusicRelease"
-                  }
                 }
               }
             }
           },
-          "400": {
-            "$ref": "#/components/responses/Error400"
-          },
-          "401": {
-            "$ref": "#/components/responses/Error401"
-          },
-          "404": {
-            "$ref": "#/components/responses/Error404"
-          },
-          "409": {
-            "$ref": "#/components/responses/Error409"
-          },
-          "413": {
-            "$ref": "#/components/responses/Error413"
-          },
           "502": {
-            "$ref": "#/components/responses/Error502"
-          },
-          "503": {
-            "$ref": "#/components/responses/Error503"
-          }
-        }
-      }
-    },
-    "/v1/{id}/availability": {
-      "post": {
-        "operationId": "getAvailability",
-        "deprecated": true,
-        "summary": "Check which tracks are available",
-        "tags": [
-          "Music"
-        ],
-        "description": "Results are keyed by provider track ID. When a batch is interrupted, data can be partial.",
-        "security": [
-          {
-            "clientKey": []
-          },
-          {
-            "queryKey": []
-          },
-          {
-            "bridgeKey": []
-          }
-        ],
-        "parameters": [
-          {
-            "name": "id",
-            "in": "path",
-            "schema": {
-              "type": "string",
-              "enum": [
-                "netease",
-                "qqmusic",
-                "kuwo"
-              ]
-            },
-            "required": true
-          }
-        ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "type": "object",
-                "properties": {
-                  "trackIds": {
-                    "maxItems": 500,
-                    "type": "array",
-                    "items": {
-                      "type": "string",
-                      "minLength": 1,
-                      "maxLength": 128
-                    }
-                  }
-                },
-                "required": [
-                  "trackIds"
-                ]
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": "Successful response",
+            "description": "Request failed",
             "headers": {
               "Request-Id": {
                 "schema": {
                   "type": "string"
-                },
-                "description": "Server request identifier."
+                }
               }
             },
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
                   "type": "object",
-                  "properties": {
-                    "results": {
-                      "type": "object",
-                      "additionalProperties": {
-                        "$ref": "#/components/schemas/MusicTrackAvailabilityResult"
-                      }
-                    },
-                    "interrupted": {
-                      "anyOf": [
-                        {
-                          "$ref": "#/components/schemas/MusicAvailabilityInterruption"
-                        },
-                        {
-                          "type": "null"
-                        }
-                      ]
-                    }
-                  },
                   "required": [
-                    "results",
-                    "interrupted"
-                  ]
+                    "type",
+                    "title",
+                    "status",
+                    "detail",
+                    "instance"
+                  ],
+                  "properties": {
+                    "type": {
+                      "type": "string"
+                    },
+                    "title": {
+                      "type": "string"
+                    },
+                    "status": {
+                      "type": "integer"
+                    },
+                    "detail": {
+                      "type": "string"
+                    },
+                    "instance": {
+                      "type": "string"
+                    }
+                  }
                 }
               }
             }
           },
-          "400": {
-            "$ref": "#/components/responses/Error400"
-          },
-          "401": {
-            "$ref": "#/components/responses/Error401"
-          },
-          "404": {
-            "$ref": "#/components/responses/Error404"
-          },
-          "409": {
-            "$ref": "#/components/responses/Error409"
-          },
-          "413": {
-            "$ref": "#/components/responses/Error413"
-          },
-          "502": {
-            "$ref": "#/components/responses/Error502"
-          },
           "503": {
-            "$ref": "#/components/responses/Error503"
+            "description": "Request failed",
+            "headers": {
+              "Request-Id": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "type",
+                    "title",
+                    "status",
+                    "detail",
+                    "instance"
+                  ],
+                  "properties": {
+                    "type": {
+                      "type": "string"
+                    },
+                    "title": {
+                      "type": "string"
+                    },
+                    "status": {
+                      "type": "integer"
+                    },
+                    "detail": {
+                      "type": "string"
+                    },
+                    "instance": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
           }
         }
       }
@@ -1403,1191 +706,12 @@
     "securitySchemes": {
       "clientKey": {
         "type": "http",
-        "scheme": "bearer",
-        "description": "Client key issued by the owner."
+        "scheme": "bearer"
       },
       "queryKey": {
         "type": "apiKey",
         "in": "query",
-        "name": "apikey",
-        "description": "Client key for Torznab compatibility. Prefer the Authorization header."
-      },
-      "bridgeKey": {
-        "type": "http",
-        "scheme": "bearer",
-        "description": "Privileged service credential. Required for account import and sign-in on service endpoints."
-      }
-    },
-    "schemas": {
-      "ConnectedMusicAccount": {
-        "type": "object",
-        "properties": {
-          "externalAccountId": {
-            "type": "string"
-          },
-          "displayName": {
-            "type": "string"
-          },
-          "avatarUrl": {
-            "anyOf": [
-              {
-                "type": "null"
-              },
-              {
-                "type": "string"
-              }
-            ]
-          }
-        },
-        "required": [
-          "externalAccountId",
-          "displayName",
-          "avatarUrl"
-        ]
-      },
-      "ConnectorAuthChallenge": {
-        "anyOf": [
-          {
-            "type": "object",
-            "properties": {
-              "type": {
-                "const": "qr"
-              },
-              "url": {
-                "type": "string"
-              },
-              "format": {
-                "const": "image"
-              },
-              "purpose": {
-                "type": "string",
-                "enum": [
-                  "login",
-                  "verification"
-                ]
-              },
-              "progress": {
-                "type": "string",
-                "enum": [
-                  "waiting_confirmation",
-                  "waiting_scan"
-                ]
-              },
-              "expiresAt": {
-                "type": "string"
-              }
-            },
-            "required": [
-              "type",
-              "url",
-              "purpose",
-              "progress",
-              "expiresAt"
-            ]
-          },
-          {
-            "type": "object",
-            "properties": {
-              "type": {
-                "const": "form"
-              },
-              "action": {
-                "type": "string"
-              },
-              "fields": {
-                "type": "array",
-                "items": {
-                  "type": "object",
-                  "properties": {
-                    "name": {
-                      "type": "string"
-                    },
-                    "type": {
-                      "type": "string",
-                      "enum": [
-                        "password",
-                        "text"
-                      ]
-                    },
-                    "required": {
-                      "type": "boolean"
-                    }
-                  },
-                  "required": [
-                    "name",
-                    "type",
-                    "required"
-                  ]
-                }
-              },
-              "expiresAt": {
-                "type": "string"
-              }
-            },
-            "required": [
-              "type",
-              "action",
-              "fields",
-              "expiresAt"
-            ]
-          },
-          {
-            "type": "object",
-            "properties": {
-              "type": {
-                "const": "redirect"
-              },
-              "url": {
-                "type": "string"
-              },
-              "expiresAt": {
-                "type": "string"
-              }
-            },
-            "required": [
-              "type",
-              "url",
-              "expiresAt"
-            ]
-          },
-          {
-            "type": "object",
-            "properties": {
-              "type": {
-                "const": "device"
-              },
-              "url": {
-                "type": "string"
-              },
-              "userCode": {
-                "type": "string"
-              },
-              "interval": {
-                "type": "number"
-              },
-              "expiresAt": {
-                "type": "string"
-              }
-            },
-            "required": [
-              "type",
-              "url",
-              "userCode",
-              "interval",
-              "expiresAt"
-            ]
-          }
-        ]
-      },
-      "ImportedMusicPlaylist": {
-        "type": "object",
-        "properties": {
-          "externalId": {
-            "type": "string"
-          },
-          "title": {
-            "type": "string"
-          },
-          "description": {
-            "anyOf": [
-              {
-                "type": "null"
-              },
-              {
-                "type": "string"
-              }
-            ]
-          },
-          "coverUrl": {
-            "anyOf": [
-              {
-                "type": "null"
-              },
-              {
-                "type": "string"
-              }
-            ]
-          },
-          "ownerName": {
-            "anyOf": [
-              {
-                "type": "null"
-              },
-              {
-                "type": "string"
-              }
-            ]
-          },
-          "trackCount": {
-            "type": "number"
-          },
-          "remoteUpdatedAt": {
-            "anyOf": [
-              {
-                "type": "null"
-              },
-              {
-                "type": "string"
-              }
-            ]
-          }
-        },
-        "required": [
-          "externalId",
-          "title",
-          "description",
-          "coverUrl",
-          "ownerName",
-          "trackCount",
-          "remoteUpdatedAt"
-        ]
-      },
-      "ImportedMusicTrack": {
-        "type": "object",
-        "properties": {
-          "provider": {
-            "type": "string"
-          },
-          "externalId": {
-            "type": "string"
-          },
-          "mediaKey": {
-            "type": "string"
-          },
-          "title": {
-            "type": "string"
-          },
-          "artists": {
-            "type": "array",
-            "items": {
-              "type": "string"
-            }
-          },
-          "release": {
-            "anyOf": [
-              {
-                "type": "null"
-              },
-              {
-                "type": "object",
-                "properties": {
-                  "provider": {
-                    "type": "string"
-                  },
-                  "discNumber": {
-                    "anyOf": [
-                      {
-                        "type": "null"
-                      },
-                      {
-                        "type": "number"
-                      }
-                    ]
-                  },
-                  "trackNumber": {
-                    "anyOf": [
-                      {
-                        "type": "null"
-                      },
-                      {
-                        "type": "number"
-                      }
-                    ]
-                  },
-                  "metadataUpdatedAt": {
-                    "anyOf": [
-                      {
-                        "type": "null"
-                      },
-                      {
-                        "type": "string"
-                      }
-                    ]
-                  },
-                  "externalId": {
-                    "type": "string"
-                  },
-                  "title": {
-                    "type": "string"
-                  },
-                  "artists": {
-                    "type": "array",
-                    "items": {
-                      "type": "string"
-                    }
-                  },
-                  "releaseDate": {
-                    "anyOf": [
-                      {
-                        "type": "null"
-                      },
-                      {
-                        "type": "string"
-                      }
-                    ]
-                  },
-                  "releaseType": {
-                    "type": "string",
-                    "enum": [
-                      "album",
-                      "broadcast",
-                      "compilation",
-                      "ep",
-                      "live",
-                      "other",
-                      "single",
-                      "soundtrack",
-                      "unknown"
-                    ]
-                  },
-                  "providerReleaseType": {
-                    "anyOf": [
-                      {
-                        "type": "null"
-                      },
-                      {
-                        "type": "string"
-                      }
-                    ]
-                  },
-                  "coverUrl": {
-                    "anyOf": [
-                      {
-                        "type": "null"
-                      },
-                      {
-                        "type": "string"
-                      }
-                    ]
-                  }
-                },
-                "required": [
-                  "provider",
-                  "discNumber",
-                  "trackNumber",
-                  "externalId",
-                  "title",
-                  "artists",
-                  "releaseDate",
-                  "releaseType",
-                  "providerReleaseType",
-                  "coverUrl"
-                ]
-              }
-            ]
-          },
-          "coverUrl": {
-            "anyOf": [
-              {
-                "type": "null"
-              },
-              {
-                "type": "string"
-              }
-            ]
-          },
-          "durationMs": {
-            "anyOf": [
-              {
-                "type": "null"
-              },
-              {
-                "type": "number"
-              }
-            ]
-          },
-          "isrcs": {
-            "type": "array",
-            "items": {
-              "type": "string"
-            }
-          },
-          "addedAt": {
-            "anyOf": [
-              {
-                "type": "null"
-              },
-              {
-                "type": "string"
-              }
-            ]
-          }
-        },
-        "required": [
-          "provider",
-          "externalId",
-          "mediaKey",
-          "title",
-          "artists",
-          "release",
-          "coverUrl",
-          "durationMs",
-          "isrcs"
-        ]
-      },
-      "ImportedMusicRelease": {
-        "type": "object",
-        "properties": {
-          "externalId": {
-            "type": "string"
-          },
-          "title": {
-            "type": "string"
-          },
-          "artists": {
-            "type": "array",
-            "items": {
-              "type": "string"
-            }
-          },
-          "releaseDate": {
-            "anyOf": [
-              {
-                "type": "null"
-              },
-              {
-                "type": "string"
-              }
-            ]
-          },
-          "releaseType": {
-            "type": "string",
-            "enum": [
-              "album",
-              "broadcast",
-              "compilation",
-              "ep",
-              "live",
-              "other",
-              "single",
-              "soundtrack",
-              "unknown"
-            ]
-          },
-          "providerReleaseType": {
-            "anyOf": [
-              {
-                "type": "null"
-              },
-              {
-                "type": "string"
-              }
-            ]
-          },
-          "coverUrl": {
-            "anyOf": [
-              {
-                "type": "null"
-              },
-              {
-                "type": "string"
-              }
-            ]
-          }
-        },
-        "required": [
-          "externalId",
-          "title",
-          "artists",
-          "releaseDate",
-          "releaseType",
-          "providerReleaseType",
-          "coverUrl"
-        ]
-      },
-      "MusicTrackAvailabilityResult": {
-        "type": "object",
-        "properties": {
-          "status": {
-            "type": "string",
-            "enum": [
-              "available",
-              "unavailable",
-              "unknown"
-            ]
-          },
-          "reason": {
-            "anyOf": [
-              {
-                "type": "null"
-              },
-              {
-                "const": "membership_required"
-              },
-              {
-                "const": "purchase_required"
-              },
-              {
-                "const": "trial_only"
-              },
-              {
-                "const": "region_restricted"
-              },
-              {
-                "const": "removed_or_unlicensed"
-              },
-              {
-                "const": "authentication_required"
-              },
-              {
-                "const": "risk_control"
-              },
-              {
-                "const": "rate_limited"
-              },
-              {
-                "const": "provider_unavailable"
-              },
-              {
-                "const": "provider_error"
-              },
-              {
-                "const": "malformed_response"
-              }
-            ]
-          },
-          "providerCode": {
-            "anyOf": [
-              {
-                "type": "null"
-              },
-              {
-                "type": "string"
-              }
-            ]
-          },
-          "providerDetails": {
-            "type": "object",
-            "additionalProperties": {
-              "anyOf": [
-                {
-                  "type": "null"
-                },
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "number"
-                },
-                {
-                  "type": "boolean"
-                }
-              ]
-            }
-          }
-        },
-        "required": [
-          "status",
-          "reason",
-          "providerCode",
-          "providerDetails"
-        ]
-      },
-      "MusicAvailabilityInterruption": {
-        "type": "object",
-        "properties": {
-          "reason": {
-            "type": "string",
-            "enum": [
-              "authentication_required",
-              "provider_error",
-              "rate_limited",
-              "risk_control"
-            ]
-          },
-          "providerCode": {
-            "anyOf": [
-              {
-                "type": "null"
-              },
-              {
-                "type": "string"
-              }
-            ]
-          },
-          "message": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "reason",
-          "providerCode",
-          "message"
-        ]
-      },
-      "ResolvedTrack": {
-        "type": "object",
-        "properties": {
-          "headers": {
-            "type": "object",
-            "properties": {},
-            "required": []
-          },
-          "url": {
-            "type": "string"
-          },
-          "quality": {
-            "type": "string",
-            "enum": [
-              "exhigh",
-              "hires",
-              "lossless",
-              "standard"
-            ]
-          },
-          "extension": {
-            "type": "string"
-          },
-          "contentType": {
-            "anyOf": [
-              {
-                "type": "null"
-              },
-              {
-                "type": "string"
-              }
-            ]
-          },
-          "contentLength": {
-            "anyOf": [
-              {
-                "type": "null"
-              },
-              {
-                "type": "number"
-              }
-            ]
-          }
-        },
-        "required": [
-          "headers",
-          "url",
-          "quality",
-          "extension",
-          "contentType",
-          "contentLength"
-        ]
-      },
-      "Sources": {
-        "type": "object",
-        "properties": {
-          "sources": {
-            "type": "array",
-            "items": {
-              "type": "object",
-              "properties": {
-                "id": {
-                  "type": "string"
-                },
-                "name": {
-                  "type": "string"
-                },
-                "connected": {
-                  "type": "boolean"
-                },
-                "account": {
-                  "type": "string"
-                },
-                "profile": {
-                  "anyOf": [
-                    {
-                      "type": "null"
-                    },
-                    {
-                      "type": "object",
-                      "properties": {
-                        "externalAccountId": {
-                          "type": "string"
-                        },
-                        "displayName": {
-                          "type": "string"
-                        },
-                        "avatarUrl": {
-                          "anyOf": [
-                            {
-                              "type": "null"
-                            },
-                            {
-                              "type": "string"
-                            }
-                          ]
-                        }
-                      },
-                      "required": [
-                        "externalAccountId",
-                        "displayName",
-                        "avatarUrl"
-                      ]
-                    }
-                  ]
-                },
-                "search": {
-                  "type": "boolean"
-                },
-                "qr": {
-                  "type": "boolean"
-                },
-                "capabilities": {
-                  "type": "array",
-                  "items": {
-                    "type": "string",
-                    "enum": [
-                      "download",
-                      "profiles"
-                    ]
-                  }
-                },
-                "authModes": {
-                  "type": "array",
-                  "items": {
-                    "type": "string"
-                  }
-                }
-              },
-              "required": [
-                "id",
-                "name",
-                "connected",
-                "profile",
-                "search",
-                "capabilities"
-              ]
-            }
-          }
-        },
-        "required": [
-          "sources"
-        ]
-      },
-      "SearchResults": {
-        "type": "object",
-        "properties": {
-          "items": {
-            "type": "array",
-            "items": {
-              "type": "object",
-              "properties": {
-                "source": {
-                  "type": "string"
-                },
-                "url": {
-                  "type": "string"
-                },
-                "id": {
-                  "type": "string"
-                },
-                "title": {
-                  "type": "string"
-                },
-                "artists": {
-                  "type": "array",
-                  "items": {
-                    "type": "string"
-                  }
-                },
-                "album": {
-                  "type": "string"
-                },
-                "durationMs": {
-                  "type": "number"
-                }
-              },
-              "required": [
-                "source",
-                "url",
-                "id",
-                "title",
-                "artists"
-              ]
-            }
-          }
-        },
-        "required": [
-          "items"
-        ]
-      },
-      "TrackRequest": {
-        "type": "object",
-        "properties": {
-          "trackId": {
-            "type": "string",
-            "pattern": "^[a-zA-Z0-9_-]{1,100}$"
-          },
-          "quality": {
-            "default": "standard",
-            "type": "string",
-            "enum": [
-              "standard",
-              "exhigh",
-              "lossless",
-              "hires"
-            ]
-          },
-          "durationMs": {
-            "anyOf": [
-              {
-                "type": "number",
-                "exclusiveMinimum": 0
-              },
-              {
-                "type": "null"
-              }
-            ]
-          }
-        },
-        "required": [
-          "trackId"
-        ]
-      },
-      "ProviderCredentials": {
-        "description": "Use the provider’s existing account export over TLS only. NetEase accepts cookie strings, QQ Music accepts musicId and musicKey, and Kuwo accepts its web session.",
-        "writeOnly": true,
-        "oneOf": [
-          {
-            "type": "array",
-            "items": {
-              "type": "string"
-            }
-          },
-          {
-            "type": "object",
-            "properties": {
-              "musicId": {
-                "type": "string",
-                "pattern": "^[1-9]\\d{0,19}$"
-              },
-              "musicKey": {
-                "type": "string",
-                "pattern": "^[A-Za-z0-9_+./=%-]{1,2048}$"
-              },
-              "expiresAt": {
-                "anyOf": [
-                  {
-                    "type": "integer",
-                    "minimum": -9007199254740991,
-                    "maximum": 9007199254740991
-                  },
-                  {
-                    "type": "null"
-                  }
-                ]
-              }
-            },
-            "required": [
-              "musicId",
-              "musicKey",
-              "expiresAt"
-            ]
-          },
-          {
-            "type": "object",
-            "properties": {
-              "accountId": {
-                "type": "string",
-                "pattern": "^[1-9]\\d{0,19}$"
-              },
-              "name": {
-                "type": "string",
-                "maxLength": 200
-              },
-              "cookies": {
-                "type": "object",
-                "propertyNames": {
-                  "type": "string",
-                  "pattern": "^[a-zA-Z0-9_-]+$"
-                },
-                "additionalProperties": {
-                  "type": "string",
-                  "pattern": "^[\\x21\\x23-\\x2B\\x2D-\\x3A\\x3C-\\x5B\\x5D-\\x7E]+$"
-                }
-              },
-              "expiresAt": {
-                "anyOf": [
-                  {
-                    "type": "integer",
-                    "minimum": -9007199254740991,
-                    "maximum": 9007199254740991
-                  },
-                  {
-                    "type": "null"
-                  }
-                ]
-              }
-            },
-            "required": [
-              "accountId",
-              "name",
-              "cookies",
-              "expiresAt"
-            ]
-          }
-        ]
-      },
-      "LoginRequest": {
-        "type": "object",
-        "properties": {
-          "state": {
-            "type": "string"
-          },
-          "method": {
-            "type": "string"
-          },
-          "action": {
-            "type": "string"
-          },
-          "input": {
-            "type": "object",
-            "propertyNames": {
-              "type": "string"
-            },
-            "additionalProperties": {
-              "type": "string"
-            }
-          }
-        }
-      },
-      "LoginResult": {
-        "oneOf": [
-          {
-            "type": "object",
-            "properties": {
-              "status": {
-                "const": "pending"
-              },
-              "state": {
-                "type": "string"
-              },
-              "challenge": {
-                "$ref": "#/components/schemas/ConnectorAuthChallenge"
-              },
-              "url": {
-                "type": "string"
-              }
-            },
-            "required": [
-              "status",
-              "state",
-              "challenge"
-            ]
-          },
-          {
-            "type": "object",
-            "properties": {
-              "status": {
-                "const": "connected"
-              },
-              "account": {
-                "$ref": "#/components/schemas/ConnectedMusicAccount"
-              }
-            },
-            "required": [
-              "status",
-              "account"
-            ]
-          },
-          {
-            "type": "object",
-            "properties": {
-              "status": {
-                "enum": [
-                  "expired",
-                  "failed"
-                ]
-              }
-            },
-            "required": [
-              "status"
-            ]
-          }
-        ]
-      },
-      "Error": {
-        "type": "object",
-        "required": [
-          "error"
-        ],
-        "properties": {
-          "error": {
-            "type": "string"
-          },
-          "availability": {
-            "$ref": "#/components/schemas/MusicTrackAvailabilityResult"
-          }
-        }
-      }
-    },
-    "responses": {
-      "Error400": {
-        "description": "Malformed input or invalid argument",
-        "headers": {
-          "Request-Id": {
-            "schema": {
-              "type": "string"
-            },
-            "description": "Server request identifier."
-          }
-        },
-        "content": {
-          "application/json": {
-            "schema": {
-              "$ref": "#/components/schemas/Error"
-            }
-          }
-        }
-      },
-      "Error401": {
-        "description": "Missing or invalid credentials or signed token",
-        "headers": {
-          "Request-Id": {
-            "schema": {
-              "type": "string"
-            },
-            "description": "Server request identifier."
-          }
-        },
-        "content": {
-          "application/json": {
-            "schema": {
-              "$ref": "#/components/schemas/Error"
-            }
-          }
-        }
-      },
-      "Error403": {
-        "description": "Insufficient authority or wrong Origin",
-        "headers": {
-          "Request-Id": {
-            "schema": {
-              "type": "string"
-            },
-            "description": "Server request identifier."
-          }
-        },
-        "content": {
-          "application/json": {
-            "schema": {
-              "$ref": "#/components/schemas/Error"
-            }
-          }
-        }
-      },
-      "Error404": {
-        "description": "Unknown provider or unavailable operation",
-        "headers": {
-          "Request-Id": {
-            "schema": {
-              "type": "string"
-            },
-            "description": "Server request identifier."
-          }
-        },
-        "content": {
-          "application/json": {
-            "schema": {
-              "$ref": "#/components/schemas/Error"
-            }
-          }
-        }
-      },
-      "Error409": {
-        "description": "Provider rejected the account or cannot supply a complete recording",
-        "headers": {
-          "Request-Id": {
-            "schema": {
-              "type": "string"
-            },
-            "description": "Server request identifier."
-          }
-        },
-        "content": {
-          "application/json": {
-            "schema": {
-              "$ref": "#/components/schemas/Error"
-            }
-          }
-        }
-      },
-      "Error410": {
-        "description": "Expired download or replaced account",
-        "headers": {
-          "Request-Id": {
-            "schema": {
-              "type": "string"
-            },
-            "description": "Server request identifier."
-          }
-        },
-        "content": {
-          "application/json": {
-            "schema": {
-              "$ref": "#/components/schemas/Error"
-            }
-          }
-        }
-      },
-      "Error413": {
-        "description": "Body exceeds 256 KiB",
-        "content": {
-          "application/json": {
-            "schema": {
-              "$ref": "#/components/schemas/Error"
-            }
-          }
-        }
-      },
-      "Error416": {
-        "description": "Range not satisfiable",
-        "headers": {
-          "Request-Id": {
-            "schema": {
-              "type": "string"
-            },
-            "description": "Server request identifier."
-          }
-        },
-        "content": {
-          "application/json": {
-            "schema": {
-              "$ref": "#/components/schemas/Error"
-            }
-          }
-        }
-      },
-      "Error502": {
-        "description": "Upstream failure",
-        "headers": {
-          "Request-Id": {
-            "schema": {
-              "type": "string"
-            },
-            "description": "Server request identifier."
-          }
-        },
-        "content": {
-          "application/json": {
-            "schema": {
-              "$ref": "#/components/schemas/Error"
-            }
-          }
-        }
-      },
-      "Error503": {
-        "description": "Missing service configuration",
-        "headers": {
-          "Request-Id": {
-            "schema": {
-              "type": "string"
-            },
-            "description": "Server request identifier."
-          }
-        },
-        "content": {
-          "application/json": {
-            "schema": {
-              "$ref": "#/components/schemas/Error"
-            }
-          }
-        }
+        "name": "apikey"
       }
     }
   }

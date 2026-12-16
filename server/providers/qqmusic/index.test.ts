@@ -69,8 +69,8 @@ describe('QQ Music', () => {
     expect(await qqMusicPlatform.open({ ...ACCOUNT, expiresAt: 1 }).account()).toBeNull()
     expect(fetch).not.toHaveBeenCalled()
     expect(await qqMusicPlatform.open(ACCOUNT).account()).toBeNull()
-    expect((await qqMusicPlatform.open(null).checkTrackAvailability([SONG_MID])).interrupted).toMatchObject({
-      reason: 'authentication_required',
+    await expect(qqMusicPlatform.open(null).resolve({ trackId: SONG_MID, quality: 'standard' })).rejects.toMatchObject({
+      availability: { reason: 'authentication_required' },
     })
   })
 
@@ -239,31 +239,6 @@ describe('QQ Music', () => {
       await expect(session.resolve(track)).rejects.toMatchObject({ availability: { reason: 'malformed_response' } })
     }
     expect(fetch).toHaveBeenCalledTimes(9)
-  })
-
-  it('checks song availability by MID and excludes profiles and playlists', async () => {
-    const fetch = vi.fn<typeof globalThis.fetch>()
-    fetch
-      .mockResolvedValueOnce(rpc(details))
-      .mockResolvedValueOnce(rpc(playback))
-      .mockResolvedValueOnce(rpc(cdn))
-      .mockResolvedValueOnce(
-        new Response('x', {
-          status: 206,
-          headers: { 'Content-Range': 'bytes 0-0/100000', 'Content-Type': 'audio/mpeg' },
-        }),
-      )
-    vi.stubGlobal('fetch', fetch)
-    const session = qqMusicPlatform.open(ACCOUNT)
-    expect(await session.findProfile('1234')).toEqual([])
-    expect(await session.listPlaylists('1234')).toEqual([])
-    expect(await session.listTracks('1234')).toEqual([])
-    expect(await session.getReleases(['1234'])).toEqual([])
-    const checked = await session.checkTrackAvailability([SONG_MID, SONG_MID, 'missing'])
-    expect(checked.interrupted).toBeNull()
-    expect(checked.results.get(SONG_MID)?.status).toBe('available')
-    expect(checked.results.get('missing')?.reason).toBe('provider_unavailable')
-    expect(fetch).toHaveBeenCalledTimes(4)
   })
 
   it('refuses missing quality, wrong track facts and an empty authorized URL', async () => {

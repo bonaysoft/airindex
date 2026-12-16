@@ -38,7 +38,10 @@ function Result({ track, source, selected }: { track: Track; source: string; sel
         <span>{track.artists.join(' / ')}</span>
       </div>
       <span className="album">{track.album ?? '—'}</span>
-      <span className="platform">{source}</span>
+      <span className="platform">
+        {source}
+        {track.source === 'kuwo' ? ' · 标准' : ''}
+      </span>
       <time>{time(track.durationMs)}</time>
       <Button
         className="icon"
@@ -54,8 +57,18 @@ function Result({ track, source, selected }: { track: Track; source: string; sel
   )
 }
 
-function Results({ q, sources, selected }: { q: string; sources: Source[]; selected: Quality }) {
-  const { data, error, refetch, isFetching } = useQuery(searchQuery(q))
+function Results({
+  q,
+  sources,
+  selected,
+  filter,
+}: {
+  q: string
+  sources: Source[]
+  selected: Quality
+  filter: string
+}) {
+  const { data, error, refetch, isFetching } = useQuery(searchQuery(q, filter))
   return (
     <section>
       <header className="row">
@@ -64,6 +77,15 @@ function Results({ q, sources, selected }: { q: string; sources: Source[]; selec
           清除搜索
         </a>
       </header>
+      {data?.failed.length ? (
+        <p role="status">
+          {sources
+            .filter((s) => data.failed.includes(s.id))
+            .map((s) => s.name)
+            .join('、')}{' '}
+          暂时无法搜索，已显示其他音源的结果。
+        </p>
+      ) : null}
       {error ? (
         <Problem error={error} retry={refetch} />
       ) : !data || isFetching ? (
@@ -76,7 +98,7 @@ function Results({ q, sources, selected }: { q: string; sources: Source[]; selec
             <Result
               key={`${track.source}/${track.id}/${selected}`}
               track={track}
-              selected={selected}
+              selected={track.source === 'kuwo' ? 'standard' : selected}
               source={sources.find((s) => s.id === track.source)?.name ?? track.source}
             />
           ))}
@@ -87,7 +109,16 @@ function Results({ q, sources, selected }: { q: string; sources: Source[]; selec
 }
 
 export function SearchPage({ q, initialQuality }: { q: string; initialQuality: Quality }) {
-  const [selected, setSelected] = useState(initialQuality)
+  const [filter, setFilter] = useState(new URL(location.href).searchParams.get('source') ?? '')
+  function chooseFilter(value: string) {
+    const url = new URL(location.href)
+    if (value) url.searchParams.set('source', value)
+    else url.searchParams.delete('source')
+    history.replaceState(history.state, '', url)
+    setFilter(value)
+    if (value === 'kuwo') changeQuality('standard')
+  }
+  const [selected, setSelected] = useState<Quality>(filter === 'kuwo' ? 'standard' : initialQuality)
   function changeQuality(value: string) {
     const current = quality.parse(value)
     const url = new URL(location.href)
@@ -105,6 +136,7 @@ export function SearchPage({ q, initialQuality }: { q: string; initialQuality: Q
         <search>
           <form action="/" method="get">
             <Search aria-hidden />
+            {filter && <input type="hidden" name="source" value={filter} />}
             <input type="hidden" name="quality" value={selected} />
             <input
               type="search"
@@ -122,23 +154,27 @@ export function SearchPage({ q, initialQuality }: { q: string; initialQuality: Q
           </form>
         </search>
         <div className="row search-meta">
-          {searchable && (
-            <p>
-              {searchable.length ? (
-                `搜索范围 · ${searchable.map((s) => s.name).join('、')}`
-              ) : (
-                <a href="/?page=sources">连接支持搜索的音源 →</a>
-              )}
-            </p>
-          )}
+          <label>
+            音源
+            <select aria-label="音源" value={filter} onChange={(e) => chooseFilter(e.currentTarget.value)}>
+              <option value="">全部音源</option>
+              {searchable?.map((s) => (
+                <option key={s.id} value={s.id}>
+                  {s.name}
+                </option>
+              ))}
+            </select>
+          </label>
           <label>
             音质
             <select name="quality" value={selected} onChange={(e) => changeQuality(e.currentTarget.value)}>
-              {quality.options.map((v) => (
-                <option key={v} value={v}>
-                  {qualities[v]}
-                </option>
-              ))}
+              {quality.options
+                .filter((v) => filter !== 'kuwo' || v === 'standard')
+                .map((v) => (
+                  <option key={v} value={v}>
+                    {qualities[v]}
+                  </option>
+                ))}
             </select>
           </label>
         </div>
@@ -148,7 +184,7 @@ export function SearchPage({ q, initialQuality }: { q: string; initialQuality: Q
       ) : !data ? (
         <Loading />
       ) : q && searchable?.length ? (
-        <Results q={q} sources={data.sources} selected={selected} />
+        <Results filter={filter} q={q} sources={data.sources} selected={selected} />
       ) : (
         <section>
           <header className="row">
