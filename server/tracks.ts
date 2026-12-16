@@ -2,6 +2,7 @@ import { XMLBuilder } from 'fast-xml-parser'
 import { HTTPException } from 'hono/http-exception'
 import { z } from 'zod'
 import { identity } from '../shared/identity'
+import { attachment } from './attachment'
 import { type C, digest, open, seal } from './auth'
 import { deliver, directOnly, type Release, site } from './cardigann'
 import { type Approval, confirmation, readApproval } from './cardigann/actions'
@@ -132,11 +133,7 @@ export async function download(c: C) {
         'Content-Type': r.contentType || 'application/octet-stream',
         'Cache-Control': 'private, no-store',
       })
-      const filename = encodeURIComponent(`${ticket.title || ticket.input.trackId}.${r.extension}`).replaceAll(
-        "'",
-        '%27',
-      )
-      h.set('Content-Disposition', `attachment; filename*=UTF-8''${filename}`)
+      h.set('Content-Disposition', attachment(`${ticket.title || ticket.input.trackId}.${r.extension}`))
       const fetchAudio = async (range?: string) => {
         const headers = new Headers(r.headers)
         if (range) headers.set('Range', range)

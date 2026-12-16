@@ -202,7 +202,11 @@ test('[spec: music/retrieve] stream authorized audio and refuse tampering', asyn
     .spyOn(globalThis, 'fetch')
     .mockImplementation(async () => new Response(recording, { headers: { 'Content-Type': 'audio/mpeg' } }))
   try {
-    const file = new Uint8Array(await (await call(url.pathname, undefined, '')).arrayBuffer())
+    const response = await call(url.pathname, undefined, '')
+    expect(response.headers.get('Content-Disposition')).toBe(
+      `attachment; filename="Song & <test>.mp3"; filename*=UTF-8''Song%20%26%20%3Ctest%3E.mp3`,
+    )
+    const file = new Uint8Array(await response.arrayBuffer())
     expect(new TextDecoder().decode(file.slice(0, 3))).toBe('ID3')
     expect(new TextDecoder().decode(file)).toContain('Song & <test>')
     expect(file.slice(-recording.length)).toEqual(recording)
