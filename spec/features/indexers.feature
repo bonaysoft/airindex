@@ -18,6 +18,19 @@ Feature: Manage saved indexers
     When an administrator renames, disables, enables or confirms removal of one
     Then disabling or removing it stops its searches and revokes old links without affecting the other
 
+  @indexers/toggle
+  Scenario: Turn any indexer on or off from the list
+    Given indexers added by hand and by browser sync
+    When an administrator switches one off or on in the indexer list
+    Then it stops or resumes searching at once without opening its settings
+    And an indexer added by browser sync that was switched off stays off through later syncs while its session keeps refreshing
+
+  @indexers/credentials
+  Scenario: Enter each credential by name
+    Given a platform or site that signs in with a key, token or account rather than browser sync
+    When an administrator adds or reconnects it
+    Then they fill in each credential the platform names and never paste raw account data
+
   @indexers/upgrade
   Scenario: Preserve an existing installation
     Given an installation with implicit catalogues, accounts, client keys and exits

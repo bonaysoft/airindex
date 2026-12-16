@@ -1,25 +1,73 @@
 import { useMutation, useQuery } from '@tanstack/react-query'
-import { ArrowRight, Disc3, Download, LoaderCircle, Search } from 'lucide-react'
+import { AudioLines, Download, LoaderCircle, Magnet, Search as SearchIcon } from 'lucide-react'
 import { useState } from 'react'
-import {
-  type Quality,
-  quality,
-  resolveTrack,
-  type Source,
-  searchQuery,
-  sourcesQuery,
-  type Track,
-} from '../../shared/api'
-import { Button, Loading, Problem, Status } from '../../shared/ui'
-
-function time(ms?: number | null) {
-  if (!ms || ms <= 0) return '—'
-  const seconds = Math.floor(ms / 1000)
-  return `${Math.floor(seconds / 60)}∶${String(seconds % 60).padStart(2, '0')}`
-}
+import { type Quality, quality, resolveTrack, type Source, searchQuery, sourcesQuery, type Track } from '@/shared/api'
+import { Badge } from '@/shared/ui/badge'
+import { Button } from '@/shared/ui/button'
+import { Empty, Loading, PageHeader, Problem } from '@/shared/ui/feedback'
+import { Input } from '@/shared/ui/input'
+import { Label } from '@/shared/ui/label'
+import { NativeSelect, NativeSelectOption } from '@/shared/ui/native-select'
 
 const qualities: Record<Quality, string> = { standard: '标准', exhigh: '极高', lossless: '无损', hires: 'Hi-Res' }
-function Result({ track, source, selected }: { track: Track; source: string; selected: Quality }) {
+
+function duration(ms?: number | null) {
+  if (!ms || ms <= 0) return null
+  const seconds = Math.floor(ms / 1000)
+  return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`
+}
+
+export function releaseFacts(track: Track) {
+  const { downloadVolumeFactor: down, uploadVolumeFactor: up } = track
+  return [
+    track.size !== undefined && `${(track.size / 1048576).toLocaleString(undefined, { maximumFractionDigits: 1 })} MiB`,
+    track.seeders !== undefined && `做种 ${track.seeders}`,
+    track.leechers !== undefined && `下载 ${track.leechers}`,
+    down === 0 && '免费',
+    up === 2 && '双倍上传',
+    track.resolution,
+    track.published && new Date(track.published).toLocaleDateString('zh-CN'),
+  ].filter((fact): fact is string => !!fact)
+}
+
+function Release({ track, source }: { track: Track; source: string }) {
+  return (
+    <li className="flex items-center gap-3 px-4 py-3">
+      <Magnet className="text-muted-foreground size-4 shrink-0" aria-hidden />
+      <div className="min-w-0 flex-1">
+        <strong className="block truncate font-medium">
+          {track.details ? (
+            <a className="hover:underline" href={track.details} target="_blank" rel="noreferrer">
+              {track.title}
+            </a>
+          ) : (
+            track.title
+          )}
+        </strong>
+        <p className="text-muted-foreground flex flex-wrap gap-x-3 text-xs">
+          <span>{source}</span>
+          {releaseFacts(track).map((fact) => (
+            <span key={fact}>{fact}</span>
+          ))}
+        </p>
+      </div>
+      {track.url && (
+        <Button
+          variant="outline"
+          size="sm"
+          nativeButton={false}
+          render={
+            <a href={track.url}>
+              {track.requiresAction ? '确认后取种' : track.delivery === 'magnet' ? '磁力链接' : '种子'}
+            </a>
+          }
+        />
+      )}
+    </li>
+  )
+}
+
+function Recording({ track, source, selected }: { track: Track; source: string; selected: Quality }) {
   const download = useMutation({
     mutationFn: () => resolveTrack(track, selected),
     gcTime: 0,
@@ -30,69 +78,39 @@ function Result({ track, source, selected }: { track: Track; source: string; sel
       link.click()
     },
   })
-  if (track.category) {
-    const { downloadVolumeFactor: down, uploadVolumeFactor: up } = track
-    const stats = [
-      down !== undefined && (down === 0 ? '免费下载' : `下载 ×${down}`),
-      up !== undefined && (up === 2 ? '双倍上传' : `上传 ×${up}`),
-      track.resolution,
-      track.published && new Date(track.published).toLocaleDateString(),
-      track.size !== undefined &&
-        (track.size / 1048576).toLocaleString(undefined, { maximumFractionDigits: 2 }) + ' MiB',
-      track.category.length > 0 && '分类 ' + track.category.join(' / '),
-      track.seeders !== undefined && '做种 ' + track.seeders,
-      track.leechers !== undefined && '下载中 ' + track.leechers,
-    ]
-      .filter(Boolean)
-      .join(' · ')
-    return (
-      <li className="summary release">
-        <Download className="art" aria-hidden />
-        <div>
-          <strong>
-            {track.details ? (
-              <a className="text-link" href={track.details} target="_blank" rel="noreferrer">
-                {track.title}
-              </a>
-            ) : (
-              track.title
-            )}
-          </strong>
-          <span>{[source, stats].filter(Boolean).join(' · ')}</span>
-        </div>
-        <a className="btn" href={track.url}>
-          {track.requiresAction ? '确认取种' : track.delivery === 'magnet' ? '打开磁力链接' : '下载种子'}
-        </a>
-      </li>
-    )
-  }
   return (
-    <li className="track">
-      <Disc3 className="art" aria-hidden />
-      <div>
-        <strong>{track.title}</strong>
-        <span>{track.artists.join(' / ')}</span>
+    <li className="flex flex-wrap items-center gap-3 px-4 py-3">
+      <AudioLines className="text-muted-foreground size-4 shrink-0" aria-hidden />
+      <div className="min-w-0 flex-1">
+        <strong className="block truncate font-medium">{track.title}</strong>
+        <p className="text-muted-foreground flex flex-wrap gap-x-3 text-xs">
+          <span>{source}</span>
+          <span>{track.artists.join(' / ')}</span>
+          {track.album && <span>{track.album}</span>}
+          {duration(track.durationMs) && <span className="tabular-nums">{duration(track.durationMs)}</span>}
+        </p>
       </div>
-      <span className="album">{track.album ?? '—'}</span>
-      <span className="platform">
-        {source}
-        {track.url && ' · ' + qualities[selected]}
-      </span>
-      <time>{time(track.durationMs)}</time>
       {track.url ? (
-        <Button
-          className="icon"
-          aria-label={`下载音频 ${track.title}`}
-          title={`下载 · ${qualities[selected]}`}
-          disabled={download.isPending}
-          onClick={() => download.mutate()}
-        >
-          {download.isPending ? <LoaderCircle className="spin" aria-hidden /> : <Download aria-hidden />}
-        </Button>
+        <>
+          <Badge variant="secondary">{qualities[selected]}</Badge>
+          <Button
+            variant="outline"
+            size="icon-sm"
+            aria-label={`下载 ${track.title}`}
+            disabled={download.isPending}
+            onClick={() => download.mutate()}
+          >
+            {download.isPending ? <LoaderCircle className="animate-spin" aria-hidden /> : <Download aria-hidden />}
+          </Button>
+        </>
       ) : (
-        <span>暂无授权下载</span>
+        <span className="text-muted-foreground text-xs">暂无可下载的文件</span>
       )}
-      {download.error && <Problem error={download.error} />}
+      {download.error && (
+        <div className="basis-full">
+          <Problem error={download.error} />
+        </div>
+      )}
     </li>
   )
 }
@@ -109,169 +127,168 @@ function Results({
   filter: string
 }) {
   const { data, error, refetch, isFetching } = useQuery(searchQuery(q, filter))
+  const name = (id: string) => sources.find((s) => s.id === id)?.name ?? id
+  if (error) return <Problem error={error} retry={refetch} />
+  if (!data || isFetching) return <Loading label="正在搜索…" />
   return (
-    <section>
-      <header className="row">
-        <h2>搜索结果 {data && <small>{data.items.length} 条</small>}</h2>
-        <a className="text-link" href="/">
-          清除搜索
-        </a>
-      </header>
-      {data?.failed.length ? (
-        <p role="status">
-          {sources
-            .filter((s) => data.failed.includes(s.id))
-            .map((s) =>
-              data.expired.includes(s.id)
-                ? s.name + '（请重新登录）'
-                : data.tunnelFailures.includes(s.id)
-                  ? `${s.name}（隧道不可用，未切换到直连）`
-                  : s.name,
+    <section className="grid gap-3">
+      <p className="text-muted-foreground text-xs">{data.items.length} 条结果</p>
+      {data.failed.length > 0 && (
+        <p role="status" className="text-warning text-xs">
+          {data.failed
+            .map((id) =>
+              data.expired.includes(id)
+                ? `${name(id)}（需要重新登录）`
+                : data.tunnelFailures.includes(id)
+                  ? `${name(id)}（隧道不可用）`
+                  : name(id),
             )
             .join('、')}{' '}
-          暂时无法搜索，已显示其他索引器的结果。
+          这次没有返回结果，下面是其他索引器的结果。
         </p>
-      ) : null}
-      {error ? (
-        <Problem error={error} retry={refetch} />
-      ) : !data || isFetching ? (
-        <Loading label="正在搜索…" />
-      ) : data.items.length === 0 ? (
-        <p className="center">没有找到结果，试试其他关键词。</p>
+      )}
+      {data.items.length === 0 ? (
+        <p className="text-muted-foreground py-8 text-center">没有找到结果，换个关键词试试。</p>
       ) : (
-        <ul className="panel results">
-          {data.items.map((track) => (
-            <Result
-              key={`${track.source}/${track.id}/${selected}`}
-              track={track}
-              selected={track.qualities.length === 1 ? track.qualities[0] : selected}
-              source={sources.find((s) => s.id === track.source)?.name ?? track.source}
-            />
-          ))}
+        <ul className="bg-card divide-y rounded-xl border">
+          {data.items.map((track) =>
+            track.category ? (
+              <Release key={`${track.source}/${track.id}`} track={track} source={name(track.source)} />
+            ) : (
+              <Recording
+                key={`${track.source}/${track.id}/${selected}`}
+                track={track}
+                source={name(track.source)}
+                selected={track.qualities.length === 1 ? track.qualities[0] : selected}
+              />
+            ),
+          )}
         </ul>
       )}
     </section>
   )
 }
 
-export function SearchPage({ q, initialQuality }: { q: string; initialQuality: Quality }) {
-  const [filter, setFilter] = useState(new URL(location.href).searchParams.get('source') ?? '')
-  function chooseFilter(value: string) {
-    const url = new URL(location.href)
-    if (value) url.searchParams.set('source', value)
-    else url.searchParams.delete('source')
-    history.replaceState(history.state, '', url)
-    setFilter(value)
-    const available = searchable?.find((s) => s.id === value)?.qualities
-    if (available?.length && !available.includes(selected)) changeQuality(available[0])
-  }
+function replaceParam(key: string, value: string) {
+  const url = new URL(location.href)
+  if (value) url.searchParams.set(key, value)
+  else url.searchParams.delete(key)
+  history.replaceState(history.state, '', url)
+}
+
+export function SearchPage({
+  q,
+  initialSource,
+  initialQuality,
+}: {
+  q: string
+  initialSource: string
+  initialQuality: Quality
+}) {
+  const [filter, setFilter] = useState(initialSource)
   const [selected, setSelected] = useState<Quality>(initialQuality)
-  function changeQuality(value: string) {
-    const current = quality.parse(value)
-    const url = new URL(location.href)
-    url.searchParams.set('quality', current)
-    history.replaceState(history.state, '', url)
-    setSelected(current)
-  }
   const { data, error, refetch } = useQuery(sourcesQuery)
-  const searchable = data?.sources.filter((s) => s.search)
-  const includeSites = searchable?.some((s) => s.platform.startsWith('bt:') && (!filter || filter === s.id))
-  const available = searchable?.find((s) => s.id === filter)?.qualities ?? quality.options
-  if (data && !searchable?.length)
-    return (
-      <section className="finder sleeve">
-        <div className="record" aria-hidden="true" />
-        <h1>搜索音乐</h1>
-        <p>添加或启用索引器后即可搜索。</p>
-        <a className="btn primary" href="/?page=sources">
-          管理索引器 <ArrowRight aria-hidden />
-        </a>
-      </section>
-    )
+  const searchable = data?.sources.filter((s) => s.search) ?? []
+  const scoped = searchable.filter((s) => !filter || s.id === filter)
+  const music = scoped.filter((s) => !s.platform.startsWith('bt:'))
+  const offered = quality.options.filter((v) => music.some((s) => s.qualities.includes(v)))
+  function changeQuality(value: string) {
+    const next = quality.parse(value)
+    replaceParam('quality', next)
+    setSelected(next)
+  }
   return (
-    <>
-      <section className={q ? 'finder compact' : 'finder sleeve'}>
-        {!q && <div className="record" aria-hidden="true" />}
-        <h1>{includeSites ? '搜索资源' : '搜索音乐'}</h1>
-        <search>
-          <form action="/" method="get">
-            <Search aria-hidden />
-            {filter && <input type="hidden" name="source" value={filter} />}
-            <input type="hidden" name="quality" value={selected} />
-            <input
-              type="search"
-              name="q"
-              aria-label={includeSites ? '关键词' : '歌曲或歌手'}
-              placeholder={includeSites ? '输入关键词…' : '输入歌名或歌手…'}
-              maxLength={160}
-              required
-              autoComplete="off"
-              defaultValue={q}
-            />
-            <button type="submit" className="btn primary">
-              搜索 <ArrowRight aria-hidden />
-            </button>
-          </form>
-        </search>
-        <div className="row search-meta">
-          <label>
-            索引器
-            <select aria-label="索引器" value={filter} onChange={(e) => chooseFilter(e.currentTarget.value)}>
-              <option value="">全部索引器</option>
-              {searchable?.map((s) => (
-                <option key={s.id} value={s.id}>
-                  {s.name}
-                </option>
-              ))}
-            </select>
-          </label>
-          {available.length > 0 &&
-            searchable?.some((s) => !s.platform.startsWith('bt:') && (!filter || filter === s.id)) && (
-              <label>
-                音质
-                <select name="quality" value={selected} onChange={(e) => changeQuality(e.currentTarget.value)}>
-                  {quality.options
-                    .filter((v) => available.includes(v))
-                    .map((v) => (
-                      <option key={v} value={v}>
-                        {qualities[v]}
-                      </option>
-                    ))}
-                </select>
-              </label>
-            )}
-        </div>
-      </section>
+    <div className="grid gap-6">
+      <PageHeader title="搜索" description="在所有启用的索引器里搜索，结果和客户端看到的一样。" />
       {error ? (
         <Problem error={error} retry={refetch} />
       ) : !data ? (
         <Loading />
-      ) : q && searchable?.length ? (
-        <Results filter={filter} q={q} sources={data.sources} selected={selected} />
+      ) : !searchable.length ? (
+        <Empty title="没有可以搜索的索引器">
+          <Button nativeButton={false} render={<a href="/?page=indexers">去添加索引器</a>} />
+        </Empty>
       ) : (
-        <section>
-          <header className="row">
-            <h2>索引器</h2>
-            <a className="text-link" href="/?page=sources">
-              管理索引器 <ArrowRight aria-hidden />
-            </a>
-          </header>
-          <ul className="panel">
-            {searchable?.map((s) => (
-              <li key={s.id}>
-                <a className="summary" href={`/?page=sources&source=${encodeURIComponent(s.id)}`}>
-                  <Disc3 className="art" aria-hidden />
-                  <strong>{s.name}</strong>
-                  <span className="cap">
-                    {s.platform.startsWith('bt:') ? '种子搜索' : s.qualities.length ? '搜索与下载' : '仅搜索'}
-                  </span>
-                  {s.importable && <Status connected={s.connected} />}
-                </a>
-              </li>
-            ))}
-          </ul>
-        </section>
+        <>
+          <search className="grid gap-3">
+            <form action="/" method="get" className="flex gap-2">
+              <input type="hidden" name="page" value="search" />
+              {filter && <input type="hidden" name="source" value={filter} />}
+              <input type="hidden" name="quality" value={selected} />
+              <div className="relative flex-1">
+                <SearchIcon
+                  className="text-muted-foreground absolute top-1/2 left-3 size-4 -translate-y-1/2"
+                  aria-hidden
+                />
+                <Input
+                  type="search"
+                  name="q"
+                  className="h-10 pl-9"
+                  aria-label="关键词"
+                  placeholder="歌名、歌手、电影或剧集…"
+                  maxLength={160}
+                  required
+                  autoComplete="off"
+                  defaultValue={q}
+                />
+              </div>
+              <Button type="submit" size="lg">
+                搜索
+              </Button>
+            </form>
+            <div className="flex flex-wrap gap-4">
+              <div className="flex items-center gap-2">
+                <Label htmlFor="search-indexer" className="text-muted-foreground font-normal">
+                  索引器
+                </Label>
+                <NativeSelect
+                  id="search-indexer"
+                  size="sm"
+                  value={filter}
+                  onChange={(e) => {
+                    replaceParam('source', e.currentTarget.value)
+                    setFilter(e.currentTarget.value)
+                  }}
+                >
+                  <NativeSelectOption value="">全部</NativeSelectOption>
+                  {searchable.map((s) => (
+                    <NativeSelectOption key={s.id} value={s.id}>
+                      {s.name}
+                    </NativeSelectOption>
+                  ))}
+                </NativeSelect>
+              </div>
+              {offered.length > 0 && (
+                <div className="flex items-center gap-2">
+                  <Label htmlFor="search-quality" className="text-muted-foreground font-normal">
+                    音质
+                  </Label>
+                  <NativeSelect
+                    id="search-quality"
+                    size="sm"
+                    value={offered.includes(selected) ? selected : offered[0]}
+                    onChange={(e) => changeQuality(e.currentTarget.value)}
+                  >
+                    {offered.map((v) => (
+                      <NativeSelectOption key={v} value={v}>
+                        {qualities[v]}
+                      </NativeSelectOption>
+                    ))}
+                  </NativeSelect>
+                </div>
+              )}
+            </div>
+          </search>
+          {q && (
+            <Results
+              filter={filter}
+              q={q}
+              sources={data.sources}
+              selected={offered.includes(selected) ? selected : (offered[0] ?? selected)}
+            />
+          )}
+        </>
       )}
-    </>
+    </div>
   )
 }

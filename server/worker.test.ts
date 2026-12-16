@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs'
 import { DatabaseSync } from 'node:sqlite'
 import { gzipSync } from 'node:zlib'
 import CryptoJS from 'crypto-js'
+import { exportJWK, generateKeyPair, SignJWT } from 'jose'
 import { beforeEach, expect, test, vi } from 'vitest'
 import type { Env } from './auth'
 import { type C, digest, open, seal } from './auth'
@@ -263,6 +264,52 @@ test('[spec: music/admin] start PKCE with Workers-compatible redirect handling',
     expect(response.status).toBe(302)
     expect(response.headers.get('location')).toContain('code_challenge_method=S256')
     expect(fetcher).toHaveBeenCalledWith(`${origin}/.well-known/openid-configuration`, { redirect: 'manual' })
+  } finally {
+    fetcher.mockRestore()
+  }
+})
+
+test('[spec: sign-in/other-account] another account is sent back to choose an account without a session', async () => {
+  const { publicKey, privateKey } = await generateKeyPair('RS256')
+  const jwk = { ...(await exportJWK(publicKey)), kid: 'k', alg: 'RS256' }
+  let sub = 'stranger'
+  let nonce = ''
+  const fetcher = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+    const url = String(input instanceof Request ? input.url : input)
+    if (url.endsWith('/.well-known/openid-configuration'))
+      return Response.json({
+        issuer: origin,
+        authorization_endpoint: `${origin}/authorize`,
+        token_endpoint: `${origin}/token`,
+        jwks_uri: `${origin}/jwks`,
+      })
+    if (url === `${origin}/jwks`) return Response.json({ keys: [jwk] })
+    const id_token = await new SignJWT({ nonce, name: 'Someone' })
+      .setProtectedHeader({ alg: 'RS256', kid: 'k' })
+      .setIssuer(origin)
+      .setAudience('client')
+      .setSubject(sub)
+      .setExpirationTime('5m')
+      .sign(privateKey)
+    return Response.json({ id_token })
+  })
+  const signIn = async () => {
+    const login = await call('/auth/login?prompt=select_account')
+    const location = new URL(login.headers.get('location')!)
+    expect(location.searchParams.get('prompt')).toBe('select_account')
+    nonce = location.searchParams.get('nonce')!
+    const pending = login.headers.get('set-cookie')!.split(';')[0]
+    return call(`/auth/callback?code=c&state=${location.searchParams.get('state')}`, undefined, '', pending)
+  }
+  try {
+    const denied = await signIn()
+    expect(denied.status).toBe(302)
+    expect(denied.headers.get('location')).toBe('/?denied')
+    expect(denied.headers.get('set-cookie') ?? '').not.toContain('__Host-index')
+    sub = 'owner'
+    const admitted = await signIn()
+    expect(admitted.headers.get('location')).toBe('/')
+    expect(admitted.headers.get('set-cookie')).toMatch(/__Host-index=[^;]+/)
   } finally {
     fetcher.mockRestore()
   }
@@ -1371,6 +1418,22 @@ test('[spec: cookiecloud/auto-enable] verified sessions become enabled indexers 
   expect(await listed(cookie)).toMatchObject([
     { platform: 'netease', name: '网易云音乐', exit: 'home', enabled: true, connected: true, sync: key.id },
   ])
+})
+test('[spec: indexers/toggle] a synced indexer switched off stays off while its session refreshes', async () => {
+  const { cookie, key: client } = await fresh()
+  Object.assign(env, { EXIT_HOME: { fetch: vi.fn() } })
+  const key = await syncKey(cookie, 'home')
+  await upload(key, { 'music.163.com': { MUSIC_U: 'first' } })
+  const [synced] = await listed(cookie)
+  expect(synced).toMatchObject({ platform: 'netease', enabled: true, sync: key.id })
+  expect((await change(cookie, synced.id, false)).status).toBe(200)
+  await upload(key, { 'music.163.com': { MUSIC_U: 'refreshed' } })
+  expect(await listed(cookie)).toMatchObject([{ id: synced.id, enabled: false, connected: true, sync: key.id }])
+  expect(await (await call(`/api?t=music&q=song&indexer=${synced.id}`, undefined, client)).text()).not.toContain(
+    '<item>',
+  )
+  expect((await change(cookie, synced.id, true)).status).toBe(200)
+  expect(await (await call(`/api?t=music&q=song&indexer=${synced.id}`, undefined, client)).text()).toContain('<item>')
 })
 test('[spec: cookiecloud/refresh] refresh, replace, sign out and adopt existing instances', async () => {
   const cookie = await owner()

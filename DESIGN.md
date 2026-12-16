@@ -1,30 +1,48 @@
 ---
-name: Music console
+name: Indexer console
 colors:
-  background: "#101215"
-  surface: "#191c20"
-  raised: "#24282e"
-  foreground: "#f7f8f7"
-  muted: "#a9afb9"
-  border: "#30343b"
-  accent: "#c9fa79"
-  on-accent: "#1d2b0b"
-  danger: "#ffa6a0"
+  light:
+    background: "#fafafa"
+    card: "#ffffff"
+    foreground: "#18181b"
+    muted-foreground: "#71717a"
+    border: "#e4e4e7"
+    primary: "#4f46e5"
+    on-primary: "#ffffff"
+    success: "#059669"
+    warning: "#d97706"
+    destructive: "#dc2626"
+  dark:
+    background: "#0b0b0d"
+    card: "#141417"
+    foreground: "#f4f4f5"
+    muted-foreground: "#a1a1aa"
+    border: "#2a2a2f"
+    primary: "#818cf8"
+    on-primary: "#111129"
+    success: "#34d399"
+    warning: "#fbbf24"
+    destructive: "#f87171"
 typography:
   body:
     fontFamily: Geist Variable
-    fontSize: 15px
-    lineHeight: 1.55
+    fontSize: 14px
+    lineHeight: 1.5
+  page-title:
+    fontSize: 24px
+    fontWeight: 600
 rounded:
-  panel: 18px
-  control: 10px
+  control: 8px
+  card: 12px
 ---
-# Music console
+# Indexer console
 
-The record sleeve anchors sign-in and the empty search page. Results replace it with a compact search field so the first track stays above the fold.
+A neutral console for one kind of object, the indexer, whatever it indexes. Nothing in the chrome refers to music or to BitTorrent; an indexer's type shows only as its icon (sound wave for music, globe for public, lock for private) and an outline badge.
 
-Use a centered column up to 1088px wide. Keep indexer names, platform, exit and account status together. At narrow widths the navigation moves below the identity row and track metadata stacks under the title.
+Components come from shadcn/ui (base-nova) and every value from the tokens above, carried by the CSS variables in `src/app/theme.css`. The theme follows the system's light or dark preference.
 
-Lime marks primary actions, keyboard focus and enabled indexers and connected accounts. Pair status dots with text. Reserve coral for failures and destructive actions. Use tabular numerals for track durations and the system Chinese fallback for catalogue text.
+Pages use a centered column up to 1024px wide with a sticky top bar holding the mark, the five page links and the account menu. Below 640px the page links move to a second, scrollable row under the mark. A page starts with its title and one line saying what it is for. Lists sit in a single bordered card with dividers, one row per item, the primary text first and its facts in small muted text below.
 
-Use the existing dialog for the directory and setup. Stack fields vertically, keep the primary action at the end, and wrap actions on narrow screens. Keep the management button beside the name at mobile widths.
+Indigo marks primary actions, focus and switched-on switches. State uses a dot plus words: green for working, amber for needing the administrator, red for an exit that no longer exists, grey for switched off. Red buttons are reserved for destructive actions. Durations and counts use tabular numerals.
+
+Dialogs hold every form. Fields stack vertically with their label above, and the primary action sits last in the footer.

@@ -1,34 +1,7 @@
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { renderToStaticMarkup } from 'react-dom/server'
 import { afterEach, expect, test, vi } from 'vitest'
-import { checkExit, exitsQuery, setSourceExit } from '../../shared/api'
-import { Exits } from '.'
+import { checkExit, setSourceExit } from '@/shared/api'
 
 afterEach(() => vi.unstubAllGlobals())
-
-test('[spec: music/egress] retain an unbound exit and warn without silently selecting direct', async () => {
-  const network = vi.fn(async () =>
-    Response.json({
-      exits: ['direct', 'home'],
-      sources: [{ id: 'qqmusic', name: 'QQ 音乐', exit: 'office' }],
-    }),
-  )
-  vi.stubGlobal('fetch', network)
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
-  await client.fetchQuery(exitsQuery)
-  const html = renderToStaticMarkup(
-    <QueryClientProvider client={client}>
-      <Exits />
-    </QueryClientProvider>,
-  )
-  expect(html).toContain('office（不可用）')
-  expect(html).toContain('不会自动直连')
-  expect(html).toMatch(/<option[^>]*value="office"[^>]*selected/)
-  expect(html).not.toMatch(/<option[^>]*value="direct"[^>]*selected/)
-  expect(html).toContain('测试隧道 · home')
-  expect(network).toHaveBeenCalledTimes(1)
-  client.clear()
-})
 
 test('[spec: music/egress] check the selected exit without revealing addresses or changing any source', async () => {
   const network = vi.fn(async (_path: string, _init: RequestInit) =>

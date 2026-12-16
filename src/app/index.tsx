@@ -1,110 +1,171 @@
 import { useMutation, useQuery } from '@tanstack/react-query'
-import { ArrowRight, AudioLines, KeyRound, LogOut, Network, Radio, Search } from 'lucide-react'
-import { ConsoleRoute, route } from '../routes'
-import { accountQuery, logout, RequestError } from '../shared/api'
-import { brand, repository } from '../shared/config'
-import { Loading, Problem } from '../shared/ui'
+import { ArrowRight, LogOut, Radar } from 'lucide-react'
+import { ConsoleRoute, href, pages, readRoute } from '@/routes'
+import { accountQuery, logout, RequestError } from '@/shared/api'
+import { brand, repository } from '@/shared/config'
+import { cn } from '@/shared/lib/utils'
+import { Button } from '@/shared/ui/button'
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuTrigger,
+} from '@/shared/ui/dropdown-menu'
+import { Loading, Problem } from '@/shared/ui/feedback'
 
 function Mark() {
   return (
-    <a href="/" className="mark">
-      <AudioLines aria-hidden />
+    <a href="/" className="flex items-center gap-2 font-semibold tracking-tight">
+      <span className="bg-primary text-primary-foreground grid size-7 place-items-center rounded-md">
+        <Radar className="size-4" aria-hidden />
+      </span>
       {brand}
     </a>
+  )
+}
+
+export function Gate({
+  state,
+  retry,
+}: {
+  state: 'signin' | 'denied' | 'loading' | { error: unknown }
+  retry?: () => void
+}) {
+  return (
+    <main className="grid flex-1 place-items-center px-4 py-16">
+      <section className="bg-card grid w-full max-w-sm gap-6 rounded-xl border p-8">
+        <Mark />
+        {state === 'loading' ? (
+          <Loading className="py-4" />
+        ) : state === 'signin' ? (
+          <>
+            <div className="grid gap-2">
+              <h1 className="text-xl font-semibold">登录控制台</h1>
+              <p className="text-muted-foreground">
+                把音乐平台和 BT 站点接到一个 Torznab 地址，供 Lidarr、Sonarr、Radarr 等媒体客户端搜索和下载。
+              </p>
+            </div>
+            <Button
+              size="lg"
+              nativeButton={false}
+              render={
+                <a href="/auth/login">
+                  通过 Realmroot 登录
+                  <ArrowRight aria-hidden />
+                </a>
+              }
+            />
+          </>
+        ) : state === 'denied' ? (
+          <>
+            <div className="grid gap-2">
+              <h1 className="text-xl font-semibold">这个账号不能管理此索引器</h1>
+              <p className="text-muted-foreground">只有部署时指定的管理员账号可以登录控制台。请换成管理员账号。</p>
+            </div>
+            <Button
+              size="lg"
+              nativeButton={false}
+              render={
+                <a href="/auth/login?prompt=select_account">
+                  换个账号登录
+                  <ArrowRight aria-hidden />
+                </a>
+              }
+            />
+          </>
+        ) : (
+          <Problem error={state.error} retry={retry} />
+        )}
+      </section>
+    </main>
+  )
+}
+
+function Footer() {
+  return (
+    <footer className="text-muted-foreground mx-auto w-full max-w-5xl px-4 py-6 text-xs sm:px-6">
+      <a className="hover:text-foreground" href={repository} target="_blank" rel="noreferrer">
+        源代码 ↗
+      </a>
+    </footer>
   )
 }
 
 export function App() {
   const { data, error, refetch } = useQuery(accountQuery)
   const leave = useMutation({ mutationFn: logout, onSuccess: () => location.replace('/') })
+  const route = readRoute(location.search)
   if (!data) {
-    const login = error instanceof RequestError && error.status === 401
+    const signedOut = error instanceof RequestError && error.status === 401
     return (
-      <main className="gate">
-        <section className="sleeve">
-          <div className="record" aria-hidden="true" />
-          <Mark />
-          {login ? (
-            <>
-              <h1>索引器控制台</h1>
-              <a className="btn primary" href="/auth/login">
-                通过 Realmroot 登录 <ArrowRight aria-hidden />
-              </a>
-            </>
-          ) : error ? (
-            <Problem error={error} retry={refetch} />
-          ) : (
-            <Loading />
-          )}
-        </section>
-        <Foot />
-      </main>
+      <>
+        <Gate
+          state={signedOut ? (route.params.has('denied') ? 'denied' : 'signin') : error ? { error } : 'loading'}
+          retry={refetch}
+        />
+        <Footer />
+      </>
     )
   }
   return (
     <>
-      <a className="skip" href="#main">
-        跳至内容
+      <a
+        className="bg-background sr-only z-10 rounded px-3 py-2 focus:not-sr-only focus:absolute focus:top-2 focus:left-2"
+        href="#main"
+      >
+        跳到内容
       </a>
-      <header className="top">
-        <div className="wrap bar">
-          <Mark />
-          <nav aria-label="主导航">
-            <a aria-current={route === 'search' ? 'page' : undefined} href="/">
-              <Search aria-hidden />
-              搜索
-            </a>
-            <a aria-current={route === 'sources' ? 'page' : undefined} href="/?page=sources">
-              <Radio aria-hidden />
-              索引器
-            </a>
-            <a aria-current={route === 'exits' ? 'page' : undefined} href="/?page=exits">
-              <Network aria-hidden />
-              网络出口
-            </a>
-            <a aria-current={route === 'clients' ? 'page' : undefined} href="/?page=clients">
-              <KeyRound aria-hidden />
-              客户端
-            </a>
-          </nav>
-          <form
-            className="profile"
-            onSubmit={(event) => {
-              event.preventDefault()
-              leave.mutate()
-            }}
+      <header className="bg-background/80 sticky top-0 z-10 border-b backdrop-blur">
+        <div className="mx-auto flex w-full max-w-5xl flex-wrap items-center gap-x-6 px-4 sm:h-14 sm:flex-nowrap sm:px-6">
+          <div className="flex h-14 items-center sm:contents">
+            <Mark />
+          </div>
+          <nav
+            aria-label="主导航"
+            className="order-last -mx-2 flex w-full min-w-0 gap-1 overflow-x-auto pb-2 sm:order-none sm:w-auto sm:flex-1 sm:pb-0"
           >
-            <span className="avatar" aria-hidden="true">
-              {data.name.slice(0, 1).toUpperCase()}
-            </span>
-            <span className="truncate">{data.name}</span>
-            <button
-              className="btn icon"
-              type="submit"
-              disabled={leave.isPending}
-              aria-label="退出登录"
-              title="退出登录"
-            >
-              <LogOut aria-hidden />
-            </button>
-          </form>
+            {pages.map(([id, label]) => (
+              <a
+                key={id}
+                href={href(id)}
+                aria-current={route.page === id ? 'page' : undefined}
+                className={cn(
+                  'text-muted-foreground hover:text-foreground rounded-md px-2 py-1.5 text-sm whitespace-nowrap transition-colors',
+                  route.page === id && 'bg-accent text-foreground font-medium',
+                )}
+              >
+                {label}
+              </a>
+            ))}
+          </nav>
+          <div className="ml-auto sm:ml-0">
+            <DropdownMenu>
+              <DropdownMenuTrigger
+                render={
+                  <Button variant="ghost" size="icon" aria-label={`账号 ${data.name}`}>
+                    <span className="bg-muted grid size-7 place-items-center rounded-full text-xs font-semibold">
+                      {data.name.slice(0, 1).toUpperCase()}
+                    </span>
+                  </Button>
+                }
+              />
+              <DropdownMenuContent align="end">
+                <DropdownMenuLabel>{data.name}</DropdownMenuLabel>
+                <DropdownMenuItem onClick={() => leave.mutate()} disabled={leave.isPending}>
+                  <LogOut aria-hidden />
+                  退出登录
+                </DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
+          </div>
         </div>
       </header>
-      <main className="wrap body" id="main">
+      <main id="main" className="mx-auto w-full max-w-5xl flex-1 px-4 py-8 sm:px-6">
         {leave.error && <Problem error={leave.error} />}
-        <ConsoleRoute endpoint={data.endpoint} />
+        <ConsoleRoute route={route} endpoint={data.endpoint} name={data.name} />
       </main>
-      <Foot />
+      <Footer />
     </>
-  )
-}
-
-function Foot() {
-  return (
-    <footer className="wrap">
-      <a href={repository} target="_blank" rel="noreferrer">
-        查看源代码 ↗
-      </a>
-    </footer>
   )
 }

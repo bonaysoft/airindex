@@ -1,84 +1,47 @@
 # Air Index
 
-Air Index is a self-hosted Torznab indexer for Cloudflare Workers. Connect sources once in a web console and give each media client a key to search them through one endpoint.
+Air Index 是运行在 Cloudflare Workers 上的自托管统一索引器。它把音乐平台和 BT 站点（公开站与私有站）接到同一个 Torznab 地址，Lidarr、Sonarr、Radarr、Prowlarr 等媒体客户端用这一个地址搜索全部启用的索引器，并取回音频文件、种子或磁力链接。
 
-**Available today** — Choose from 13 music sources that each deliver full recordings, and retrieve authorized recordings through signed links. See the [per-source checks](#music-source-checks) for access requirements and current limitations.
+产品定位和范围见 [spec/README.md](spec/README.md)，各项行为见 [spec/features](spec/features/)，架构决策见 [docs/adr](docs/adr/)，实测记录见 [spec/delivery.md](spec/delivery.md)。
 
-Public BitTorrent trackers support Torznab search, magnet links and torrent delivery. See the [current directory counts](trackers.lock.json) and [automatic update policy](#自动同步站点). Live checks covered two public sites. Form and Cookie sessions were exercised on controlled private trackers.
+以 AGPL-3.0 发布。包含来自 saas-web-starter 的起始文件（见 LICENSE.starter）和来自 bonaysoft/airtrove 的音乐适配器。
 
-See the [product scope](spec/README.md), [release evidence and reproduction steps](spec/delivery.md) and [architecture decisions](docs/adr/).
+## 部署
 
-Distributed under AGPL-3.0. Includes starter files from saas-web-starter (see LICENSE.starter) and music adapters from bonaysoft/airtrove.
+需要 Node 24、pnpm 10 和一个 Cloudflare 账号。控制台通过 OIDC 登录，部署时用 `ADMIN_SUB` 指定唯一的管理员账号，用 `MASTER_KEY` 加密保存的账号和会话。其他账号登录会看到「这个账号不能管理此索引器」，可以换账号重新登录。
 
-## Client setup
+```sh
+pnpm install --frozen-lockfile
+pnpm build
+pnpm run deploy
+```
 
-In the administrator console, connect the desired accounts and create a separate access key for each client. Use the Torznab URL shown in the console. Send the key as a Bearer token or in the Torznab apikey parameter. Do not forward the key when following an enclosure.
+## 使用
 
-- GET `/api?t=caps` lists available searches, parameters and categories for enabled instances. Append `indexer=<instance-id>` to scope discovery or a search to one instance.
-- GET `/api?t=search&q=Ubuntu` searches across public trackers, connected private trackers and music. Use `cat=4000,5000` for PC and TV or a specific subcategory such as `4020`. Use `t=music` for recordings only.
-- GET `/api?t=movie&q=Big%20Buck%20Bunny` restricts results to movie categories. GET `/api?t=tvsearch&q=Example&season=2&ep=3` matches TV titles such as `Example.S02E03` and `Example 2x03`. Season and episode are optional. Filters apply before `offset` and `limit` (default 100, maximum 300). Pages interleave instances in creation order and preserve each upstream ranking for unchanged results.
-- A torrent link returns a torrent file or redirects to a magnet URI. Clients can read the public `magneturl` directly. Private downloads use a short-lived signed link. Audio enclosures use their audio MIME type. Air Index does not manage a download queue.
-- Partial results identify failed instances in `X-Failed-Sources`. If every selected source fails, the request fails. Revoking a key blocks new requests to `/api`.
-- GET `/api?t=music&q=晴天` searches enabled instances. Add `source=qqmusic`, `source=kuwo` or `source=netease` to narrow the search. A bare numeric ID selects NetEase. Use a provider prefix for exact lookup, e.g. `q=kuwo:track:51685512`.
-- Each RSS item describes a requested quality. The GUID is `source:track:id:quality`. Set `quality=standard` to ask for a single rendition per recording. Kuwo supports standard only. NetEase and QQ Music list a recording only at the qualities the connected account may retrieve, checked during the search. A QQ Music instance without an account lists no releases. Kuwo decides availability at download time, and every provider checks again then. Pagination uses offset and limit over the current result set.
-- Follow the signed `/dl/{token}` enclosure within 15 minutes. Treat it as private. A disconnected account invalidates its tickets.
+1. **添加索引器。** 在「索引器 › 添加索引器」按名称搜索，按音乐、公开站、私有站筛选。能通过浏览器同步登录的站点和平台显示「去登录」，其余的直接添加：起名、选网络出口，需要时逐项填写站点要求的凭据（用户名密码、Cookie、API Key、Token 等），测试搜索通过后保存。
+2. **开关索引器。** 列表里每个索引器都有开关，关掉后立即停止搜索并让已发出的下载链接失效，浏览器同步添加的索引器也一样，之后的同步只续期登录，不会把它重新打开。改名、换出口、重新连接账号和删除在索引器的设置里。
+3. **连接客户端。** 在「客户端」为每个媒体客户端创建一把访问密钥。页面列出 Lidarr（3000 音频）、Sonarr（5000 剧集）、Radarr（2000 电影）和 Prowlarr 各自要填的 URL、API Path 和分类。
 
-See the [OpenAPI description](docs/index-protocol.json). The former library RPCs and bridge key have been removed. Fresh installations start empty. Upgrading preserves existing client keys, accounts, network exits and the original instance IDs `netease`, `qqmusic` and `kuwo`. Use the ID shown in Manage for each new instance.
+「概览」显示还没完成的配置步骤，以及已启用但当前搜不到结果的索引器和处理办法。「搜索」用和客户端相同的结果试搜，音质只对音乐结果生效。
 
-## Catalogue references
+## Torznab 接口
 
-QQ Music uses the existing desktop client and the public song suggestion format used by [QQMusicApi](https://github.com/jsososo/QQMusicApi). Kuwo uses the public catalogue parameters used by [LX Music](https://github.com/lyswhut/lx-music-desktop). These lookups run directly in the Worker.
+密钥用 Bearer 令牌或 `apikey` 参数传递。跟随下载链接时不要转发密钥。完整描述见 [OpenAPI 文档](docs/index-protocol.json)。
 
-## Music source checks
+- `GET /api?t=caps` 列出启用的索引器支持的搜索、参数和分类。加 `indexer=<实例 ID>` 只看一个索引器。
+- `GET /api?t=search&q=Ubuntu` 搜索全部索引器。`cat=4000,5000` 或 `cat=4020` 按分类筛选，`t=music` 只搜音乐。
+- `GET /api?t=movie&q=...` 只返回电影分类。`GET /api?t=tvsearch&q=Example&season=2&ep=3` 匹配 `Example.S02E03`、`Example 2x03` 这类标题，季和集可省略。筛选先于分页，`limit` 默认 100，最大 300。各索引器的结果按创建顺序交替排列，保留各自上游的排序。
+- 种子链接返回种子文件或重定向到磁力链接，公开结果也可直接读取 `magneturl`。私有站点和音频使用 15 分钟有效的签名链接 `/dl/{token}`，请当作私密链接对待。音频按实际格式标注 MIME 类型。Air Index 不管理下载队列。
+- 音乐结果的 GUID 是 `source:track:id:quality`，每种音质一条。`quality=standard` 只要一种音质，`source=qqmusic` 等参数只搜一个平台，`q=kuwo:track:51685512` 按平台 ID 精确查找。账号无权取回的录音不会出现在 Torznab 结果里。
+- 部分索引器失败时，响应头 `X-Failed-Sources` 列出它们。全部失败时请求失败。撤销密钥、停用或删除索引器、断开账号后，旧链接全部失效。
 
-A music source is listed only when it can deliver a full recording. Sources that could only search, or offered only previews, encrypted streams or video, were removed, and saved instances of them are deleted on upgrade. Each saved instance has its own login, network exit and recording IDs. A result whose recording the account may not retrieve is still shown in the console. These have no signed link and produce no Torznab release. For the new providers only an explicit download or licensed original is eligible. The server checks the host at every redirect, file signature, media type and byte count on the selected exit. An original is streamed unchanged with its existing tags. MP3 and Ogg use the standard tier, WAV and FLAC the lossless tier. The feed labels the actual format. NetEase and QQ Music read the account's rights during the search and list only what it may retrieve. All three original providers authorize again at retrieval time.
+## 浏览器同步
 
-For an account import, supply a JSON object using the exact fields below. Tokens and cookies belong to the operator and are never shared between instances. The [musicdl source list](https://github.com/CharlesPikachu/musicdl/tree/e204b2e/musicdl/modules/sources) informed the choice of catalogues. The adapters do not use third-party unlock services.
+需要浏览器会话的站点通过 [CookieCloud](https://github.com/easychen/CookieCloud) 登录，不在控制台里填表。在「设置 › 浏览器同步」创建同步密钥并选择它的网络出口，把服务器地址、UUID 和密码填进 CookieCloud 扩展，然后在这个浏览器里登录站点。每次同步会在密钥的出口上逐个验证会话，验证通过的站点成为启用的索引器。网易云音乐、QQ 音乐、酷我音乐、Free Music Archive 和使用 Cookie 或表单登录的私有站点走这条路。Air Index 不会主动续期会话，请保持浏览器登录并开启同步。设计见 [ADR 0008](docs/adr/0008-browser-sync-sign-in.md)。
 
-### Local Worker with live upstreams, 2026-12-16
+## 网络出口
 
-These are observations from a local D1 installation, not preview or production certification. Each row used the console's test endpoint, then save and search when the test passed. Queries were 晴天 for the first three, free download for Audius, piano for Commons and love elsewhere. Counts are returned recordings. A missing credential stopped the test before a live request. No paid account, region override or DRM decryption was used.
-
-| Platform | Search and credentials | Quality and download evidence |
-| --- | --- | --- |
-| NetEase | 30, anonymous | Standard, exhigh, lossless and hires returned 409 on the first result |
-| QQ Music | 4, anonymous | Same four refusals, account needed |
-| Kuwo | 12, anonymous | Standard returned 409, account needed |
-| Audius | 30, ungated downloadable tracks only | PWJAa3X, standard MP3, 11,118,676 bytes, 277.84 s vs 277 s |
-| Jamendo | clientId missing, 409 | Pending [download permission](https://developer.jamendo.com/v3.0/tracks) and file check |
-| ccMixter | 1 licensed file matched the detail response | 71334, standard MP3, 5,999,011 bytes, 249.76 s vs 250 s |
-| Free Music Archive | 20 anonymous results, optional cookie | Public download redirects to login, signed-in download pending |
-| Wikimedia Commons | 5 results, original audio and license required | 166673777, lossless WAV, 11,653,710 bytes, 60.696 s vs 60.696 s. Earlier request hit 429 |
-| OpenGameArt | 5 detail pages, original files only | love-theme, standard Ogg Vorbis, 2,850,096 bytes, 172.01 s. No catalogue duration |
-| SoundCloud | token missing, 409 | Pending playable and downloadable flags plus download endpoint |
-
-### Mainland China sources
-
-Migu, Qianqian and 5sing serve full recordings without an account, but only to a mainland China network. Give each of these instances a network exit in mainland China. From elsewhere their searches return nothing or their files are refused. Each source checks the file again at download time.
-
-- **Migu** lists recordings that have its 128 kbps MP3. The file must match the song's length.
-- **Qianqian** lists only songs that are not member-only, in 320 kbps MP3. The file must match the size Qianqian reports and the song's length.
-- **5sing** lists original songs, covers and accompaniments with the best MP3 the singer uploaded. Its search is plain HTTP, so an exit allows plain HTTP for that host alone. Song files use HTTPS.
-
-Kugou and Bodian are not offered. Kugou releases mainstream songs only to VIP accounts. Bodian finds nothing without its app's account. Neither path could be verified.
-
-Preview through a mainland China tunnel, 2026-12-17. Each source was added on that exit, searched for 晴天, and the first result downloaded in full through its signed link. Sizes include the tags Air Index writes.
-
-| Platform | Search | Download evidence |
-| --- | --- | --- |
-| Migu | 20 results, all with a link | 晴天 by 周杰伦, MP3, 4,317,385 bytes from a 4,317,311-byte file |
-| Qianqian | 5 results that are not member-only | 晴れの日(晴天), 320 kbps MP3, 11,984,976 bytes from an 11,984,884-byte file |
-| 5sing | 10 results | fc-15622111, MP3, 10,462,666 bytes from a 10,462,607-byte file |
-
-For each successful download the local Worker returned HTTP 200 through the signed file route. The complete response length matched Content-Length and music-metadata parsed the codec and duration. Fixture tests cover all 13 source shapes and isolated exits. They do not establish live access for rows marked pending.
-
-## Browser sync
-
-Sites that hold a browser session sign in through [CookieCloud](https://github.com/easychen/CookieCloud) instead of the console. In Indexers, create a sync key and choose its network exit. Enter the endpoint, the key's UUID and its password in the CookieCloud extension, then sign in to the sites in that browser. Add indexer links each of these sites to its own sign-in page. Each sync checks every supported session on the key's exit and enables an indexer for each site that passes. NetEase, QQ Music, Kuwo, Free Music Archive and private trackers with cookie or form sign-in sync this way. Air Index never refreshes these sessions, so keep the browser signed in and syncing. The endpoint follows the extension's own protocol and is not part of the [index protocol](docs/index-protocol.json). The design is recorded in [ADR 0008](docs/adr/0008-browser-sync-sign-in.md).
-
-## Network exits
-
-默认情况下，音源通过 Direct 使用 Cloudflare Worker 的直连网络。也可以为不同音源分配不同的 Cloudflare Tunnel。网络选择和登录状态分开保存，浏览器同步更新登录不会覆盖出口。
+默认情况下，索引器通过 Direct 使用 Cloudflare Worker 的直连网络。也可以为不同索引器分配不同的 Cloudflare Tunnel。网络选择和登录状态分开保存，浏览器同步更新登录不会覆盖出口。
 
 ### 连接自己的网络
 
@@ -98,7 +61,7 @@ pnpm run deploy
 
 ### 选择和验证
 
-进入控制台「网络出口」，测试 Direct 和隧道。测试通过固定的 Cloudflare trace 地址读取地区和节点，不保存 IP。然后为音源选择出口并保存。用一次真实搜索和一次授权下载确认音源可用。地区和节点只说明测试请求的路径，不能保证曲目有授权。
+在「设置 › 网络出口」测试 Direct 和隧道。测试通过固定的 Cloudflare trace 地址读取地区和节点，不保存 IP。然后在每个索引器的设置里选择出口。用一次真实搜索和一次授权下载确认音源可用。地区和节点只说明测试请求的路径，不能保证曲目有授权。
 
 同一音源的登录验证、搜索、文件授权、音频完整性检查和音频下载使用同一出口。浏览器里的登录经过浏览器自己的网络，会把会话绑定到 IP 的站点需要让同步密钥使用同一网络的隧道。切换出口后请重新搜索。既有下载链接不会被重定向到另一个网络。
 
@@ -106,11 +69,11 @@ pnpm run deploy
 
 ### Cardigann 站点目录
 
-在「索引器 → 添加索引器」选择「站点」，按名称、ID 或访问方式筛选。展开站点可查看所选版本和其他来源。选择可添加的来源版本，用该站收录的公开授权资源名称测试，成功后保存。公开 HTTPS 站点使用直连。原有音乐索引器仍可独立配置。
+在「索引器 › 添加索引器」按名称搜索或按公开站、私有站筛选，用该站收录的公开授权资源名称测试，成功后保存。同一站点有多个来源版本时，自动选用可添加的那一个。公开 HTTPS 站点使用直连。原有音乐索引器仍可独立配置。
 
-私有和半私有站点按定义显示表单、Cookie、API Key 或 Passkey。遇到图片验证码或跨域登录，请先在站点手动登录，再提交本站 Cookie。仅使用已获授权的账号和资源。选择可信出口，填写所选版本要求的字段，测试通过后保存。站点会话及查询所需的密钥加密保存，表单密码和动态验证码不保存。登录过期时在「管理」中重新连接。搜索和取种沿用该实例的出口，隧道不可用时不会改走直连。私有结果不返回站点详情链接或磁链。取种链接 15 分钟后过期，断开、换号、切换出口、停用或删除后旧链接失效。请妥善保管链接和取得的种子文件，文件本身可能含账号专属的 tracker 地址。
+私有和半私有站点按定义显示表单、Cookie、API Key 或 Passkey。遇到图片验证码或跨域登录，请先在站点手动登录，再提交本站 Cookie。仅使用已获授权的账号和资源。选择可信出口，填写所选版本要求的字段，测试通过后保存。站点会话及查询所需的密钥加密保存，表单密码和动态验证码不保存。登录过期时在索引器的设置里重新连接。搜索和取种沿用该实例的出口，隧道不可用时不会改走直连。私有结果不返回站点详情链接或磁链。取种链接 15 分钟后过期，断开、换号、切换出口、停用或删除后旧链接失效。请妥善保管链接和取得的种子文件，文件本身可能含账号专属的 tracker 地址。
 
-每个实例运行 `pnpm build` 时从 GitHub 下载两个固定提交的归档，校验 SHA-256、定义数量和 YAML 结构。仅将目录元数据发布为静态文件 `/cardigann.json`，其中包含各来源的完整提交、文件路径和校验值。公开认证字段名，不会发布 YAML、请求模板或凭据值。相同 ID 优先选 Jackett，同源优先选较高的数字版本，最后按路径升序选取。重复数为文件数减去唯一 ID 数。每份定义只统计首个不兼容原因，展开版本可查看具体原因。
+每个实例运行 `pnpm build` 时从 GitHub 下载两个固定提交的归档，校验 SHA-256、定义数量和 YAML 结构。仅将目录元数据发布为静态文件 `/cardigann.json`，其中包含各来源的完整提交、文件路径和校验值。公开认证字段名，不会发布 YAML、请求模板或凭据值。相同 ID 优先选 Jackett，同源优先选较高的数字版本，最后按路径升序选取。重复数为文件数减去唯一 ID 数。每份定义只统计首个不兼容原因，`/cardigann.json` 里列出各版本的具体原因。
 
 当前来源、固定提交、归档摘要和数量见 [trackers.lock.json](trackers.lock.json)。目录按当前部署可用的出口显示可添加数量。编译通过无法保证站点在线或账号有权限。
 
@@ -151,7 +114,7 @@ export TRACKER_ROUTES='{"bitmagnet":["home"],"magnetissimo":["home"],"postman":[
 ```
 
 3. 通过项目的 `pnpm run deploy` 发布。脚本把别名映射到 `EXIT_HOME`、`EXIT_I2P` 等绑定，把站点白名单写入 Worker 的 `TRACKER_ROUTES` JSON 变量。生产环境可用 `"inherit"` 保留已有同名绑定。预览环境独立使用 `PREVIEW_MUSIC_TUNNELS` 和 `PREVIEW_TRACKER_ROUTES`，只接受实际 UUID。
-4. 在管理端为实例选择允许的出口并测试。一个站点可列出多个别名，实例只使用选中的一个。删掉站点或别名并重新部署即可撤销授权。旧实例的后续请求也会重新检查授权。
+4. 在控制台为实例选择允许的出口并测试。一个站点可列出多个别名，实例只使用选中的一个。删掉站点或别名并重新部署即可撤销授权。旧实例的后续请求也会重新检查授权。
 
 白名单的键是站点定义的 `id`，同一站点的不同版本共用。部署时配置的本地 Torznab 上游使用 `upstream-<name>`，例如上游 `family` 对应 `upstream-family`。值是别名数组。别名以小写字母开头，只含小写字母、数字和下划线，最长 32 个字符。禁止 `direct`。不要在白名单中放 URL、密钥或 Cookie。
 
@@ -183,13 +146,13 @@ export TRACKER_UPSTREAMS='[
 
 #### 连接与验证
 
-在管理端选择入口和出口，给实例填写上游的 `apikey`，用已知能命中的关键词测试后保存。重连也需要搜索命中。上游必须支持普通搜索，测试只收到 `caps` 或空列表时不会通过。每个实例独立保存凭据。上游可能把密钥放在请求查询串中，请关闭或脱敏代理和上游的请求日志。
+在控制台选择入口和出口，给实例填写上游的 `apikey`，用已知能命中的关键词测试后保存。重连也需要搜索命中。上游必须支持普通搜索，测试只收到 `caps` 或空列表时不会通过。每个实例独立保存凭据。上游可能把密钥放在请求查询串中，请关闭或脱敏代理和上游的请求日志。
 
 请让反向代理在搜索结果中生成同一来源、同一路径前缀的下载链接。Prowlarr 使用 `/3/download`，Jackett 使用 `/dl/example/`。上游请求不跟随重定向。直接指向外部站点的种子链接无法取件。客户端使用 AirIndex 签发的限时链接取件，磁链只保留经过校验的 BTIH。种子文件须通过格式校验，文件本身仍可能包含私有站点的 announce 凭据，请只向可信客户端开放取件。
 
 ### 修正单个站点
 
-先在目录展开站点，记录 ID、来源和版本。目录由固定归档生成，不直接编辑构建产物。每个站点的修正在 `trackers/<id>.json` 里，文件名就是注册键。没有修正的站点直接编译原始定义。
+先在 `/cardigann.json` 里找到站点，记录 ID、来源和版本。目录由固定归档生成，不直接编辑构建产物。每个站点的修正在 `trackers/<id>.json` 里，文件名就是注册键。没有修正的站点直接编译原始定义。
 
 例如，假设只有某站 Prowlarr v11 的搜索行选择器发生变化，可添加以下内容。用该版本的第一条 `links` 原样填写 `origin`。
 
