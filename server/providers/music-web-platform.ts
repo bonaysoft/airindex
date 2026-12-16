@@ -1,3 +1,4 @@
+import { musicFetch } from '../network'
 import { readBoundedBody } from './bounded-body'
 import { type MusicWebCredentials, musicWebCredentials, sessionCookies, webAccount } from './music-web-session'
 import {
@@ -44,7 +45,7 @@ export async function musicWebJson(
   origin: string,
   account?: MusicWebCredentials,
 ): Promise<unknown> {
-  const response = await fetch(url, {
+  const response = await musicFetch(url, {
     headers: {
       Accept: 'application/json',
       Referer: `${origin}/`,
@@ -73,7 +74,7 @@ export async function musicWebAudio(
   probeBytes = 1,
 ): Promise<ResolvedMusicResource> {
   const headers = { Referer: `${origin}/` }
-  const response = await fetch(url, {
+  const response = await musicFetch(url, {
     headers: { ...headers, Range: `bytes=0-${probeBytes - 1}` },
     redirect: 'manual',
     signal: AbortSignal.timeout(10_000),

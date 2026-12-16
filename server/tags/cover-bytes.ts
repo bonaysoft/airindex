@@ -1,3 +1,4 @@
+import { musicFetch } from '../network'
 export async function fetchNeteaseCoverBytes(
   value: string,
   options: { dimensions: readonly number[]; maxBytes: number; signal?: AbortSignal },
@@ -36,7 +37,7 @@ const MAX_NETEASE_COVER_REDIRECTS = 3
 async function fetchNeteaseCover(initialUrl: URL, signal: AbortSignal | undefined): Promise<Response> {
   let url = initialUrl
   for (let redirects = 0; ; redirects += 1) {
-    const response = await fetch(url, {
+    const response = await musicFetch(url, {
       headers: {
         Referer: 'https://music.163.com/',
         'User-Agent': 'MusicIndexer/1.0',

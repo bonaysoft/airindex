@@ -3,6 +3,7 @@ import { HTTPException } from 'hono/http-exception'
 import { z } from 'zod'
 import { identity } from '../shared/identity'
 import { type C, open, seal } from './auth'
+import { musicFetch, withSource } from './network'
 import type { ResolvedMusicResource, SearchTrack } from './providers'
 import { matches } from './search'
 import { session } from './sources'
@@ -18,6 +19,7 @@ type Ticket = {
   id: string
   input: Track
   generation: string
+  revision: string
   exp: number
   title?: string
   resource?: ResolvedMusicResource
@@ -40,40 +42,50 @@ export async function resolve(c: C) {
   const { token, quality } = selection.parse(await c.req.json())
   const { provider, ticket } = await authorized(c, token)
   const input = { ...ticket.input, quality }
-  const resource = await provider.resolve(input)
+  const resource = await withSource(c, ticket.id, () => provider.resolve(input), ticket.revision ?? 'direct')
   return c.json({ quality: resource.quality, url: await link(c, { ...ticket, input, resource }) })
 }
 export async function download(c: C) {
   const { provider, ticket } = await authorized(c, c.req.param('token') ?? '')
-  const r = ticket.resource ?? (await provider.resolve(ticket.input))
-  const tags = ticket.tags && supportsMusicFileTagging(r.extension) ? ticket.tags : null
-  const h = new Headers({
-    'Content-Type': r.contentType || 'application/octet-stream',
-    'Cache-Control': 'private, no-store',
-  })
-  const filename = encodeURIComponent(`${ticket.title || ticket.input.trackId}.${r.extension}`).replaceAll("'", '%27')
-  h.set('Content-Disposition', `attachment; filename*=UTF-8''${filename}`)
-  const fetchAudio = async (range?: string) => {
-    const headers = new Headers(r.headers)
-    if (range) headers.set('Range', range)
-    const audio = await fetch(r.url, { headers, method: c.req.method, redirect: 'manual' })
-    const mime = audio.headers.get('content-type')?.split(';')[0]?.toLowerCase()
-    if (!audio.ok || mime?.startsWith('text/') || mime === 'application/json' || mime === 'application/xml') {
-      await audio.body?.cancel()
-      throw new HTTPException(audio.status === 416 ? 416 : 502)
-    }
-    return audio
-  }
-  if (tags && c.req.method !== 'HEAD') {
-    const prepared = await tagged(await fetchAudio(), r.extension, tags, h)
-    if (prepared) return prepared
-  }
-  const audio = await fetchAudio(tags ? undefined : c.req.header('Range'))
-  for (const key of tags ? [] : ['Content-Length', 'Content-Range', 'Accept-Ranges']) {
-    const v = audio.headers.get(key)
-    if (v) h.set(key, v)
-  }
-  return new Response(audio.body, { status: audio.status, headers: h })
+  return withSource(
+    c,
+    ticket.id,
+    async () => {
+      const r = ticket.resource ?? (await provider.resolve(ticket.input))
+      const tags = ticket.tags && supportsMusicFileTagging(r.extension) ? ticket.tags : null
+      const h = new Headers({
+        'Content-Type': r.contentType || 'application/octet-stream',
+        'Cache-Control': 'private, no-store',
+      })
+      const filename = encodeURIComponent(`${ticket.title || ticket.input.trackId}.${r.extension}`).replaceAll(
+        "'",
+        '%27',
+      )
+      h.set('Content-Disposition', `attachment; filename*=UTF-8''${filename}`)
+      const fetchAudio = async (range?: string) => {
+        const headers = new Headers(r.headers)
+        if (range) headers.set('Range', range)
+        const audio = await musicFetch(r.url, { headers, method: c.req.method, redirect: 'manual' })
+        const mime = audio.headers.get('content-type')?.split(';')[0]?.toLowerCase()
+        if (!audio.ok || mime?.startsWith('text/') || mime === 'application/json' || mime === 'application/xml') {
+          await audio.body?.cancel()
+          throw new HTTPException(audio.status === 416 ? 416 : 502)
+        }
+        return audio
+      }
+      if (tags && c.req.method !== 'HEAD') {
+        const prepared = await tagged(await fetchAudio(), r.extension, tags, h)
+        if (prepared) return prepared
+      }
+      const audio = await fetchAudio(tags ? undefined : c.req.header('Range'))
+      for (const key of tags ? [] : ['Content-Length', 'Content-Range', 'Accept-Ranges']) {
+        const v = audio.headers.get(key)
+        if (v) h.set(key, v)
+      }
+      return new Response(audio.body, { status: audio.status, headers: h })
+    },
+    ticket.revision ?? 'direct',
+  )
 }
 async function tagged(audio: Response, extension: string, tags: MusicFileTags, headers: Headers) {
   if (!audio.body) return null
@@ -89,11 +101,19 @@ async function tagged(audio: Response, extension: string, tags: MusicFileTags, h
 }
 const QUALITIES = { lossless: 'FLAC', exhigh: 'MP3 320', standard: 'MP3' } as const
 type Offered = keyof typeof QUALITIES
-function trackLink(c: C, source: string, generation: string, t: SearchTrack, quality: Track['quality']) {
+function trackLink(
+  c: C,
+  source: string,
+  generation: string,
+  revision: string,
+  t: SearchTrack,
+  quality: Track['quality'],
+) {
   const tags = buildMusicFileTags({ ...t, release: t.release ?? null, coverUrl: t.coverUrl ?? null })
   if (!t.release && t.album) tags.album = t.album
   return link(c, {
     id: source,
+    revision,
     generation,
     title: t.title,
     tags,
@@ -104,9 +124,9 @@ export async function find(c: C) {
   const { hits, failed } = await matches(c)
   const quality = track.shape.quality.parse(c.req.query('quality'))
   const items = await Promise.all(
-    hits.map(async ({ source, generation, track: t }) => {
+    hits.map(async ({ source, generation, revision, track: t }) => {
       const { coverUrl, release, ...listed } = t
-      return { ...listed, source, url: await trackLink(c, source, generation, t, quality) }
+      return { ...listed, source, url: await trackLink(c, source, generation, revision, t, quality) }
     }),
   )
   return { items, failed }
@@ -145,11 +165,11 @@ export async function index(c: C) {
     qualities.filter((q) => hit.source !== 'kuwo' || q === 'standard').map((quality) => ({ ...hit, quality })),
   )
   const items = await Promise.all(
-    releases.slice(offset, offset + limit).map(async ({ track: v, source, generation, quality }) => ({
+    releases.slice(offset, offset + limit).map(async ({ track: v, source, generation, revision, quality }) => ({
       title: `${[v.artists.join(', '), v.title].filter(Boolean).join(' - ')} [${QUALITIES[quality]}]`,
       guid: { '@_isPermaLink': 'false', '#text': `${identity(source, v.id)}:${quality}` },
       enclosure: {
-        '@_url': await trackLink(c, source, generation, v, quality),
+        '@_url': await trackLink(c, source, generation, revision, v, quality),
         '@_type': quality === 'lossless' ? 'audio/flac' : 'audio/mpeg',
       },
       'torznab:attr': [

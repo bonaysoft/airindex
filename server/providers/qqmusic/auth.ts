@@ -80,7 +80,7 @@ export const qqMusicAuth = wechatSignIn(
       )
       return { status: 'failed' }
     }
-    const account = await readQqMusicAccount(qqMusicConnection(credentials.data, null))
+    const account = await readQqMusicAccount(qqMusicConnection(credentials.data))
     if (!account) return { status: 'failed' }
     return { status: 'connected', credentials: credentials.data, account }
   },

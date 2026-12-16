@@ -1,12 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { parseMusicProxy } from '../music-proxy'
-import { MusicProxyError, proxyFetch } from '../proxy-fetch'
+import type { C } from '../../auth'
+import { withSource } from '../../network'
 import { qqMusicPlatform } from '.'
-
-vi.mock('../proxy-fetch', async (original) => ({
-  ...(await original<typeof import('../proxy-fetch')>()),
-  proxyFetch: vi.fn(),
-}))
 
 const SONG_MID = '000vEqEm3Jy8Ot'
 const MEDIA_MID = '003iXply4YrS4W'
@@ -175,31 +170,29 @@ describe('QQ Music', () => {
     expect(new Headers(fetch.mock.calls[3]?.[1]?.headers).get('cookie')).toBeNull()
   })
 
-  it('asks QQ Music through the proxy set on the source and fetches the song file directly', async () => {
-    const proxied = vi.fn<typeof globalThis.fetch>()
-    proxied.mockResolvedValueOnce(rpc(details)).mockResolvedValueOnce(rpc(playback)).mockResolvedValueOnce(rpc(cdn))
-    vi.mocked(proxyFetch).mockReturnValue(proxied)
-    const fetch = vi
+  it('[spec: music/egress] uses the same tunnel for metadata, vkey, dispatch and the CDN probe', async () => {
+    const tunnel = vi
       .fn<typeof globalThis.fetch>()
-      .mockResolvedValue(new Response('x', { status: 206, headers: { 'Content-Range': 'bytes 0-0/100000' } }))
-    vi.stubGlobal('fetch', fetch)
-    const proxy = parseMusicProxy('socks5://203.0.113.9:1080')
-
+      .mockResolvedValueOnce(rpc(details))
+      .mockResolvedValueOnce(rpc(playback))
+      .mockResolvedValueOnce(rpc(cdn))
+      .mockResolvedValueOnce(new Response('x', { status: 206, headers: { 'Content-Range': 'bytes 0-0/100000' } }))
+    const direct = vi.fn()
+    vi.stubGlobal('fetch', direct)
+    const c = {
+      env: {
+        EXIT_HOME: { fetch: tunnel },
+        DB: { prepare: () => ({ bind: () => ({ first: () => ({ name: 'home', revision: '1' }) }) }) },
+      },
+    } as unknown as C
     await expect(
-      qqMusicPlatform.open(ACCOUNT, { proxy }).resolve({ trackId: SONG_MID, quality: 'standard' }),
+      withSource(c, 'qqmusic', () => qqMusicPlatform.open(ACCOUNT).resolve({ trackId: SONG_MID, quality: 'standard' })),
     ).resolves.toMatchObject({ url: `${CDN}${FILE}?vkey=fake` })
-    expect(proxyFetch).toHaveBeenCalledWith(proxy)
-    expect(proxied.mock.calls.map(([url]) => url)).toEqual([
-      'https://u.y.qq.com/cgi-bin/musicu.fcg',
-      'https://u.y.qq.com/cgi-bin/musicu.fcg',
-      'https://u.y.qq.com/cgi-bin/musicu.fcg',
+    expect(tunnel.mock.calls.map(([url]) => url)).toEqual([
+      ...Array(3).fill('https://u.y.qq.com/cgi-bin/musicu.fcg'),
+      `${CDN}${FILE}?vkey=fake`,
     ])
-    expect(fetch).toHaveBeenCalledExactlyOnceWith(new URL(`${CDN}${FILE}?vkey=fake`), expect.anything())
-
-    proxied.mockRejectedValueOnce(new MusicProxyError('The proxy refused the user name or password.'))
-    await expect(qqMusicPlatform.open(ACCOUNT, { proxy }).account()).rejects.toThrow(
-      'QQ Music did not answer through the proxy. The proxy refused the user name or password.',
-    )
+    expect(direct).not.toHaveBeenCalled()
   })
 
   it('refuses a preview and a file with fewer bytes than the full song', async () => {

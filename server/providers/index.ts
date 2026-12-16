@@ -1,5 +1,5 @@
 export { searchKuwo } from './kuwo/search'
-export * from './music-proxy'
+
 export { search } from './netease'
 export * from './ports'
 export { searchQQ } from './qqmusic/search'

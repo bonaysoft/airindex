@@ -42,6 +42,7 @@ beforeEach(async () => {
   vi.clearAllMocks()
   const db = new DatabaseSync(':memory:')
   db.exec(readFileSync('migrations/0001_music.sql', 'utf8'))
+  db.exec(readFileSync('migrations/0002_source_exits.sql', 'utf8'))
   db.prepare('INSERT INTO client_keys(id,digest,created_at,updated_at) VALUES(?,?,?,?)').run(
     'test',
     await digest('client'),
@@ -216,4 +217,61 @@ test('[spec: music/federated] each enclosure pins the provider, song and album f
     ['kuwo', '42'],
   ])
   expect(tickets[1].tags.album).toBe('Album')
+})
+
+test('[spec: music/egress] only owners can select a bound tunnel and check its region', async () => {
+  const cookie = await owner()
+  const trace = vi.fn(async () => new Response('loc=CA\ncolo=YYZ\nip=192.0.2.1\n'))
+  Object.assign(env, { EXIT_HOME: { fetch: trace } })
+  expect((await call('/admin/exits')).status).toBe(401)
+  expect((await call('/admin/exits/check', { exit: 'home' })).status).toBe(401)
+  expect((await call('/admin/exits/qqmusic', { exit: 'home' })).status).toBe(401)
+  expect(await (await call('/admin/exits/check', { exit: 'home' }, '', cookie)).json()).toEqual({
+    region: 'CA',
+    colo: 'YYZ',
+  })
+  expect(trace).toHaveBeenCalledOnce()
+  expect((await call('/admin/exits/qqmusic', { exit: 'https://example.com' }, '', cookie)).status).toBe(400)
+  expect((await call('/admin/exits/qqmusic', { exit: 'unknown' }, '', cookie)).status).toBe(400)
+  expect((await call('/admin/exits/qqmusic', { exit: 'home' }, '', cookie)).status).toBe(200)
+  expect((await call('/admin/sources/qqmusic/import', { account: ['credential'] }, '', cookie)).status).toBe(200)
+  const result = await (await call('/admin/exits', undefined, '', cookie)).json()
+  expect(result).toMatchObject({
+    exits: ['direct', 'home'],
+    sources: [
+      { id: 'netease', exit: 'direct' },
+      { id: 'qqmusic', exit: 'home' },
+      { id: 'kuwo', exit: 'direct' },
+    ],
+  })
+})
+test('[spec: music/egress] tunnel loss cannot send audio directly, and reassignment invalidates tickets', async () => {
+  const cookie = await owner()
+  const tunnel = vi.fn(async () => {
+    throw new Error('offline')
+  })
+  Object.assign(env, { EXIT_HOME: { fetch: tunnel } })
+  const assign = (exit: string) => call('/admin/exits/qqmusic', { exit }, '', cookie)
+  await assign('home')
+  const feed = await (await call('/api?t=music&q=test&source=qqmusic&quality=standard')).text()
+  const path = new URL(feed.match(/enclosure url="([^"]+)"/)?.[1] ?? '').pathname
+  const direct = vi.spyOn(globalThis, 'fetch').mockRejectedValue(new Error('unexpected'))
+  try {
+    provider.resolve.mockResolvedValueOnce({
+      url: 'https://stream.qqmusic.qq.com/audio',
+      headers: {},
+      extension: 'mp3',
+      contentType: 'audio/mpeg',
+    })
+    expect((await call(path)).status).toBe(502)
+    expect(tunnel).toHaveBeenCalledOnce()
+    Reflect.deleteProperty(env, 'EXIT_HOME')
+    expect((await call(path)).status).toBe(503)
+    expect((await call('/api?t=music&q=test&source=qqmusic')).status).toBe(502)
+    await assign('direct')
+    expect((await call(path)).status).toBe(410)
+    expect(direct).not.toHaveBeenCalled()
+  } finally {
+    direct.mockRestore()
+  }
 })

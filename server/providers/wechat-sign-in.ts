@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { musicFetch } from '../network'
 import type { ConnectorAuthTransition, MusicPlatformAuth } from './ports'
 
 const WECHAT = 'https://open.weixin.qq.com'
@@ -27,7 +28,7 @@ function pending(state: QrState, scanned = false): ConnectorAuthTransition {
 }
 
 async function wechatText(url: URL, timeoutMs: number): Promise<string> {
-  const reply = await fetch(url, { redirect: 'manual', signal: AbortSignal.timeout(timeoutMs) })
+  const reply = await musicFetch(url, { redirect: 'manual', signal: AbortSignal.timeout(timeoutMs) })
     .then((response) => (response.ok ? response.text() : null))
     .catch(() => null)
   if (reply === null) throw new Error('WeChat could not start or continue the sign-in.')

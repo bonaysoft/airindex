@@ -1,3 +1,4 @@
+import { musicFetch } from '../../network'
 import { readBoundedBody } from '../bounded-body'
 import {
   decryptXeapiPublicKey,
@@ -25,7 +26,7 @@ async function boundedJson(response: Response): Promise<unknown> {
 
 export async function weapiRequest<T>(path: string, data: Record<string, unknown>, cookies: string[]) {
   const payload = await encryptWeapi({ ...data, csrf_token: readCookie(cookies, '__csrf') ?? '' })
-  const response = await fetch(`${NETEASE_BASE}${path}`, {
+  const response = await musicFetch(`${NETEASE_BASE}${path}`, {
     method: 'POST',
     redirect: 'manual',
     signal: AbortSignal.timeout(15_000),
@@ -77,7 +78,7 @@ export async function eapiRequest<T>(path: string, data: Record<string, unknown>
   const headerCookies = Object.entries(header).map(
     ([name, value]) => `${encodeURIComponent(name)}=${encodeURIComponent(value)}`,
   )
-  const response = await fetch(`${NETEASE_INTERFACE_BASE}/eapi/${path.slice('/api/'.length)}`, {
+  const response = await musicFetch(`${NETEASE_INTERFACE_BASE}/eapi/${path.slice('/api/'.length)}`, {
     method: 'POST',
     redirect: 'manual',
     signal: AbortSignal.timeout(15_000),
@@ -151,7 +152,7 @@ function createEapiHeader(cookies: string[]) {
 async function fetchXeapiPublicKey(deviceId: string): Promise<XeapiPublicKey> {
   const nonce = randomDigits(16)
   const timestamp = String(Date.now())
-  const response = await fetch(`${NETEASE_INTERFACE_BASE}/api/gorilla/anti/crawler/security/key/get`, {
+  const response = await musicFetch(`${NETEASE_INTERFACE_BASE}/api/gorilla/anti/crawler/security/key/get`, {
     method: 'POST',
     redirect: 'manual',
     signal: AbortSignal.timeout(15_000),
@@ -202,7 +203,7 @@ async function xeapiRequest<T>(
 ) {
   const encrypted = await encryptXeapi(data, publicKey)
   const buildver = String(Math.floor(Date.now() / 1000))
-  const response = await fetch(`${XEAPI_BASE}/xeapi/${path.slice('/api/'.length)}`, {
+  const response = await musicFetch(`${XEAPI_BASE}/xeapi/${path.slice('/api/'.length)}`, {
     method: 'POST',
     redirect: 'manual',
     signal: AbortSignal.timeout(15_000),
