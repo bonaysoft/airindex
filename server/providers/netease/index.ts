@@ -13,9 +13,12 @@ import type { NeteasePrivilege, NeteaseSong } from './types'
 
 export const neteaseMusicPlatform: MusicPlatform = {
   id: 'netease',
-  fromCookies(read) {
-    const jar = read('music.163.com')
-    return jar.MUSIC_U ? Object.entries(jar).map(([name, value]) => `${name}=${value}`) : null
+  browser: {
+    signIn: 'https://music.163.com/',
+    fromCookies(read) {
+      const jar = read('music.163.com')
+      return jar.MUSIC_U ? Object.entries(jar).map(([name, value]) => `${name}=${value}`) : null
+    },
   },
   open(account): MusicPlatformSession {
     const cookies = account === null ? [] : parseCredentials(account)

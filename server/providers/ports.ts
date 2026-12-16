@@ -51,9 +51,10 @@ export interface MusicPlatformSession {
   }): Promise<ResolvedMusicResource>
 }
 
+export type BrowserSignIn = { signIn: string; fromCookies(read: SignedIn): unknown | null }
 export interface MusicPlatform {
   id: string
-  fromCookies?(read: SignedIn): unknown | null
+  browser?: BrowserSignIn
   open(account: unknown | null): MusicPlatformSession
 }
 

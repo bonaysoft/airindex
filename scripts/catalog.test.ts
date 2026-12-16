@@ -1,7 +1,6 @@
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { expect, test } from 'vitest'
 import { inspect, maxBytes } from '../server/cardigann/inspect'
-import { matches } from '../shared/catalog'
 import { publish, rollback, summarize, update } from './catalog.mjs'
 
 const fixture = `id: example
@@ -24,15 +23,12 @@ const latest = { ...old, version: 12, path: 'v12/example.yml' }
 const first = { pin: jackett, entries: [site] }
 const second = { pin: prowlarr, entries: [old, latest] }
 
-test('[spec: definitions/catalog] count each release and search only matching access', () => {
+test('[spec: definitions/catalog] count each release and report unsupported reasons', () => {
   const result = summarize([first, second])
   expect(result.releases).toMatchObject([
     { total: 1, duplicates: 0, supported: 0, incompatible: { search: 1 } },
     { total: 2, duplicates: 1, supported: 0, incompatible: { search: 2 } },
   ])
-  expect(matches(result.sites[0], ' EXAM ', 'public')).toBe(true)
-  expect(matches(result.sites[0], 'example', 'private')).toBe(false)
-  expect(matches(result.sites[0], 'missing', '')).toBe(false)
   expect(parse(fixture + 'login: {}').reason).toBe('login')
   expect(parse(fixture + 'download: {}').reason).toBe('download')
 })

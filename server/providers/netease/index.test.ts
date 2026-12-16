@@ -12,7 +12,7 @@ describe('Netease music platform', () => {
       { name: 'NMTID', value: 'device', domain: '.163.com' },
       { name: 'other', value: 'mail', domain: '.mail.163.com' },
     ])
-    const account = neteaseMusicPlatform.fromCookies?.(read)
+    const account = neteaseMusicPlatform.browser?.fromCookies(read)
     expect(account).toEqual(['MUSIC_U=signed-in', '__csrf=csrf', 'NMTID=device'])
     const fetch = vi
       .fn<typeof globalThis.fetch>()
@@ -21,7 +21,7 @@ describe('Netease music platform', () => {
     await expect(neteaseMusicPlatform.open(account).account()).resolves.toMatchObject({ displayName: 'Listener' })
     expect(new Headers(fetch.mock.calls[0]?.[1]?.headers).get('Cookie')).toContain('MUSIC_U=signed-in')
     expect(
-      neteaseMusicPlatform.fromCookies?.(cookieReader([{ name: 'NMTID', value: 'x', domain: '.163.com' }])),
+      neteaseMusicPlatform.browser?.fromCookies(cookieReader([{ name: 'NMTID', value: 'x', domain: '.163.com' }])),
     ).toBeNull()
   })
 })

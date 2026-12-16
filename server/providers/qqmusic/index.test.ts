@@ -28,14 +28,14 @@ describe('QQ Music', () => {
       { name: 'qqmusic_key', value: 'Q_H_L_test', domain: '.qq.com' },
       { name: 'pgv_pvid', value: 'analytics', domain: '.qq.com' },
     ])
-    const account = qqMusicPlatform.fromCookies?.(read)
+    const account = qqMusicPlatform.browser?.fromCookies(read)
     expect(account).toEqual({ musicId: '1234', musicKey: 'Q_H_L_test', expiresAt: null })
     const fetch = vi.fn<typeof globalThis.fetch>().mockResolvedValue(rpc({ info: { nick: 'Listener' } }))
     vi.stubGlobal('fetch', fetch)
     await expect(qqMusicPlatform.open(account).account()).resolves.toMatchObject({ externalAccountId: '1234' })
     expect(JSON.parse(String(fetch.mock.calls[0]?.[1]?.body))).toMatchObject({ comm: { tmeLoginType: '2' } })
     expect(
-      qqMusicPlatform.fromCookies?.(cookieReader([{ name: 'uin', value: 'o0001234', domain: '.qq.com' }])),
+      qqMusicPlatform.browser?.fromCookies(cookieReader([{ name: 'uin', value: 'o0001234', domain: '.qq.com' }])),
     ).toBeNull()
   })
 

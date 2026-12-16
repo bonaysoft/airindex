@@ -82,6 +82,7 @@ export async function inventory({ source, revision, sha256, count }, bytes, code
         fields: rule?.login ? rule.fields : undefined,
         auth: rule?.login?.method,
         browserSync: rule && browserSignIn(rule) ? true : undefined,
+        site: rule?.base,
         rule,
         source,
         revision,

@@ -35,3 +35,11 @@ Feature: Sign in to sites through the browser with CookieCloud
     When the administrator lists keys and indexers
     Then the password is shown only when the key is created and no session value is revealed
     And removing the key refuses further uploads and signs out every indexer it managed
+
+  @cookiecloud/sign-in-link
+  Scenario: Send the administrator to each site's own sign-in page
+    Given an administrator choosing what to add
+    When they find a site or music platform that signs in through browser sync
+    Then it links to that site's sign-in page instead of offering a manual form
+    And an indexer whose browser session is missing links to the same page
+    And a platform with no web sign-in, such as Soda Music, is added by hand

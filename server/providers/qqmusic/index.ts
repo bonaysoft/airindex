@@ -5,7 +5,7 @@ import { resolveQqMusicTrack } from './resource'
 
 export const qqMusicPlatform: MusicPlatform = {
   id: 'qqmusic',
-  fromCookies: qqMusicFromCookies,
+  browser: { signIn: 'https://y.qq.com/', fromCookies: qqMusicFromCookies },
   open(value) {
     const connection = qqMusicConnection(musicCredentials.safeParse(value).data ?? null)
     return {

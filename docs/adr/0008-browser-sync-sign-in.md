@@ -10,7 +10,7 @@ Each music provider and private tracker had its own sign-in flow in the Worker. 
 
 ## Decision
 
-Air Index implements the CookieCloud server at `/cookiecloud`. An administrator creates a sync key, which holds a sealed password and a network exit. Each upload is decrypted with the key and passed to every provider that can read a session from cookies, through the `fromCookies` port, and to every tracker whose rule signs in by cookie or form with a login test. A session that passes its own check on the key's exit enables or updates one indexer per platform. An existing indexer for that platform is adopted. A later sync with the same account keeps its links, another account revokes them, and a missing session signs the indexer out. The server never refreshes a session; the browser does.
+Air Index implements the CookieCloud server at `/cookiecloud`. An administrator creates a sync key, which holds a sealed password and a network exit. Each upload is decrypted with the key and passed to every provider that declares a web sign-in page and can read its session from cookies, through the `browser` port, and to every tracker whose rule signs in by cookie or form with a login test. A session that passes its own check on the key's exit enables or updates one indexer per platform. An existing indexer for that platform is adopted. A later sync with the same account keeps its links, another account revokes them, and a missing session signs the indexer out. The server never refreshes a session; the browser does.
 
 Sites that can sync are no longer added or connected by hand. Public trackers, trackers that need an API key or a CSRF token, and providers whose credential is an app token or developer key keep the manual flow.
 

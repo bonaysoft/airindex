@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { ArrowRight, Disc3, Plus } from 'lucide-react'
+import { ArrowRight, Disc3, ExternalLink, Plus } from 'lucide-react'
 import { useCallback, useState } from 'react'
 import {
   type Definition,
@@ -11,11 +11,12 @@ import {
   type Source,
   saveIndexer,
   sourcesQuery,
+  syncsQuery,
   testIndexer,
   updateIndexer,
 } from '../../shared/api'
 import { Button, Dialog, Loading, Problem, Status } from '../../shared/ui'
-import { Sites } from './sites'
+import { Picker } from './directory'
 import { BrowserSync } from './sync'
 
 const trackerLabels = new Map(
@@ -377,18 +378,12 @@ function Directory({
   directory,
   exits,
   routes,
+  sources,
   close,
   done,
-}: Modal & { routes: Record<string, string[]>; directory: Definition[]; exits: string[] }) {
+}: Modal & { routes: Record<string, string[]>; directory: Definition[]; exits: string[]; sources: Source[] }) {
   const [chosen, choose] = useState<Definition>()
-  const [q, filter] = useState('')
-  const [type, setType] = useState('')
-  const items = directory.filter(
-    (d) =>
-      !d.browserSync &&
-      (!type || type === d.type) &&
-      [d.name, d.id].some((n) => n.toLowerCase().includes(q.trim().toLowerCase())),
-  )
+  const syncs = useQuery(syncsQuery)
   if (chosen)
     return (
       <Setup
@@ -400,37 +395,14 @@ function Directory({
       />
     )
   return (
-    <Dialog title="添加索引器" close={close}>
-      <p>通过浏览器同步登录的站点会自动添加，这里只列出需要手动配置的站点。</p>
-      <div className="fields">
-        <input
-          type="search"
-          aria-label="按名称筛选"
-          placeholder="搜索名称…"
-          value={q}
-          onChange={(e) => filter(e.target.value)}
-        />
-        <select aria-label="按类型筛选" value={type} onChange={(e) => setType(e.target.value)}>
-          <option value="">全部类型</option>
-          <option value="music">音乐</option>
-          <option value="site">站点</option>
-        </select>
-        {items.map((d) => (
-          <Button
-            key={d.id}
-            disabled={d.allowedExits?.length === 0}
-            className="directory-item"
-            onClick={() => choose(d)}
-          >
-            <Disc3 aria-hidden />
-            {d.name}
-            <small>{d.allowedExits?.length === 0 ? '需配置专用出口' : d.type === 'music' ? '音乐' : '站点'}</small>
-            <ArrowRight aria-hidden />
-          </Button>
-        ))}
-        {type !== 'music' && <Sites routes={routes} choose={choose} query={q} onlySites={type === 'site'} />}
-        {!items.length && type === 'music' && <p>没有匹配的索引器。</p>}
-      </div>
+    <Dialog title="添加索引器" close={close} wide>
+      <Picker
+        directory={directory}
+        routes={routes}
+        sources={sources}
+        synced={!!syncs.data?.syncs.length}
+        choose={choose}
+      />
     </Dialog>
   )
 }
@@ -472,6 +444,12 @@ function Manage({ source, close, done }: Modal & { source: Source }) {
             <div className="row">
               <Status connected={source.connected} />
               <span>{source.sync ? `${source.account ?? '未登录'} · 浏览器同步` : '在浏览器登录并同步后自动接管'}</span>
+              {!source.connected && source.signIn && (
+                <a className="btn" href={source.signIn} target="_blank" rel="noreferrer">
+                  去登录
+                  <ExternalLink aria-hidden />
+                </a>
+              )}
             </div>
           )}
           {source.importable && (
@@ -605,7 +583,14 @@ export function Sources({ selected }: { selected: string | null }) {
       {data &&
         open &&
         (open === 'add' ? (
-          <Directory routes={data.routes} directory={data.directory} exits={data.exits} close={close} done={done} />
+          <Directory
+            routes={data.routes}
+            directory={data.directory}
+            exits={data.exits}
+            sources={data.sources}
+            close={close}
+            done={done}
+          />
         ) : (
           <Manage source={open} close={close} done={done} />
         ))}
