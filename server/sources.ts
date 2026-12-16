@@ -37,31 +37,26 @@ export async function sources(c: C) {
         name: names[p.id],
         connected: !!profile,
         account: profile?.displayName,
-        profile,
-        search: p.id === 'netease',
+        search: true,
         qr: p.accountAuth?.modes.includes('qr'),
-        capabilities: p.capabilities,
         authModes: p.accountAuth?.modes,
       }
     }),
   )
 }
-async function save(c: C, id: string, value: Connection, once = false) {
+async function save(c: C, id: string, value: Connection) {
   const cipher = await seal(c, `source:${id}`, value)
   const sql =
     'INSERT INTO sources (id,ciphertext,generation,created_at,updated_at) VALUES(?,?,?,?,?) ON CONFLICT(id) DO ' +
-    (once
-      ? 'NOTHING'
-      : 'UPDATE SET ciphertext=excluded.ciphertext,generation=excluded.generation,updated_at=excluded.updated_at')
+    'UPDATE SET ciphertext=excluded.ciphertext,generation=excluded.generation,updated_at=excluded.updated_at'
   await c.env.DB.prepare(sql).bind(id, cipher, random(), Date.now(), Date.now()).run()
 }
-export async function connect(c: C, id: string, account: unknown, once = false, proxy?: string | null) {
+export async function connect(c: C, id: string, account: unknown, proxy?: string | null) {
   const p = platform(id)
-  if (once && (await read(c, id)).profile) return (await read(c, id)).profile
   if (!account || (proxy && (!p.acceptsProxy || !parseMusicProxy(proxy)))) throw new HTTPException(400)
   const profile = await p.open(account, { proxy: proxy ? parseMusicProxy(proxy) : null }).account()
   if (!profile) throw new HTTPException(409)
-  await save(c, id, { account, profile, proxy }, once)
+  await save(c, id, { account, profile, proxy })
   return (await read(c, id)).profile
 }
 export async function transition(c: C, id: string, result: ConnectorAuthTransition) {

@@ -1,10 +1,9 @@
 import { z } from 'zod'
-import type { MusicDownloadQuality } from '../ports'
-import {
-  type MusicAvailabilityProviderDetails,
+import type {
+  MusicAvailabilityProviderDetails,
+  MusicDownloadQuality,
   MusicResourceUnavailableError,
-  type MusicTrackAvailabilityCheckResult,
-  type ResolvedMusicResource,
+  ResolvedMusicResource,
 } from '../ports'
 import { type QqMusicConnection, qqMusicCall, qqMusicUnavailable, signedOut, songMid } from './client'
 
@@ -176,30 +175,4 @@ async function verifyCompleteFile(url: URL, expectedSize: number): Promise<void>
   if (!response.ok || Number(total) !== expectedSize) {
     throw qqMusicUnavailable('trial_only', 'QQ Music did not provide the complete song.')
   }
-}
-
-export async function checkQqMusicTracks(
-  connection: QqMusicConnection,
-  trackIds: string[],
-): Promise<MusicTrackAvailabilityCheckResult> {
-  const results: MusicTrackAvailabilityCheckResult['results'] = new Map()
-  for (const trackId of new Set(trackIds)) {
-    try {
-      await resolveQqMusicTrack(connection, { trackId, quality: 'standard' })
-      results.set(trackId, { status: 'available', reason: null, providerCode: '200', providerDetails: {} })
-    } catch (error) {
-      if (!(error instanceof MusicResourceUnavailableError)) throw error
-      const { reason, providerCode } = error.availability
-      if (
-        reason === 'authentication_required' ||
-        reason === 'risk_control' ||
-        reason === 'rate_limited' ||
-        reason === 'provider_error'
-      ) {
-        return { results, interrupted: { reason, providerCode, message: error.message } }
-      }
-      results.set(trackId, error.availability)
-    }
-  }
-  return { results, interrupted: null }
 }

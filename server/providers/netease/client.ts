@@ -56,7 +56,7 @@ export async function readPlaybackAccountProblem(cookies: string[]): Promise<Pla
   return (await hasExpiredMusicMembership(cookies)) ? 'membership_expired' : null
 }
 
-export async function hasExpiredMusicMembership(cookies: string[]): Promise<boolean> {
+async function hasExpiredMusicMembership(cookies: string[]): Promise<boolean> {
   const { body } = await weapiRequest<{
     code?: number
     data?: { musicPackage?: { expireTime?: number } | null }

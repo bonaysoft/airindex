@@ -88,7 +88,7 @@ test('[spec: music/selection] request the chosen track and quality on every clic
 
 test('[spec: music/selection] preserve refusal details and reject unrelated download targets', async () => {
   mock(
-    Response.json({ error: '仅提供试听' }, { status: 409 }),
+    Response.json({ detail: '仅提供试听' }, { status: 409 }),
     Response.json({ url: 'https://invalid.example.org/dl/test' }),
     Response.json({ url: '/admin/me' }),
   )

@@ -1,12 +1,11 @@
 import { readBoundedBody } from './bounded-body'
 import { type MusicWebCredentials, musicWebCredentials, sessionCookies, webAccount } from './music-web-session'
 import {
+  type MusicAvailabilityReason,
   type MusicPlatform,
   type MusicPlatformAuth,
   type MusicPlatformSession,
   MusicResourceUnavailableError,
-  type MusicTrackAvailabilityCheckResult,
-  type MusicTrackAvailabilityResult,
   type ResolvedMusicResource,
 } from './ports'
 
@@ -16,11 +15,7 @@ type WebResolve = (
   durationMs?: number | null,
 ) => Promise<ResolvedMusicResource>
 
-export function webMusicUnavailable(
-  reason: NonNullable<MusicTrackAvailabilityResult['reason']>,
-  message: string,
-  code?: number,
-) {
+export function webMusicUnavailable(reason: MusicAvailabilityReason, message: string, code?: number) {
   return new MusicResourceUnavailableError(message, {
     status:
       reason === 'risk_control' ||
@@ -139,7 +134,6 @@ export function musicWebPlatform(
 ): MusicPlatform {
   return {
     id,
-    capabilities: ['download'],
     accountAuth,
     open(value) {
       const credentials = musicWebCredentials.safeParse(value).data ?? null
@@ -153,33 +147,7 @@ export function musicWebPlatform(
         return resolveFull(credentials, trackId, durationMs)
       }
       return {
-        findProfile: async () => [],
-        listPlaylists: async () => [],
-        listTracks: async () => [],
-        getReleases: async () => [],
         account: async () => readAccount(credentials),
-        checkTrackAvailability: async (trackIds) => {
-          const results: MusicTrackAvailabilityCheckResult['results'] = new Map()
-          for (const trackId of new Set(trackIds)) {
-            try {
-              await resolve({ trackId, quality: 'standard' })
-              results.set(trackId, { status: 'available', reason: null, providerCode: '200', providerDetails: {} })
-            } catch (error) {
-              if (!(error instanceof MusicResourceUnavailableError)) throw error
-              const { reason, providerCode } = error.availability
-              if (
-                reason === 'authentication_required' ||
-                reason === 'risk_control' ||
-                reason === 'rate_limited' ||
-                reason === 'provider_error'
-              ) {
-                return { results, interrupted: { reason, providerCode, message: error.message } }
-              }
-              results.set(trackId, error.availability)
-            }
-          }
-          return { results, interrupted: null }
-        },
         resolve,
       }
     },

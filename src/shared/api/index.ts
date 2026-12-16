@@ -27,8 +27,8 @@ export async function request<T>(
   })
   const data: unknown = await response.json().catch(() => null)
   if (!response.ok) {
-    const detail = z.object({ error: z.string().max(220) }).safeParse(data)
-    throw new RequestError(response.status, detail.success ? detail.data.error : '请求失败，请重试。')
+    const detail = z.object({ detail: z.string().max(220) }).safeParse(data)
+    throw new RequestError(response.status, detail.success ? detail.data.detail : '请求失败，请重试。')
   }
   const result = schema.safeParse(data)
   if (!result.success) throw new Error('无法读取服务器响应。请刷新后重试。')
@@ -81,12 +81,19 @@ export async function resolveTrack(item: Pick<Track, 'source' | 'id' | 'duration
   })
 }
 
-const results = z.object({ items: z.array(track) })
-export const searchQuery = (q: string) =>
+const results = z.object({ items: z.array(track), failed: z.array(z.string()) })
+export const searchQuery = (q: string, source = '') =>
   queryOptions({
-    queryKey: ['tracks', q],
+    queryKey: ['tracks', q, source],
     enabled: !!q,
-    queryFn: ({ signal }) => request(`/admin/search?q=${encodeURIComponent(q)}`, results, 'GET', undefined, signal),
+    queryFn: ({ signal }) =>
+      request(
+        `/admin/search?${new URLSearchParams(source ? { q, source } : { q })}`,
+        results,
+        'GET',
+        undefined,
+        signal,
+      ),
   })
 
 const keys = z.object({ keys: z.array(z.object({ id: z.string(), createdAt: z.string() })) })

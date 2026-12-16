@@ -1,4 +1,6 @@
+export { searchKuwo } from './kuwo/search'
 export * from './music-proxy'
-export { type SearchTrack, search } from './netease'
+export { search } from './netease'
 export * from './ports'
+export { searchQQ } from './qqmusic/search'
 export { createMusicPlatformRegistry } from './registry'

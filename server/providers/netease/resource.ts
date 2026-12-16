@@ -1,11 +1,5 @@
 import type { MusicDownloadQuality } from '../ports'
-import {
-  type MusicAvailabilityInterruption,
-  MusicResourceUnavailableError,
-  type MusicTrackAvailabilityCheckResult,
-  type MusicTrackAvailabilityResult,
-  type ResolvedMusicResource,
-} from '../ports'
+import { MusicResourceUnavailableError, type MusicTrackAvailabilityResult, type ResolvedMusicResource } from '../ports'
 import { NETEASE_BASE, neteaseError, type PlaybackAccountProblem, weapiRequest } from './client'
 import type { NeteasePlaybackResource } from './types'
 
@@ -17,10 +11,9 @@ export async function resolveResource(
   input: { trackId: string; quality: MusicDownloadQuality },
   readAccountProblem: ReadPlaybackAccountProblem,
 ): Promise<ResolvedMusicResource> {
-  if (!/^\d+$/.test(input.trackId)) throw new Error('Netease track id is invalid.')
-  const item = (await getPlaybackResources(credentials, [Number(input.trackId)], input.quality)).find(
-    (value) => String(value.id) === input.trackId,
-  )
+  if (!/^[1-9]\d*$/.test(input.trackId) || !Number.isSafeInteger(Number(input.trackId)))
+    throw new Error('Netease track id is invalid.')
+  const item = await getPlaybackResource(credentials, input.trackId, input.quality)
   if (!isFullResource(item)) {
     const accountProblem = isUnavailableTrack(item) ? await readAccountProblem() : null
     const availability = classifyResource(item, accountProblem)
@@ -40,49 +33,22 @@ export async function resolveResource(
   }
 }
 
-export async function checkTrackAvailability(
+async function getPlaybackResource(
   credentials: string[],
-  trackIds: string[],
-  readAccountProblem: ReadPlaybackAccountProblem,
-): Promise<MusicTrackAvailabilityCheckResult> {
-  const uniqueTrackIds = [...new Set(trackIds)]
-  if (uniqueTrackIds.some((id) => !/^\d+$/.test(id))) throw new Error('Netease track id is invalid.')
-  const ids = uniqueTrackIds.map(Number)
-  const results = new Map<string, MusicTrackAvailabilityResult>()
-  let interrupted: MusicAvailabilityInterruption | null = null
-  for (let offset = 0; offset < ids.length; offset += 100) {
-    const pageIds = ids.slice(offset, offset + 100)
-    try {
-      const resources = await getPlaybackResources(credentials, pageIds, 'standard')
-      interrupted = getInterruption(resources)
-      if (interrupted) break
-      const byId = new Map(resources.flatMap((item) => (item.id ? [[item.id, item] as const] : [])))
-      const accountProblem = pageIds.some((id) => isUnavailableTrack(byId.get(id))) ? await readAccountProblem() : null
-      if (accountProblem === 'authentication_required') {
-        interrupted = { reason: accountProblem, providerCode: '404', message: SIGN_IN_REQUIRED }
-        break
-      }
-      for (const id of pageIds) results.set(String(id), classifyResource(byId.get(id), accountProblem))
-    } catch (error) {
-      interrupted = classifyInterruption(error)
-      break
-    }
-  }
-  return { results, interrupted }
-}
-
-async function getPlaybackResources(
-  credentials: string[],
-  ids: number[],
+  trackId: string,
   quality: MusicDownloadQuality,
-): Promise<NeteasePlaybackResource[]> {
+): Promise<NeteasePlaybackResource | undefined> {
   const response = await weapiRequest<{ code?: number; message?: string; data?: NeteasePlaybackResource[] }>(
     '/weapi/song/enhance/player/url/v1',
-    { ids: JSON.stringify(ids), level: quality, encodeType: 'flac' },
+    { ids: JSON.stringify([Number(trackId)]), level: quality, encodeType: 'flac' },
     credentials,
   )
-  if (response.body.code !== 200) throw new Error(neteaseError('Netease failed to resolve tracks', response.body))
-  return response.body.data ?? []
+  if (response.body.code !== 200) {
+    const result = classifyResource({ code: response.body.code }, null)
+    if (result.status === 'unknown') throw new MusicResourceUnavailableError(availabilityMessage(result), result)
+    throw new Error(neteaseError('Netease failed to resolve track', response.body))
+  }
+  return response.body.data?.find((item) => String(item.id) === trackId)
 }
 
 function isFullResource(item: NeteasePlaybackResource | undefined): item is NeteasePlaybackResource & { url: string } {
@@ -109,7 +75,9 @@ function classifyResource(
       toast: item.toast,
     }).filter((entry): entry is [string, string | number | boolean | null] => entry[1] !== undefined),
   )
-  if (isFullResource(item)) return { status: 'available', reason: null, providerCode, providerDetails }
+  if (item.code === 429) return { status: 'unknown', reason: 'rate_limited', providerCode, providerDetails }
+  if (item.code === 403 || item.code === -460 || item.code === -462)
+    return { status: 'unknown', reason: 'risk_control', providerCode, providerDetails }
   if (item.code === 401 || accountProblem === 'authentication_required') {
     return { status: 'unknown', reason: 'authentication_required', providerCode, providerDetails }
   }
@@ -133,42 +101,6 @@ function classifyResource(
   return { status: 'unavailable', reason: 'provider_unavailable', providerCode, providerDetails }
 }
 
-function getInterruption(resources: NeteasePlaybackResource[]): MusicAvailabilityInterruption | null {
-  const item = resources.find((resource) => [401, 403, 429, -460, -462].includes(resource.code ?? 0))
-  if (!item) return null
-  const providerCode = String(item.code)
-  if (item.code === 401) {
-    return {
-      reason: 'authentication_required',
-      providerCode,
-      message: `Netease availability check requires authentication (code ${providerCode}).`,
-    }
-  }
-  if (item.code === 429) {
-    return {
-      reason: 'rate_limited',
-      providerCode,
-      message: `Netease availability check was rate limited (code ${providerCode}).`,
-    }
-  }
-  return {
-    reason: 'risk_control',
-    providerCode,
-    message: `Netease availability check was interrupted by risk control (code ${providerCode}).`,
-  }
-}
-
-function classifyInterruption(error: unknown): MusicAvailabilityInterruption {
-  const message = error instanceof Error ? error.message : 'Netease availability check was interrupted.'
-  const providerCode = message.match(/(?:code |failed: )(-?\d+)/i)?.[1] ?? null
-  if (providerCode === '401') return { reason: 'authentication_required', providerCode, message }
-  if (providerCode === '429') return { reason: 'rate_limited', providerCode, message }
-  if (providerCode === '403' || providerCode === '-460' || providerCode === '-462') {
-    return { reason: 'risk_control', providerCode, message }
-  }
-  return { reason: 'provider_error', providerCode, message }
-}
-
 function availabilityMessage(result: MusicTrackAvailabilityResult): string {
   if (result.providerDetails.membershipExpired === true) return 'The Netease music membership has expired.'
   if (result.reason === 'membership_required') return 'A Netease membership is required for this track.'
@@ -177,6 +109,8 @@ function availabilityMessage(result: MusicTrackAvailabilityResult): string {
   if (result.reason === 'region_restricted') return 'This Netease track is unavailable in the current region.'
   if (result.reason === 'removed_or_unlicensed') return 'This Netease track was removed or is unlicensed.'
   if (result.reason === 'authentication_required') return SIGN_IN_REQUIRED
+  if (result.reason === 'risk_control') return 'Netease refused the playback request.'
+  if (result.reason === 'rate_limited') return 'Netease is receiving too many requests.'
   return 'The full Netease track is not available for this account.'
 }
 

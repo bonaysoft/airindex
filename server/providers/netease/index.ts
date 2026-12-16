@@ -1,36 +1,25 @@
-import type { ImportedMusicTrack, MusicPlatform, MusicPlatformSession } from '../ports'
+import type { MusicPlatform, MusicPlatformSession, SearchTrack } from '../ports'
 import { neteaseAuth, readAccount } from './auth'
 import {
   eapiRequest,
-  hasExpiredMusicMembership,
   neteaseError,
   type PlaybackAccountProblem,
   readPlaybackAccountProblem,
   weapiRequest,
 } from './client'
-import { findProfile, getReleases, listPlaylists, listTracks } from './library'
 import { toTrack } from './mapper'
-import { checkTrackAvailability, resolveResource } from './resource'
+import { resolveResource } from './resource'
 import type { NeteaseSong } from './types'
-
-export { encryptEapi, encryptXeapi } from './crypto'
 
 export const neteaseMusicPlatform: MusicPlatform = {
   id: 'netease',
-  capabilities: ['profiles', 'download'],
   accountAuth: neteaseAuth,
   open(account): MusicPlatformSession {
     const cookies = account === null ? [] : parseCredentials(account)
     let playbackAccount: Promise<PlaybackAccountProblem> | undefined
     const accountProblem = () => (playbackAccount ??= readPlaybackAccountProblem(cookies).catch(() => null))
     return {
-      findProfile: (input) => findProfile(cookies, input),
-      listPlaylists: (profileId) => listPlaylists(cookies, profileId),
-      listTracks: (playlistId) => listTracks(cookies, playlistId),
-      getReleases: (releaseIds) => getReleases(cookies, releaseIds),
       account: () => readAccount(cookies),
-      membershipExpired: () => hasExpiredMusicMembership(cookies),
-      checkTrackAvailability: (trackIds) => checkTrackAvailability(cookies, trackIds, accountProblem),
       resolve: (input) => resolveResource(cookies, input, accountProblem),
     }
   },
@@ -41,16 +30,6 @@ function parseCredentials(value: unknown): string[] {
     throw new Error('Netease account credentials are invalid.')
   }
   return value
-}
-
-export interface SearchTrack {
-  id: string
-  title: string
-  artists: string[]
-  album?: string
-  durationMs?: number
-  coverUrl: string | null
-  release: ImportedMusicTrack['release']
 }
 
 export async function search(account: unknown, query: string): Promise<SearchTrack[]> {
@@ -78,19 +57,5 @@ export async function search(account: unknown, query: string): Promise<SearchTra
     if (body.code !== 200) throw new Error(neteaseError('Netease track search failed', body))
     songs = body.result?.songs ?? []
   }
-  return songs.flatMap((song) => {
-    const track = toTrack(song)
-    if (!track) return []
-    return [
-      {
-        id: track.externalId,
-        title: track.title,
-        artists: track.artists,
-        album: song.al?.name || undefined,
-        durationMs: track.durationMs ?? undefined,
-        coverUrl: track.coverUrl,
-        release: track.release,
-      },
-    ]
-  })
+  return songs.map(toTrack).filter((track) => track !== null)
 }

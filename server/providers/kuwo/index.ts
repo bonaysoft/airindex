@@ -8,21 +8,10 @@ import {
 } from '../music-web-platform'
 import type { MusicWebCredentials } from '../music-web-session'
 import { kuwoAuth } from './auth'
+import { API, NAME, ORIGIN, readKuwoTrack } from './catalogue'
 
-const ORIGIN = 'https://www.kuwo.cn'
-const API = 'https://wapi.kuwo.cn'
-const NAME = 'Kuwo'
 const MPEG1_LAYER3_RATES = [0, 32, 40, 48, 56, 64, 80, 96, 112, 128, 160, 192, 224, 256, 320, 0]
 const MPEG1_SAMPLE_RATES = [44_100, 48_000, 32_000, 0]
-const trackKey = z.string().regex(/^[1-9]\d{0,19}$/)
-const details = z.object({
-  code: z.literal(200),
-  data: z.object({
-    rid: z.union([z.string(), z.number().int().positive()]).transform(String),
-    duration: z.number().int().positive(),
-    payInfo: z.object({ cannotDownload: z.union([z.literal(0), z.literal(1)]) }).optional(),
-  }),
-})
 const playback = z.object({
   code: z.number().int(),
   success: z.boolean(),
@@ -30,15 +19,8 @@ const playback = z.object({
 })
 
 async function resolveKuwo(account: MusicWebCredentials, trackId: string) {
-  if (!trackKey.safeParse(trackId).success)
-    throw webMusicUnavailable('provider_unavailable', 'The Kuwo track ID is invalid.')
-  const infoUrl = new URL('/api/www/music/musicInfo', API)
-  infoUrl.searchParams.set('mid', trackId)
-  const song = details.safeParse(await musicWebJson(infoUrl, NAME, ORIGIN))
-  if (!song.success || song.data.data.rid !== trackId) {
-    throw webMusicUnavailable('malformed_response', 'Kuwo did not confirm the requested song.')
-  }
-  if (song.data.data.payInfo?.cannotDownload) {
+  const song = await readKuwoTrack(trackId)
+  if (song.payInfo?.cannotDownload) {
     throw webMusicUnavailable('removed_or_unlicensed', 'Kuwo does not allow this song to be downloaded.')
   }
   const address = new URL('/api/v1/www/music/playUrl', API)
@@ -50,7 +32,7 @@ async function resolveKuwo(account: MusicWebCredentials, trackId: string) {
   }
   const url = musicWebAudioUrl(answer.data.data.url, ['kuwo.cn'])
   if (!url) throw webMusicUnavailable('provider_unavailable', 'Kuwo did not provide an HTTPS song file.')
-  const duration = song.data.data.duration
+  const duration = song.duration
   return musicWebAudio(
     url,
     NAME,
