@@ -6,6 +6,13 @@ Feature: Choose a music catalogue by its capabilities
     Then every source offered can deliver a full recording, signed in where the source requires it
     And sources that only search or offer previews, encrypted streams or video are not offered, and saved instances of them are removed
 
+  @music-1/mainland
+  Scenario: Download full recordings from mainland China sources without an account
+    Given a Migu, Qianqian or 5sing indexer on a network exit in mainland China
+    When an administrator searches it
+    Then only recordings the source releases in full without an account are offered
+    And a download is delivered only when the file is the complete recording the source describes
+
   @music-1/catalogues
   Scenario: Search with one of the music platforms
     Given an administrator chooses a platform and its own network exit

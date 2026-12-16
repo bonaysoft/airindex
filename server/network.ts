@@ -25,7 +25,12 @@ const allowed = [
   'y.qq.com',
   'qqmusic.qq.com',
   'open.weixin.qq.com',
+  'migu.cn',
+  '91q.com',
+  'dmhmusic.com',
+  'kugou.com',
 ]
+const plainHttpCatalogues = ['search.5sing.kugou.com']
 
 export class TunnelError extends HTTPException {
   constructor(status: 502 | 503 = 502) {
@@ -131,7 +136,7 @@ export function musicFetch(input: URL | string, init?: RequestInit) {
   if (!tunnel) return fetch(input, init)
   const url = new URL(input)
   if (
-    url.protocol !== 'https:' ||
+    !(url.protocol === 'https:' || (url.protocol === 'http:' && plainHttpCatalogues.includes(url.hostname))) ||
     url.username ||
     url.password ||
     url.port ||

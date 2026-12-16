@@ -13,6 +13,19 @@ const fixtures: Record<string, [string, unknown, string?]> = {
     '00112233445566',
   ],
   kuwo: ['search.kuwo.cn', { abslist: [{ MUSICRID: 'MUSIC_42', SONGNAME: 'Song' }] }],
+  migu: [
+    'c.musicapp.migu.cn',
+    {
+      songResultData: {
+        result: [
+          { contentId: '42', copyrightId: '7', name: 'Song', rateFormats: [{ formatType: 'PQ', resourceType: '2' }] },
+        ],
+      },
+    },
+    '7-42',
+  ],
+  qianqian: ['music.91q.com', { data: { typeTrack: [{ TSID: 'T42', title: 'Song', isVip: 0 }] } }, 'T42'],
+  '5sing': ['search.5sing.kugou.com', { list: [{ songId: 42, songName: 'Song', typeEname: 'fc' }] }, 'fc-42'],
   soundcloud: ['api.soundcloud.com', [{ ...song, downloadable: false }]],
   audius: ['api.audius.co', { data: [{ ...song, is_downloadable: true, is_download_gated: true }] }],
   jamendo: [
@@ -29,7 +42,7 @@ const fixtures: Record<string, [string, unknown, string?]> = {
 }
 
 test('[spec: music-1/catalogues] all platforms keep their instance, credential requirements and exit', async () => {
-  expect(directory).toHaveLength(10)
+  expect(directory).toHaveLength(13)
   expect(directory.map((d) => d.id).sort()).toEqual(Object.keys(fixtures).sort())
   const direct = vi.spyOn(globalThis, 'fetch').mockRejectedValue(new Error('unexpected direct request'))
   try {
@@ -56,7 +69,7 @@ test('[spec: music-1/catalogues] all platforms keep their instance, credential r
         expect(new URL(tunnel.mock.calls[0][0]).hostname).toBe(host)
         expect(identity('instance-a', tracks[0].id)).not.toBe(identity('instance-b', expected))
         expect(JSON.stringify(tracks)).not.toContain('fixture-key')
-        if (!['netease', 'qqmusic', 'kuwo'].includes(id)) {
+        if (!['netease', 'qqmusic', 'kuwo', 'migu', 'qianqian', '5sing'].includes(id)) {
           expect(tracks[0].qualities).toEqual([])
           expect(tracks[0].verified).toBeUndefined()
           await expect(
@@ -73,7 +86,9 @@ test('[spec: music-1/catalogues] all platforms keep their instance, credential r
 test('[spec: music-1/evidence] failed authenticated search stays on its own endpoint', async () => {
   const request = vi.fn(async () => new Response(null, { status: 401 }))
   const c = { env: { EXIT_TEST: { fetch: request } } } as unknown as C
-  await expect(withExit(c, 'test', () => music('soundcloud').search({ token: 'fixture' }, 'Song'))).rejects.toMatchObject({
+  await expect(
+    withExit(c, 'test', () => music('soundcloud').search({ token: 'fixture' }, 'Song')),
+  ).rejects.toMatchObject({
     availability: { reason: 'authentication_required' },
   })
   expect(request).toHaveBeenCalledTimes(1)

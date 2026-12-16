@@ -1,8 +1,11 @@
 import { catalogues } from './catalogues'
+import { fivesingMusicPlatform, searchFivesing } from './fivesing'
 import { kuwoMusicPlatform } from './kuwo'
 import { searchKuwo } from './kuwo/search'
+import { miguMusicPlatform, searchMigu } from './migu'
 import { neteaseMusicPlatform, search } from './netease'
 import type { MusicPlatform, SearchTrack } from './ports'
+import { qianqianMusicPlatform, searchQianqian } from './qianqian'
 import { qqMusicPlatform } from './qqmusic'
 import { searchQQ } from './qqmusic/search'
 
@@ -20,7 +23,7 @@ function connected(
     search,
     qualities,
     fields: [],
-    importable: true,
+    importable: !!platform.browser,
     required: false,
     probe: '晴天',
   }
@@ -29,5 +32,8 @@ export const musicCatalogues = [
   connected(neteaseMusicPlatform, '网易云音乐', search),
   connected(qqMusicPlatform, 'QQ 音乐', searchQQ),
   connected(kuwoMusicPlatform, '酷我音乐', searchKuwo, ['standard']),
+  connected(miguMusicPlatform, '咪咕音乐', searchMigu, ['standard']),
+  connected(qianqianMusicPlatform, '千千音乐', searchQianqian, ['standard']),
+  connected(fivesingMusicPlatform, '5sing', searchFivesing, ['standard']),
   ...catalogues,
 ]
