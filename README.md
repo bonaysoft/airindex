@@ -4,9 +4,9 @@ Air Index is a self-hosted Torznab indexer for Cloudflare Workers. Connect sourc
 
 **Available today** — Choose from 28 music catalogues and retrieve authorized recordings through signed links. See the [per-source checks](#music-source-checks) for access requirements and current limitations.
 
-Public BitTorrent trackers support Torznab search, magnet links and torrent delivery. Compatible private trackers use verified form or Cookie sessions.
+Public BitTorrent trackers support Torznab search, magnet links and torrent delivery. Of 594 site IDs, 71 public and three private sites have compatible rules. Live checks covered two public sites. Form and Cookie sessions were exercised on controlled private trackers.
 
-See the [product scope and roadmap](spec/README.md) and [architecture decisions](docs/adr/).
+See the [product scope](spec/README.md), [release evidence and reproduction steps](spec/delivery.md) and [architecture decisions](docs/adr/).
 
 Distributed under AGPL-3.0. Includes starter files from saas-web-starter (see LICENSE.starter) and music adapters from bonaysoft/airtrove.
 
@@ -14,7 +14,7 @@ Distributed under AGPL-3.0. Includes starter files from saas-web-starter (see LI
 
 In the administrator console, connect the desired accounts and create a separate access key for each client. Use the Torznab URL shown in the console. Send the key as a Bearer token or in the Torznab apikey parameter. Do not forward the key when following an enclosure.
 
-- GET `/api?t=caps` lists available searches, parameters and categories for enabled instances. Append `indexer=<UUID>` to scope discovery or a search to one instance.
+- GET `/api?t=caps` lists available searches, parameters and categories for enabled instances. Append `indexer=<instance-id>` to scope discovery or a search to one instance.
 - GET `/api?t=search&q=Ubuntu` searches across public trackers, connected private trackers and music. Use `cat=4000,5000` for PC and TV or a specific subcategory such as `4020`. Use `t=music` for recordings only.
 - GET `/api?t=movie&q=Big%20Buck%20Bunny` restricts results to movie categories. GET `/api?t=tvsearch&q=Example&season=2&ep=3` matches TV titles such as `Example.S02E03` and `Example 2x03`. Season and episode are optional. Filters apply before `offset` and `limit` (default 100, maximum 300). Pages interleave instances in creation order and preserve each upstream ranking for unchanged results.
 - A torrent link returns a torrent file or redirects to a magnet URI. Clients can read the public `magneturl` directly. Private downloads use a short-lived signed link. Audio enclosures use their audio MIME type. Air Index does not manage a download queue.
@@ -23,7 +23,7 @@ In the administrator console, connect the desired accounts and create a separate
 - Each RSS item describes a requested quality. The GUID is `source:track:id:quality`. Set `quality=standard` to ask for a single rendition per recording. Kuwo supports standard only. The provider decides availability at download time. Pagination uses offset and limit over the current result set.
 - Follow the signed `/dl/{token}` enclosure within 15 minutes. Treat it as private. A disconnected account invalidates its tickets.
 
-See the [OpenAPI description](docs/index-protocol.json). The former library RPCs and bridge key have been removed. Existing client keys issued in the console remain valid.
+See the [OpenAPI description](docs/index-protocol.json). The former library RPCs and bridge key have been removed. Fresh installations start empty. Upgrading preserves existing client keys, accounts, network exits and the original instance IDs `netease`, `qqmusic` and `kuwo`. Use the ID shown in Manage for each new instance.
 
 ## Catalogue references
 
@@ -108,12 +108,12 @@ pnpm run deploy
 
 每个实例运行 `pnpm build` 时从 GitHub 下载两个固定提交的归档，校验 SHA-256、定义数量和 YAML 结构。仅将目录元数据发布为静态文件 `/cardigann.json`，其中包含各来源的完整提交、文件路径和校验值。不会发布 YAML、请求模板或登录字段。相同 ID 优先选 Jackett，同源优先选较高的数字版本，最后按路径升序选取。重复数为文件数减去唯一 ID 数。每份定义按登录、下载、搜索的顺序统计首个缺失能力。
 
-| 来源 | 提交前缀 | 文件 | 源内重复 | 可用 | 缺登录 | 缺下载 | 缺搜索 |
+| 来源 | 提交前缀 | 文件 | 源内重复 | 规则兼容 | 缺登录 | 缺下载 | 缺搜索 |
 | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
 | Jackett/Jackett | 41885e31d1bb | 592 | 0 | 74 | 503 | 3 | 12 |
 | Prowlarr/Indexers | 84efb4528e41 | 587 | 1 | 68 | 502 | 6 | 11 |
 
-可用数表示固定版本能编译成受限规则，站点在线状态以实例测试为准。Worker 单独打包规则，按定义请求搜索页并在取件时解析详情。仅允许同源 HTTPS，Internet Archive 取种还允许其编号镜像的种子路径。搜索页上限 2 MiB，v1 种子上限 4 MiB。客户端使用 `t=search`、`cat`（逗号分隔的 Torznab 分类）、`offset` 和 `limit` 在定义返回的页面中查询。种子链接有效期 15 分钟，磁力链接通过 `magneturl` 或 302 返回。站点未提供的数据和固定占位人数不计入结果。
+规则兼容数表示固定版本能编译成受限规则，站点在线状态以实例测试为准。Worker 单独打包规则，按定义请求搜索页并在取件时解析详情。仅允许同源 HTTPS，Internet Archive 取种还允许其编号镜像的种子路径。搜索页上限 2 MiB，v1 种子上限 4 MiB。客户端使用 `t=search`、`cat`（逗号分隔的 Torznab 分类）、`offset` 和 `limit` 在定义返回的页面中查询。种子链接有效期 15 分钟，磁力链接通过 `magneturl` 或 302 返回。站点未提供的数据和固定占位人数不计入结果。
 
 合并后共 594 个站点，585 份重复。更新时在 `scripts/catalog.mjs` 同时修改提交、核实过的归档 SHA-256 和文件数，运行 `node scripts/catalog.mjs` 核对统计后再构建。任一来源失败都会在替换旧目录前终止。若 GitHub 重新打包使校验改变，先核实提交和内容再更新校验值。
 
