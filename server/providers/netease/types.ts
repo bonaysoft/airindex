@@ -16,6 +16,16 @@ export interface NeteaseSong {
   cd?: string | number
   ar?: NeteaseArtist[]
   al?: { id?: number; name?: string; picUrl?: string }
+  h?: unknown
+  sq?: unknown
+  hr?: unknown
+  privilege?: NeteasePrivilege
+}
+
+export interface NeteasePrivilege {
+  id?: number
+  pl?: number
+  plLevel?: string
 }
 
 export interface NeteasePlaybackResource {

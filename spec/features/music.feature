@@ -18,6 +18,13 @@ Feature: Find music and retrieve an authorized full recording
     Then it receives Torznab results with stable identities and audio enclosures
     And each recording is offered once per quality as an HTTP release whose title names its format
 
+  @music/search-retrievable
+  Scenario: Offer only what the connected account can retrieve
+    Given a connected account that cannot retrieve some recordings in full
+    When a client searches for music
+    Then only the recordings that account can retrieve in full are offered as releases
+    And each is offered only at the qualities it can be retrieved in
+
   @music/retrieve
   Scenario: Retrieve music
     Given an available full track

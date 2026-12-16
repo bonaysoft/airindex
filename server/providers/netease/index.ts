@@ -9,7 +9,7 @@ import {
 } from './client'
 import { toTrack } from './mapper'
 import { resolveResource } from './resource'
-import type { NeteaseSong } from './types'
+import type { NeteasePrivilege, NeteaseSong } from './types'
 
 export const neteaseMusicPlatform: MusicPlatform = {
   id: 'netease',
@@ -38,24 +38,24 @@ export async function search(account: unknown, query: string): Promise<SearchTra
   if (term.length > 300) throw new Error('Music search query is too long.')
   const cookies = account == null ? [] : parseCredentials(account)
   const id = /^(?:netease:(?:track:)?)?([1-9]\d{0,15})$/.exec(term)?.[1]
-  let songs: NeteaseSong[]
   if (id) {
     if (!Number.isSafeInteger(Number(id))) throw new Error('Netease track id is invalid.')
-    const { body } = await weapiRequest<{ code?: number; songs?: NeteaseSong[] }>(
+    const { body } = await weapiRequest<{ code?: number; songs?: NeteaseSong[]; privileges?: NeteasePrivilege[] }>(
       '/weapi/v3/song/detail',
       { c: JSON.stringify([{ id: Number(id) }]) },
       cookies,
     )
     if (body.code !== 200) throw new Error(neteaseError('Netease track lookup failed', body))
-    songs = (body.songs ?? []).filter((song) => String(song.id) === id)
-  } else {
-    const { body } = await eapiRequest<{ code?: number; result?: { songs?: NeteaseSong[] } }>(
-      '/api/cloudsearch/pc',
-      { s: term, type: 1, limit: 30, offset: 0, total: true },
-      cookies,
-    )
-    if (body.code !== 200) throw new Error(neteaseError('Netease track search failed', body))
-    songs = body.result?.songs ?? []
+    const privileges = new Map((body.privileges ?? []).map((privilege) => [privilege.id, privilege]))
+    return (body.songs ?? [])
+      .filter((song) => String(song.id) === id)
+      .flatMap((song) => toTrack(song, song.privilege ?? privileges.get(song.id)) ?? [])
   }
-  return songs.map(toTrack).filter((track) => track !== null)
+  const { body } = await eapiRequest<{ code?: number; result?: { songs?: NeteaseSong[] } }>(
+    '/api/cloudsearch/pc',
+    { s: term, type: 1, limit: 30, offset: 0, total: true },
+    cookies,
+  )
+  if (body.code !== 200) throw new Error(neteaseError('Netease track search failed', body))
+  return (body.result?.songs ?? []).flatMap((song) => toTrack(song) ?? [])
 }
