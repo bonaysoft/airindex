@@ -12,6 +12,14 @@ const weapi = vi.mocked(weapiRequest)
 const eapi = vi.mocked(eapiRequest)
 
 afterEach(() => vi.resetAllMocks())
+const grantAll = (ids: number[]) =>
+  weapi.mockResolvedValueOnce({
+    body: {
+      code: 200,
+      data: ids.map((id) => ({ id, code: 200, url: `https://m7.music.126.net/${id}`, level: 'hires' })),
+    },
+    cookies: [],
+  })
 
 describe('Netease music search', () => {
   const song = { id: 186016, name: '晴天', ar: [{ name: '周杰伦' }], al: { name: '叶惠美' }, dt: 269000 }
@@ -66,6 +74,7 @@ describe('Netease music search', () => {
       { ...song, id: 7, ...files },
     ]
     eapi.mockResolvedValueOnce({ body: { code: 200, result: { songs } }, cookies: [] })
+    grantAll([1, 2, 3, 4, 5])
     expect((await search(null, '晴天')).map(({ id, qualities }) => [id, qualities])).toEqual([
       ['1', ['standard', 'exhigh', 'lossless', 'hires']],
       ['2', ['standard', 'exhigh', 'lossless']],
@@ -81,7 +90,37 @@ describe('Netease music search', () => {
       body: { code: 200, songs: [{ ...song, h: {} }], privileges: [{ id: 186016, pl: 320000, plLevel: 'exhigh' }] },
       cookies: [],
     })
+    grantAll([186016])
     expect(await search(null, '186016')).toEqual([{ ...track, qualities: ['standard', 'exhigh'] }])
+  })
+  it('[spec: music/search-retrievable] offers only what NetEase hands this account at search time', async () => {
+    const files = { h: {}, sq: {}, hr: {} }
+    const privilege = { pl: 999000, plLevel: 'lossless' }
+    const songs = [1, 2, 3, 4].map((id) => ({ ...song, id, ...files, privilege }))
+    eapi.mockResolvedValueOnce({ body: { code: 200, result: { songs } }, cookies: [] })
+    weapi.mockResolvedValueOnce({
+      body: {
+        code: 200,
+        data: [
+          { id: 1, code: 200, url: 'https://m7.music.126.net/1.flac', level: 'lossless' },
+          { id: 2, code: 404, url: null },
+          { id: 3, code: 200, url: 'https://m7.music.126.net/3.mp3', level: 'exhigh' },
+          { id: 4, code: 200, url: 'https://m7.music.126.net/4.mp3', level: 'standard', freeTrialInfo: { end: 30 } },
+        ],
+      },
+      cookies: [],
+    })
+    expect((await search(['MUSIC_U=test'], '晴天')).map(({ id, qualities }) => [id, qualities])).toEqual([
+      ['1', ['standard', 'exhigh', 'lossless']],
+      ['2', []],
+      ['3', ['standard', 'exhigh']],
+      ['4', []],
+    ])
+    expect(weapi).toHaveBeenCalledWith(
+      '/weapi/song/enhance/player/url/v1',
+      { ids: '[1,2,3,4]', level: 'lossless', encodeType: 'flac' },
+      ['MUSIC_U=test'],
+    )
   })
   it('does not treat a provider failure as an empty list', async () => {
     eapi.mockResolvedValueOnce({ body: { code: 429 }, cookies: [] })
