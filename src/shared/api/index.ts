@@ -1,0 +1,109 @@
+import { queryOptions } from '@tanstack/react-query'
+import { z } from 'zod'
+
+export class RequestError extends Error {
+  constructor(
+    readonly status: number,
+    message: string,
+  ) {
+    super(message)
+  }
+}
+
+export async function request<T>(
+  path: string,
+  schema: z.ZodType<T>,
+  method = 'GET',
+  body?: unknown,
+  signal?: AbortSignal,
+) {
+  const response = await fetch(path, {
+    method,
+    signal,
+    credentials: 'same-origin',
+    cache: 'no-store',
+    headers: method === 'GET' ? {} : { 'content-type': 'application/json' },
+    body: method === 'POST' ? JSON.stringify(body ?? {}) : undefined,
+  })
+  const data: unknown = await response.json().catch(() => null)
+  if (!response.ok) {
+    const detail = z.object({ error: z.string().max(220) }).safeParse(data)
+    throw new RequestError(response.status, detail.success ? detail.data.error : '请求失败，请重试。')
+  }
+  const result = schema.safeParse(data)
+  if (!result.success) throw new Error('无法读取服务器响应。请刷新后重试。')
+  return result.data
+}
+
+const me = z.object({ name: z.string(), endpoint: z.string() })
+export const accountQuery = queryOptions({
+  queryKey: ['me'],
+  queryFn: ({ signal }) => request('/admin/me', me, 'GET', undefined, signal),
+})
+const source = z.object({
+  id: z.string().min(1),
+  name: z.string(),
+  connected: z.boolean(),
+  account: z.string().nullish(),
+  search: z.boolean(),
+  qr: z.boolean().optional(),
+})
+export type Source = z.infer<typeof source>
+const sources = z.object({ sources: z.array(source) })
+export const sourcesQuery = queryOptions({
+  queryKey: ['sources'],
+  queryFn: ({ signal }) => request('/admin/sources', sources, 'GET', undefined, signal),
+})
+
+const track = z.object({
+  id: z.string(),
+  title: z.string(),
+  artists: z.array(z.string()),
+  album: z.string().nullish(),
+  durationMs: z.number().nullish(),
+  source: z.string(),
+  url: z.string().refine((value) => {
+    if (!URL.canParse(value, location.origin)) return false
+    const url = new URL(value, location.origin)
+    return url.origin === location.origin && url.protocol === location.protocol && url.pathname.startsWith('/dl/')
+  }),
+})
+const results = z.object({ items: z.array(track) })
+export const searchQuery = (q: string) =>
+  queryOptions({
+    queryKey: ['tracks', q],
+    enabled: !!q,
+    queryFn: ({ signal }) => request(`/admin/search?q=${encodeURIComponent(q)}`, results, 'GET', undefined, signal),
+  })
+
+const keys = z.object({ keys: z.array(z.object({ id: z.string(), createdAt: z.string() })) })
+export const keysQuery = queryOptions({
+  queryKey: ['keys'],
+  queryFn: ({ signal }) => request('/admin/keys', keys, 'GET', undefined, signal),
+})
+export const issueKey = () => request('/admin/keys', z.object({ key: z.string().min(1) }), 'POST')
+export const removeKey = (id: string) => request(`/admin/keys/${encodeURIComponent(id)}`, z.unknown(), 'DELETE')
+const path = (id: string) => `/admin/sources/${encodeURIComponent(id)}`
+export const disconnect = (id: string) => request(path(id), z.unknown(), 'DELETE')
+export const importSource = (id: string, account: unknown) =>
+  request(`${path(id)}/import`, z.unknown(), 'POST', { account })
+const auth = z.discriminatedUnion('status', [
+  z.object({
+    status: z.literal('pending'),
+    state: z.string(),
+    challenge: z.object({
+      type: z.literal('qr'),
+      url: z.string(),
+      format: z.literal('image').optional(),
+      purpose: z.enum(['login', 'verification']),
+      progress: z.enum(['waiting_scan', 'waiting_confirmation']),
+    }),
+  }),
+  z.object({ status: z.literal('connected') }),
+  z.object({ status: z.literal('expired') }),
+  z.object({ status: z.literal('failed') }),
+])
+export const startAuth = (id: string, signal: AbortSignal) => request(`${path(id)}/auth`, auth, 'POST', {}, signal)
+export const pollAuth = (id: string, state: string, signal: AbortSignal) =>
+  request(`${path(id)}/poll`, auth, 'POST', { state }, signal)
+export const logout = () => request('/auth/logout', z.object({ ok: z.literal(true) }), 'POST')
