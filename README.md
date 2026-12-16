@@ -126,9 +126,9 @@ GitHub Actions 的 **Tracker sync** 每天 UTC 05:23 检查 Jackett 和 Prowlarr
 
 有变化时，机器人在 `automation/tracker-catalog` 分支创建或更新同一个 PR，只提交 `trackers.lock.json`。PR 列出新增、修改、删除的站点和需要审核的版本。检查包括完整构建、测试、接口契约和对应提交的 Workers Builds 预览。全部通过且主干与候选提交未变时自动合并。发布后再次核对生产目录的 SHA-256 和健康状态。发布验证失败会让工作流报错，不自动回滚。
 
-删除来源版本、已有站点的登录配置或凭据去向改变、下载前置操作变化、适配器覆盖字段发生变化、出现不兼容指令时，PR 标题带有 `[Review]`，不自动合并。公共站点不带凭据的普通域名轮换允许自动更新。若需手动接管，请将 PR 转为草稿。上游归档无法下载时本次运行报错，不替换可用版本。
+删除来源版本、已有站点的登录配置或凭据去向改变（包括下载路径及其依赖字段）、下载前置操作变化、适配器覆盖字段发生变化、出现不兼容指令时，PR 标题带有 `[Review]`，不自动合并。公共站点不带凭据的普通域名轮换允许自动更新。若需手动接管，请将 PR 转为草稿。上游归档无法下载时本次运行报错，不替换可用版本。
 
-自部署仓库需启用 Actions，允许 GitHub Actions 创建 PR，并为主干和分支启用 Workers Builds。默认从 `wrangler.toml` 的 Worker 名称和自定义域名推导预览检查名与生产地址。可用仓库变量 `TRACKER_PREVIEW_CHECK` 和 `TRACKER_PRODUCTION_URL` 覆盖。工作流使用 GitHub 内置令牌，无需配置个人令牌。同步范围是两套 YAML 目录。外部原生索引器由部署者自行配置。
+自部署仓库需启用 Actions，允许 GitHub Actions 创建 PR，并为主干和分支启用 Workers Builds。在 GitHub 的 Rulesets 为 `main` 启用必需状态检查，选中对应的 Workers Builds 检查和 “Require branches to be up to date before merging”，不要让同步机器人绕过规则。缺少该规则时只提 PR。默认从 `wrangler.toml` 的 Worker 名称和自定义域名推导预览检查名与生产地址。可用仓库变量 `TRACKER_PREVIEW_CHECK` 和 `TRACKER_PRODUCTION_URL` 覆盖。工作流使用 GitHub 内置令牌，无需配置个人令牌。同步范围是两套 YAML 目录。外部原生索引器由部署者自行配置。
 
 本地运行 `node scripts/catalog.mjs rollback && cp artifacts/cardigann.json dist/` 可将已有构建恢复至上一次不同的目录。干净构建环境没有本地备份，需还原上一次的固定版本配置并重新构建。目录更新和回滚不访问 D1，不会改动已保存的实例。
 

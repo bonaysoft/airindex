@@ -143,6 +143,17 @@ export async function merge(number, head, check, request = api) {
   const pr = await request('pulls/' + number)
   if (pr.mergeable === null || pr.mergeable_state === 'unknown') return false
   if (!ready(pr, head, base, repo)) throw Error('Review needed: branch, checks or base changed')
+  const rules = await request('rules/branches/main')
+  if (
+    !rules.some(
+      (rule) =>
+        rule.type === 'required_status_checks' &&
+        rule.parameters.strict_required_status_checks_policy &&
+        rule.parameters.required_status_checks.some((item) => item.context === check),
+    )
+  )
+    throw Error('Require strict preview checks on main before automatic merge')
+  if ((await request('git/ref/heads/main')).object.sha !== base) throw Error('Main changed after verification')
   const result = await request('pulls/' + number + '/merge', 'PUT', { sha: head, merge_method: 'squash' })
   if (!result.merged) throw Error('Not merged')
   console.log('Merged ' + result.sha)

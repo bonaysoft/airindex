@@ -10,7 +10,7 @@ A pinned archive lets a build reproduce the rules that passed verification. Foll
 
 Resolve the two default branches daily and on manual dispatch. Compile and compare the old and new catalogues in a read-only job. Publish only the new lock, using one dedicated branch and a single open PR. The branch preserves earlier candidate commits. A draft or a human commit suspends automation.
 
-Run the existing verification workflow against the candidate SHA explicitly. A push made with the repository token does not reliably trigger another Actions workflow. Require the corresponding Workers Builds check, a clean PR and matching base and head before merging. Hold removals, local overrides in conflict, incompatible definitions and changes to the handling of existing credentials for review.
+Run the existing verification workflow against the candidate SHA explicitly. A push made with the repository token does not reliably trigger another Actions workflow. Require the corresponding Workers Builds check, a clean PR and matching base and head before merging. The merge API pins the head only. An active strict required preview rule on main prevents a stale base at merge time. The automation must not have bypass rights. Hold removals, local overrides in conflict, incompatible definitions and changes to the handling of existing credentials for review.
 
 ## Consequences
 

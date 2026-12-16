@@ -22,6 +22,15 @@ export function snapshot({ sites, releases }) {
     publicVersions: sites.flat().filter((v) => v.access === 'public').length,
   }
 }
+function deliveryFields(fields) {
+  const keys = new Set(['download', 'details', 'magnet', 'infohash'])
+  for (const key of keys) {
+    const field = fields[key]
+    if (!field) continue
+    for (const match of JSON.stringify(field).matchAll(/\.Result\.([\w-]+)/g)) keys.add(match[1])
+  }
+  return Object.entries(fields).filter(([key]) => keys.has(key))
+}
 function sensitive(rule) {
   const { base, login, fields, action, route, privateHash, search, download } = rule
   const references = []
@@ -45,7 +54,18 @@ function sensitive(rule) {
     downloadHeaders: download?.headers,
     before: download?.before,
     method: download?.method,
-    destinations: login ? search.paths.map(({ path, method }) => [path, method]) : undefined,
+    destinations:
+      login || route
+        ? {
+            download,
+            fields: deliveryFields(search.fields),
+            rows: search.rows,
+            paths: search.paths,
+            inputs: search.inputs,
+            vars: rule.vars,
+            encoding: rule.encoding,
+          }
+        : undefined,
     references,
   }
 }

@@ -124,3 +124,72 @@ test('[spec: cardigann/sync] refresh the same open PR and leave manual drafts al
     vi.unstubAllEnvs()
   }
 })
+
+test('[spec: cardigann/review] authenticate only reviewed download paths and their transitive selectors', () => {
+  const site = (path: string, selector: string) =>
+    batch({
+      ...first,
+      rule: {
+        ...rule,
+        search: {
+          ...rule.search,
+          fields: {
+            _id: { selector },
+            download: { text: path + '?torrent={{ .Result._id }}' },
+          },
+        },
+      },
+    })
+  const original = site('download.php', 'id')
+  for (const candidate of [site('new-download.php', 'id'), site('download.php', 'other')])
+    expect(compare(original, candidate).review).toHaveLength(1)
+})
+
+test('[spec: cardigann/publish] block a late base change or missing server-side protection', async () => {
+  vi.stubEnv('GITHUB_REPOSITORY', 'owner/project')
+  vi.stubEnv('GITHUB_SHA', 'base')
+  vi.resetModules()
+  try {
+    const { merge } = await import('./github.mjs')
+    const name = 'Workers Builds: example'
+    const api = vi.fn(async (path: string) => {
+      if (path.startsWith('commits/'))
+        return {
+          check_runs: [
+            { name, details_url: 'https://dash.cloudflare.com/test', status: 'completed', conclusion: 'success' },
+          ],
+        }
+      if (path === 'pulls/3')
+        return {
+          state: 'open',
+          title: 'chore: sync upstream tracker definitions',
+          body: '<!-- tracker-catalog-sync -->',
+          changed_files: 1,
+          mergeable: true,
+          mergeable_state: 'clean',
+          head: { sha: 'head', ref: 'automation/tracker-catalog', repo: { full_name: 'owner/project' } },
+          base: { sha: 'base', ref: 'main' },
+        }
+      if (path === 'rules/branches/main')
+        return [
+          {
+            type: 'required_status_checks',
+            parameters: { strict_required_status_checks_policy: strict, required_status_checks: [{ context: name }] },
+          },
+        ]
+      if (path === 'git/ref/heads/main') return { object: { sha: current } }
+      if (path === 'pulls/3/merge') return { merged: true, sha: 'new' }
+      throw Error(path)
+    })
+    let strict = false,
+      current = 'changed'
+    await expect(merge(3, 'head', name, api)).rejects.toThrow('strict')
+    strict = true
+    await expect(merge(3, 'head', name, api)).rejects.toThrow('Main changed')
+    expect(api.mock.calls.some(([path]) => path.endsWith('/merge'))).toBe(false)
+    current = 'base'
+    expect(await merge(3, 'head', name, api)).toBe(true)
+  } finally {
+    vi.unstubAllEnvs()
+  }
+})
