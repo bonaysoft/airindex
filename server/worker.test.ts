@@ -67,13 +67,13 @@ beforeEach(async () => {
   db.exec(readFileSync('migrations/0001_music.sql', 'utf8'))
   db.exec(readFileSync('migrations/0002_source_exits.sql', 'utf8'))
   db.exec('DROP VIEW new_installation')
-  db.exec(upgrade)
   db.prepare('INSERT INTO client_keys(id,digest,created_at,updated_at) VALUES(?,?,?,?)').run(
     'test',
     await digest('client'),
     0,
     0,
   )
+  db.exec(upgrade)
   env = {
     DB: {
       prepare: (sql: string) => ({
@@ -495,8 +495,8 @@ const docs = {
   },
 }
 const torrent = 'd4:infod6:lengthi1e4:name1:x12:piece lengthi1e6:pieces20:12345678901234567890ee'
-async function trackers() {
-  const { cookie, key } = await fresh()
+async function trackers(installation = fresh()) {
+  const { cookie, key } = await installation
   const upstream = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
     const url = new URL(String(input))
     if (url.hostname === 'linuxtracker.org') return new Response(html)
@@ -1096,4 +1096,61 @@ test('[spec: torznab/diagnostics] isolate timeouts and reject a revoked key', as
   } finally {
     upstream.mockRestore()
   }
+})
+
+for (const mode of ['fresh', 'upgrade']) {
+  test(`[spec: delivery/install] collect both file types on ${mode}`, async () => {
+    const installation = mode === 'fresh' ? fresh() : owner().then((cookie) => ({ cookie, key: 'client' }))
+    const { cookie, key, save, upstream } = await trackers(installation)
+    const home = vi.fn(async () => new Response('full recording', { headers: { 'Content-Type': 'audio/mpeg' } }))
+    Object.assign(env, { EXIT_HOME: { fetch: home } })
+    try {
+      const list = async () =>
+        ((await (await call('/admin/sources', undefined, '', cookie)).json()) as { sources: { id: string }[] }).sources
+      const ids = mode === 'fresh' ? [] : ['netease', 'qqmusic', 'kuwo']
+      expect((await list()).map((s) => s.id)).toEqual(ids)
+      const music = await add(cookie, 'Account', 'home')
+      const tracker = await save(archive)
+      expect(await (await change(cookie, music, true)).json()).toMatchObject({
+        name: 'Renamed',
+        account: 'Music',
+        exit: 'home',
+      })
+      const feed = await (await call('/api?t=search&q=Big%20Buck%20Bunny&quality=standard', undefined, key)).text()
+      const path = (marker: string) => {
+        const item = feed.split('<item>').find((item) => item.includes(marker))
+        return new URL(item?.match(/enclosure url="([^"]+)"/)?.[1] ?? '').pathname
+      }
+      const audio = path(music + ':track:')
+      const file = path('Big Buck Bunny')
+      provider.resolve.mockResolvedValueOnce({
+        url: 'https://stream.qqmusic.qq.com/audio',
+        headers: {},
+        extension: 'mp3',
+        contentType: 'audio/mpeg',
+      })
+      expect(await (await call(audio, undefined, '')).text()).toContain('full recording')
+      expect(home).toHaveBeenCalled()
+      expect(await (await call(file, undefined, '')).text()).toBe(torrent)
+      for (const id of [music, tracker]) expect((await change(cookie, id)).status).toBe(204)
+      for (const link of [audio, file]) expect((await call(link)).status).toBe(410)
+      expect((await list()).map((s) => s.id)).toEqual(ids)
+    } finally {
+      upstream.mockRestore()
+    }
+  })
+}
+
+test('[spec: delivery/access] retire the client without ending the admin session', async () => {
+  const { cookie, key } = await fresh()
+  const caps = () => call('/api?t=caps', undefined, key)
+  expect((await caps()).status).toBe(200)
+  const revoked = await app.request(
+    origin + '/admin/keys/' + key.slice(0, 10),
+    { method: 'DELETE', headers: { Origin: origin, Cookie: cookie } },
+    env,
+  )
+  expect(revoked.status).toBe(200)
+  expect((await caps()).status).toBe(401)
+  expect((await call('/admin/sources', undefined, '', cookie)).status).toBe(200)
 })
