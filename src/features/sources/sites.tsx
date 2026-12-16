@@ -62,6 +62,7 @@ export function Sites({
                   {item.version ? ` v${item.version}` : ''} · {item.revision.slice(0, 12)}
                   <br />
                   {item.path} · {accessLabels[item.access]} · {reasons[item.reason]}
+                  {item.diagnostic && ` · ${item.diagnostic}`}
                 </small>
                 {item.reason === 'supported' && (
                   <Button
@@ -72,8 +73,9 @@ export function Sites({
                         type: 'site',
                         qr: false,
                         importable: false,
+                        auth: item.auth,
                         required: !!item.auth,
-                        fields: item.auth === 'form' ? ['username', 'password'] : item.auth ? ['cookie'] : [],
+                        fields: item.fields ?? [],
                         qualities: [],
                       })
                     }

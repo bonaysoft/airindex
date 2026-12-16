@@ -66,9 +66,9 @@ export async function inventory({ source, revision, sha256, count }, bytes, code
     for await (const chunk of file) chunks.push(chunk)
     const body = Buffer.concat(chunks)
     try {
-      let rule
-      const meta = inspect(body, (input) => Boolean((rule = compile(input))))
-      entries.push({ ...meta, auth: rule?.login?.method, rule, source, revision, version: Number(match[1] ?? 0), path, sha256: hash(body) })
+      let rule,problem
+      const meta = inspect(body, (input) => Boolean((rule = compile(input,(reason,diagnostic)=>{problem={reason,diagnostic}}))))
+      entries.push({ ...meta,...problem, fields:rule?.login?rule.fields:undefined, auth: rule?.login?.method, rule, source, revision, version: Number(match[1] ?? 0), path, sha256: hash(body) })
     } catch (error) {
       throw Error(path, { cause: error })
     }

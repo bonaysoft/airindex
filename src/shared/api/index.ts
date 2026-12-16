@@ -43,6 +43,7 @@ export const accountQuery = queryOptions({
 export const quality = z.enum(['standard', 'exhigh', 'lossless', 'hires'])
 export type Quality = z.infer<typeof quality>
 const capabilities = {
+  auth: z.enum(['get', 'post', 'form', 'cookie']).optional(),
   importable: z.boolean(),
   fields: z.array(z.string()),
   required: z.boolean(),
@@ -56,6 +57,7 @@ const source = z.object({
   exit: z.string(),
   enabled: z.boolean(),
   connected: z.boolean(),
+  probeOnConnect: z.boolean().optional(),
   account: z.string().nullish(),
   search: z.boolean(),
   qr: z.boolean().optional(),
@@ -112,6 +114,8 @@ const track = z.object({
   published: z.string().optional(),
   seeders: z.number().optional(),
   leechers: z.number().optional(),
+  downloadVolumeFactor: z.number().optional(),
+  uploadVolumeFactor: z.number().optional(),
   durationMs: z.number().nullish(),
   source: z.string(),
   platform: z.string(),
@@ -154,8 +158,8 @@ export const issueKey = () => request('/admin/keys', z.object({ key: z.string().
 export const removeKey = (id: string) => request(`/admin/keys/${encodeURIComponent(id)}`, z.unknown(), 'DELETE')
 const path = (id: string) => `/admin/sources/${encodeURIComponent(id)}`
 export const disconnect = (id: string) => request(path(id), z.unknown(), 'DELETE')
-export const importSource = (id: string, account: unknown) =>
-  request(`${path(id)}/import`, z.unknown(), 'POST', { account })
+export const importSource = (id: string, account: unknown, probe?: string) =>
+  request(`${path(id)}/import`, z.unknown(), 'POST', { account, probe })
 const auth = z.discriminatedUnion('status', [
   z.object({
     status: z.literal('pending'),

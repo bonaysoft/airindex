@@ -39,15 +39,16 @@ export async function trackerConnection(platform: string, input: unknown): Promi
   const rule = site(platform)
   if (!rule.login) throw new HTTPException(400)
   const account = await authenticate(rule, input)
-  return { account, profile: { displayName: '私有站点已登录', externalAccountId: platform, avatarUrl: null } }
+  return { account, profile: { displayName: '站点已登录', externalAccountId: platform, avatarUrl: null } }
 }
 export async function view(c: C, row: Row) {
   const profile = (await connection(c, row))?.profile
   const definition = row.platform.startsWith('bt:') ? undefined : music(row.platform)
-  const method = definition ? undefined : site(row.platform).login?.method
+  const tracker = definition ? undefined : site(row.platform)
+  const method = tracker?.login?.method
   const { importable, fields, required, qualities } = definition ?? {
     importable: !!method,
-    fields: method === 'form' ? ['username', 'password'] : method ? ['cookie'] : [],
+    fields: tracker?.fields ?? [],
     required: !!method,
     qualities: [],
   }
@@ -59,6 +60,8 @@ export async function view(c: C, row: Row) {
     exit: row.exit_name,
     enabled: row.status === 'enabled',
     connected: !!profile,
+    auth: method,
+    probeOnConnect: tracker?.login && !tracker.login.test ? true : undefined,
     account: profile?.displayName,
     search: row.status === 'enabled' && (!method || !!profile),
     qr: authModes?.includes('qr'),
@@ -71,11 +74,12 @@ export async function view(c: C, row: Row) {
 }
 const name = z.string().trim().min(1).max(64)
 export const settings = z.object({ name, enabled: z.boolean() }).strict()
+export const probeInput = z.string().trim().min(1).max(160).optional()
 const draft = exitInput.extend({
   platform: z.string(),
   name,
   account: z.unknown().optional(),
-  probe: z.string().trim().min(1).max(160).optional(),
+  probe: probeInput,
   login: z.string().optional(),
 })
 type Tested = { id: string; platform: string; exit: string; name: string; credentials: string | null; exp: number }
@@ -85,9 +89,7 @@ function uuid7() {
   return `${time.slice(0, 8)}-${time.slice(8)}-7${uuid.slice(15)}`
 }
 export async function testIndexer(c: C) {
-  const input = z
-    .union([z.object({ id: z.string(), probe: draft.shape.probe }).strict(), draft])
-    .parse(await c.req.json())
+  const input = z.union([z.object({ id: z.string(), probe: probeInput }).strict(), draft]).parse(await c.req.json())
   if ('id' in input) {
     const row = await instance(c, input.id)
     if (row.platform.startsWith('bt:')) {

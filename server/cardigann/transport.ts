@@ -1,7 +1,8 @@
 import { HTTPException } from 'hono/http-exception'
 import iconv from 'iconv-lite'
-import { privateTrackerFetch } from '../network'
+import { privateTrackerFetch, TunnelError } from '../network'
 import { readBoundedBody } from '../providers/bounded-body'
+import { headerRule } from './login'
 import { type Rule, render } from './rules'
 
 export function target(rule: Rule, value: string, relative = rule.base) {
@@ -17,40 +18,65 @@ export function magnet(value: string) {
   const xt = url.searchParams.get('xt')
   if (!xt || !/^urn:btih:(?:[a-f0-9]{40}|[a-z2-7]{32})$/i.test(xt)) return
   const name = url.searchParams.get('dn')
-  return 'magnet:?xt=' + xt + (name ? '&dn=' + encodeURIComponent(name.slice(0, 256)) : '')
+  return `magnet:?xt=${xt}${name ? `&dn=${encodeURIComponent(name.slice(0, 256))}` : ''}`
 }
 export function encode(rule: Rule, text: string) {
-  if (rule.encoding === 'UTF-8') return encodeURIComponent(text)
-  return Array.from(iconv.encode(text, rule.encoding), (v) => '%' + v.toString(16).padStart(2, '0')).join('')
+  if (/^utf-?8$/i.test(rule.encoding)) return encodeURIComponent(text)
+  return Array.from(iconv.encode(text, rule.encoding), (v) => `%${v.toString(16).padStart(2, '0')}`).join('')
 }
 export function decode(rule: Rule, bytes: Uint8Array) {
-  return rule.encoding === 'UTF-8' ? new TextDecoder().decode(bytes) : iconv.decode(Buffer.from(bytes), rule.encoding)
+  return /^utf-?8$/i.test(rule.encoding)
+    ? new TextDecoder().decode(bytes)
+    : iconv.decode(Buffer.from(bytes), rule.encoding)
 }
 export class TrackerLoginError extends HTTPException {
   constructor() {
     super(409, { message: '站点登录失败或已过期，请重新登录。' })
   }
 }
-export type Cookies = Map<string, string>
+export type Cookies = Map<string, string> & { vars?: Record<string, string> }
 export function cookieHeader(jar: Cookies) {
-  return [...jar].map(([k, v]) => k + '=' + v).join('; ')
+  return [...jar].map(([k, v]) => `${k}=${v}`).join('; ')
 }
-export async function request(rule: Rule, href: string, body?: string, download = false, jar?: Cookies) {
+function requestHeaders(rule: Rule, download: boolean, login: boolean, jar?: Cookies, vars?: Record<string, string>) {
+  const headers = new Headers()
+  const context = { ...rule.vars, ...vars, ...jar?.vars }
+  const patterns = headerRule.parse(
+    login
+      ? (rule.login?.headers ?? (rule.login?.method === 'get' ? rule.search.headers : undefined) ?? {})
+      : { ...rule.search.headers, ...(download ? rule.download?.headers : undefined) },
+  )
+  for (const [key, values] of Object.entries(patterns)) {
+    const name = key.toLowerCase()
+    const value = values.map((v) => render(v, context)).join(name === 'cookie' ? '; ' : ',')
+    if (/[^ -~]/.test(value)) throw new TrackerLoginError()
+    if (name === 'referer') {
+      const ref = target(rule, value)
+      if (ref) headers.set(name, ref)
+    } else if (value) {
+      if (!jar && !['accept', 'user-agent', 'cookie'].includes(name)) throw new TrackerLoginError()
+      headers.set(name, value)
+    }
+  }
+  if (jar?.size) headers.set('Cookie', [headers.get('cookie'), cookieHeader(jar)].filter(Boolean).join('; '))
+  return headers
+}
+
+export async function request(
+  rule: Rule,
+  href: string,
+  body?: string,
+  download = false,
+  jar?: Cookies,
+  vars?: Record<string, string>,
+  login = false,
+) {
   if (!!rule.login !== !!jar) throw new TrackerLoginError()
   let url = target(rule, href)
   const signal = AbortSignal.timeout(15000)
   for (let i = 0; url && i < 5; i++) {
-    const headers = new Headers()
+    const headers = target(rule, url) ? requestHeaders(rule, download, login, jar, vars) : new Headers()
     if (body !== undefined) headers.set('Content-Type', 'application/x-www-form-urlencoded')
-    if (rule.search.headers && target(rule, url)) {
-      const { Referer, Accept } = rule.search.headers
-      if (Referer?.length) {
-        const ref = target(rule, render(Referer[0], rule.vars))
-        if (ref) headers.set('Referer', ref)
-      }
-      if (Accept?.length) headers.set('Accept', Accept.join(','))
-    }
-    if (jar?.size) headers.set('Cookie', cookieHeader(jar))
     const options: RequestInit = {
       method: body === undefined ? 'GET' : 'POST',
       body,
@@ -59,7 +85,17 @@ export async function request(rule: Rule, href: string, body?: string, download 
       redirect: 'manual',
       credentials: 'omit',
     }
-    const response = jar ? await privateTrackerFetch(rule.base, url, options) : await fetch(url, options)
+    let response: Response
+    try {
+      response = jar ? await privateTrackerFetch(rule.base, url, options) : await fetch(url, options)
+    } catch (error) {
+      if (!jar) throw error
+      if (error instanceof TunnelError) {
+        error.cause = undefined
+        throw error
+      }
+      throw Error('Tracker request failed')
+    }
     if (jar) {
       if ([401, 403].includes(response.status)) {
         await response.body?.cancel()
@@ -68,7 +104,12 @@ export async function request(rule: Rule, href: string, body?: string, download 
       for (const line of response.headers.getSetCookie()) {
         const pair = line.split(';')[0]
         const i = pair.indexOf('=')
-        if (i > 0) jar.set(pair.slice(0, i), pair.slice(i + 1))
+        if (i > 0) {
+          const key = pair.slice(0, i)
+          const value = pair.slice(i + 1)
+          if (!value || /;\s*max-age=0(?:;|$)/i.test(line)) jar.delete(key)
+          else if (/^[\w.-]+$/.test(key) && /^[!-:<-~]+$/.test(value)) jar.set(key, value)
+        }
       }
       if (jar.size > 64 || cookieHeader(jar).length > 8192) {
         await response.body?.cancel()

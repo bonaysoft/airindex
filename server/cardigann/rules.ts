@@ -1,15 +1,12 @@
+import { headerRule, loginFields, loginRule } from './login.ts'
+import { balancedGroup, regex, render, type Vars } from './templates.ts'
+
+export { regex, render, type Vars } from './templates.ts'
+
 import { z } from 'zod'
 
 const scalar = z.union([z.string(), z.number(), z.boolean()]).transform(String)
-const inputs = z
-  .record(z.string().regex(/^(?:[\w.[\]-]+|\$raw)$/), scalar)
-  .refine(
-    (values) =>
-      !values.$raw ||
-      /^((\{\{ (?:if \.Categories|range \.Categories|else|end) \}\}|\{\{(?:\.|end)\}\}|[\w&=[\]-])+)$/.test(
-        values.$raw,
-      ),
-  )
+const inputs = z.record(z.string().regex(/^(?:[\w.[\]-]+|\$raw)$/), scalar)
 const filters = z
   .array(
     z.strictObject({
@@ -32,12 +29,16 @@ const filters = z
         'urldecode',
         'urlencode',
         'validfilename',
+        'validate',
+        'htmldecode',
+        'timeparse',
       ]),
       args: z.union([scalar, z.array(scalar)]).optional(),
     }),
   )
   .default([])
 const field = z.strictObject({
+  case: z.record(z.string(), scalar).optional(),
   selector: z.string().optional(),
   text: scalar.optional(),
   attribute: z.string().optional(),
@@ -46,58 +47,66 @@ const field = z.strictObject({
   optional: z.boolean().optional(),
   default: scalar.optional(),
 })
-const path = z.strictObject({
+const pathSchema = z.strictObject({
   path: z.string(),
   inputs: inputs.optional(),
   method: z.string().optional(),
-  response: z.strictObject({ type: z.enum(['html', 'json', 'xml']) }).optional(),
+  response: z
+    .strictObject({ type: z.enum(['html', 'json', 'xml']), noResultsMessage: z.string().optional() })
+    .optional(),
   followredirect: z.boolean().optional(),
   categories: z.array(scalar).optional(),
 })
-const search = z.strictObject({
-  paths: z.array(path).min(1).max(5),
-  inputs: inputs.default({}),
-  keywordsfilters: filters,
-  allowEmptyInputs: z.boolean().optional(),
-  rows: z.strictObject({
-    selector: z.string(),
-    after: z.literal(1).optional(),
-    count: z.object({ selector: z.string() }).optional(),
-    filters: z.array(z.strictObject({ name: z.literal('andmatch') })).optional(),
-  }),
-  fields: z.record(z.string(), field),
-  error: z.array(z.strictObject({ selector: z.string() })).optional(),
-  headers: z.partialRecord(z.enum(['Referer', 'Accept']), z.array(z.string())).optional(),
-})
+const search = z
+  .strictObject({
+    paths: z.array(pathSchema).min(1).max(5).optional(),
+    path: z.string().optional(),
+    inputs: inputs.default({}),
+    keywordsfilters: filters,
+    allowEmptyInputs: z.boolean().optional(),
+    rows: z.strictObject({
+      selector: z.string(),
+      after: z.number().int().min(1).max(2).optional(),
+      attribute: z.string().optional(),
+      multiple: z.boolean().optional(),
+      missingAttributeEqualsNoResults: z.boolean().optional(),
+      dateheaders: field.optional(),
+      count: z.object({ selector: z.string() }).optional(),
+      filters: z
+        .array(z.strictObject({ name: z.literal('andmatch'), args: z.number().min(1).max(100).optional() }))
+        .optional(),
+    }),
+    fields: z.record(z.string(), field),
+    error: z.array(z.strictObject({ selector: z.string(), message: field.optional() })).optional(),
+    headers: headerRule.optional(),
+  })
+  .transform(({ path, paths, ...s }) => ({
+    ...s,
+    paths: paths ?? ((path ? [{ path }] : []) as z.output<typeof pathSchema>[]),
+  }))
 const detail = z.strictObject({
+  headers: headerRule.optional(),
+  method: z.enum(['get', 'post']).optional(),
+  before: z
+    .strictObject({
+      path: z.string().optional(),
+      pathselector: field.optional(),
+      method: z.enum(['post', 'get']).default('get'),
+      inputs: inputs.default({}),
+    })
+    .optional(),
   selectors: z.array(field).optional(),
-  infohash: z.strictObject({ hash: field, title: field.optional() }).optional(),
+  infohash: z
+    .strictObject({ hash: field, title: field.optional(), usebeforeresponse: z.boolean().optional() })
+    .optional(),
 })
 const mapping = z.object({ id: scalar, cat: z.string(), desc: z.string().optional() })
-const test = z.strictObject({ path: z.string().min(1), selector: z.string().min(1) })
-const loginRule = z.discriminatedUnion('method', [
-  z.strictObject({
-    method: z.literal('cookie'),
-    inputs: z.strictObject({ cookie: z.literal('{{ .Config.cookie }}') }),
-    test,
-  }),
-  z.strictObject({
-    method: z.literal('form'),
-    form: z.string(),
-    path: z.string(),
-    inputs: z.strictObject({
-      username: z.literal('{{ .Config.username }}'),
-      password: z.literal('{{ .Config.password }}'),
-    }),
-    error: z.array(z.strictObject({ selector: z.string() })).default([]),
-    test,
-  }),
-])
 const definition = z.object({
-  type: z.enum(['public', 'private']),
+  id: z.string(),
+  type: z.enum(['public', 'private', 'semi-private']),
   login: loginRule.optional(),
   links: z.array(z.string()).nonempty(),
-  encoding: z.enum(['UTF-8', 'windows-1251']),
+  encoding: z.string().regex(/^(?:utf-8|windows-125[01256]|windows-874|iso-8859-[12]|tis-620)$/i),
   settings: z.array(z.object({ name: z.string().optional(), type: z.string(), default: scalar.optional() })),
   requestDelay: z.number().optional(),
   caps: z.object({
@@ -109,121 +118,84 @@ const definition = z.object({
 })
 export type Field = z.output<typeof field>
 export type Filters = z.output<typeof filters>
-export type Vars = Record<string, string>
-export function regex(source: string) {
-  return new RegExp(source.replace(/^\(\?i\)/, ''), source.startsWith('(?i)') ? 'gi' : 'g')
-}
-function expression(code: string, vars: Vars): string {
-  const tokens = code.match(/"[^"]*"|[()]|[^\s()"]+/g) ?? []
-  let i = 0
-  function read(): string {
-    const t = tokens[i++]
-    if (!t) throw Error('Empty expression')
-    if (t === '(') {
-      const value = read()
-      if (tokens[i++] !== ')') throw Error('Invalid group')
-      return value
-    }
-    if (t.startsWith('"')) return t.slice(1, -1)
-    if (
-      /^\.(?:Keywords|Today\.Year|False|True|Categories|(?:Result|Config)\.[\w-]+|Query\.(?:Keywords|Q|Artist|Album|IMDBID|TVDBID|Season|Ep|Type|Title|Genre|Author))$/.test(
-        t,
-      )
-    )
-      return vars[t] ?? ''
-    const args: string[] = []
-    while (i < tokens.length && tokens[i] !== ')') args.push(read())
-    const [a, b, c] = args
-    switch (t) {
-      case 'and':
-        return args.every(Boolean) ? '1' : ''
-      case 'or':
-        return args.find(Boolean) ?? ''
-      case 'eq':
-        return a === b ? '1' : ''
-      case 'ne':
-        return a !== b ? '1' : ''
-      case 'join':
-        return a.split(',').join(b)
-      case 're_replace':
-        return a.replace(regex(b), c)
-      default:
-        throw Error('Unsupported expression')
-    }
+type Failure = 'login' | 'search' | 'download'
+export function compile(input: unknown, report?: (stage: Failure, detail: string) => void) {
+  function fail(stage: Failure, detail: string) {
+    report?.(stage, detail)
+    return undefined
   }
-  const result = read()
-  if (i !== tokens.length) throw Error('Unexpected token')
-  return result
-}
-export function render(pattern: string, vars: Vars, encode = (s: string) => s) {
-  pattern = pattern.replace(/\{\{ range \.Categories \}\}([:&\w=[\]-]*)\{\{\.\}\}(&?)\{\{end\}\}/g, (_, start, end) =>
-    (vars['.Categories'] ?? '')
-      .split(',')
-      .filter(Boolean)
-      .map((id) => start + encode(id) + end)
-      .join(''),
-  )
-  let output = '',
-    active = true
-  const parents: boolean[] = []
-  for (const part of pattern.split(/({{.*?}})/s)) {
-    if (!part.startsWith('{{')) {
-      if (active) output += part
-      continue
-    }
-    const code = part.slice(2, -2).trim()
-    if (code.startsWith('if ')) {
-      parents.push(active)
-      active = !!expression(code.slice(3), vars) && active
-    } else if (code === 'else') {
-      if (!parents.length) throw Error('Unexpected else')
-      active = parents.at(-1)! && !active
-    } else if (code === 'end') {
-      if (!parents.length) throw Error('Unexpected end')
-      active = parents.pop()!
-    } else {
-      const value = expression(code, vars)
-      if (active) output += encode(value)
-    }
-  }
-  if (parents.length || output.length > 8192) throw Error('Invalid template')
-  return output
-}
-
-export function compile(input: unknown) {
   const parsed = definition.safeParse(input)
-  if (!parsed.success) return
-  const { type, login, links, settings, encoding, caps, search, download, requestDelay } = parsed.data
-  const base = URL.parse(links[0])
-  if (!base || (type === 'private') !== !!login) return
-  if (login) {
-    if (
-      !search.fields.download ||
-      download?.infohash ||
-      encoding !== 'UTF-8' ||
-      search.paths.some((p) => p.response && p.response.type !== 'html')
+  if (!parsed.success) {
+    const issue = parsed.error.issues[0]
+    const key = issue.path[0]
+    if (key === 'login' && issue.code === 'custom') return fail('login', '需要人工完成访客验证')
+    if (key === 'login' && issue.path[1] === 'method') return fail('login', '缺少可执行的登录方法')
+    return fail(
+      key === 'login' || key === 'download' ? key : 'search',
+      issue.path.join('.') + ' ' + ('keys' in issue ? issue.keys.join(',') : issue.code),
     )
-      return
-    if (!Object.keys(login.inputs).every((key) => settings.some((s) => s.name === key))) return
-    for (const path of [login.test.path, login.method === 'form' ? login.path : ''])
-      if (URL.parse(path, base)?.origin !== base.origin) return
-  } else if (settings.some((s) => s.name && /^(?:apikey|password|token|cookie)$/i.test(s.name))) return
+  }
+  const { id, type, links, settings, encoding, caps, search, download, requestDelay } = parsed.data
+  let login =
+    parsed.data.login ?? (id === 'milkie' ? loginRule.parse({ method: 'get', path: 'api/v1/torrents' }) : undefined)
+  if ((type !== 'public') !== !!login) return fail('login', '缺少可验证的登录规则')
+  const vars: Vars = { '.Config.sitelink': links[0], '.True': '1' }
+  for (const s of settings)
+    if (s.name && s.default !== undefined && ['checkbox', 'select', 'text', 'number'].includes(s.type))
+      vars['.Config.' + s.name] = s.default === 'false' ? '' : s.default
+  const configured = search.paths[0]?.path.replace(
+    /\{\{ \.Config\.(api-?url) \}\}/g,
+    (_, key) => vars['.Config.' + key] ?? '',
+  )
+  const api = configured?.startsWith('https://') ? URL.parse(configured) : null
+  const base = URL.parse(api?.origin ?? links[0])
   if (
+    !base ||
     base.protocol !== 'https:' ||
     base.port ||
     base.username ||
     base.password ||
-    !/^([a-z0-9-]+\.)+[a-z]{2,}$/.test(base.hostname) ||
-    /\.(local|internal|localhost|i2p|onion|test|invalid)$/.test(base.hostname)
+    !/^([a-z0-9-]+[.])+[a-z]{2,}$/.test(base.hostname) ||
+    /[.](local|internal|localhost|i2p|onion|test|invalid)$/.test(base.hostname)
   )
-    return
-  if (download && !download.infohash && !download.selectors?.length) return
+    return fail('search', '需要同源 HTTPS 站点')
+  if (
+    login?.method === 'form' &&
+    login.test &&
+    login.path &&
+    URL.parse(login.path, base)?.origin !== base.origin &&
+    URL.parse(login.test.path, base)?.origin === base.origin
+  )
+    login = loginRule.parse({ method: 'cookie', inputs: { cookie: '{{ .Config.cookie }}' }, test: login.test })
+  const credentials = loginFields(login, settings)
+  if (login) {
+    if (login.path)
+      login.path = login.path.replace(/\{\{ \.Config\.(api-?url) \}\}/g, (_, key) => vars['.Config.' + key] ?? '')
+    if (!credentials.length) return fail('login', '缺少可配置的认证字段')
+    for (const path of [login.test?.path, login.path, login.submitpath])
+      if (path && URL.parse(path, base)?.origin !== base.origin) return fail('login', '登录地址跨域')
+    if (!search.fields.download || download?.infohash) return fail('download', '缺少私有种子链接')
+  } else if (id !== 'nekobt' && settings.some((s) => s.name && /^(?:apikey|password|token|cookie)$/i.test(s.name)))
+    return fail('login', '公开站点不能携带凭据')
+  if (!search.paths.length || !search.fields.title) return fail('search', '缺少路径或标题')
+  if (
+    download?.before &&
+    (download.before.method !== 'get' || /comment|thanks|login/i.test(JSON.stringify(download.before)))
+  )
+    return fail('download', '取种前需要单独的账户操作')
+  if (
+    download &&
+    !download.infohash &&
+    !download.selectors?.length &&
+    !download.method &&
+    !download.before &&
+    !download.headers
+  )
+    return fail('download', '缺少取种规则')
   const { fields } = search
-  if (!fields.title || !fields.details || !(fields.download || fields.magnet || fields.infohash)) return
-  const vars: Vars = { '.Config.sitelink': base.href, '.True': '1' }
-  for (const s of settings)
-    if (s.name && s.default !== undefined && ['checkbox', 'select', 'text', 'number'].includes(s.type))
-      vars['.Config.' + s.name] = s.default === 'false' ? '' : s.default
+  if (id === 'puntotorrent' && fields._bluray?.selector)
+    fields._bluray.selector = fields._bluray.selector.replaceAll('))a:', ')):')
+  if (!(fields.download || fields.magnet || fields.infohash)) return fail('download', '缺少交付字段')
   try {
     for (const p of search.paths) {
       const test = { ...vars, '.Keywords': 'test' }
@@ -231,26 +203,28 @@ export function compile(input: unknown) {
         !['get', 'post'].includes(render(p.method ?? 'get', test)) ||
         new URL(render(p.path, test), base).origin !== base.origin
       )
-        return
+        return fail('search', '不支持的请求方法或跨域路径')
     }
     function validate(v: unknown) {
       if (typeof v === 'string' && v.includes('{{')) render(v, vars)
       if (v && typeof v === 'object') for (const child of Object.values(v)) validate(child)
     }
-    validate([search, download])
+    validate([search, download, login])
     for (const f of [
       search.keywordsfilters,
       ...Object.values(fields).map((v) => v.filters),
       ...(download?.selectors ?? []).map((v) => v.filters),
     ].flat()) {
+      if (f.name === 're_replace' && Array.isArray(f.args) && f.args[0] === balancedGroup && f.args[1] === '$1')
+        continue
       if (f.name === 'regexp' || f.name === 're_replace') regex(Array.isArray(f.args) ? f.args[0] : (f.args ?? ''))
     }
-  } catch {
-    return
+  } catch (e) {
+    return fail('search', e instanceof SyntaxError ? '正则表达式不兼容' : '模板不能执行')
   }
   const categories =
     caps.categorymappings ?? Object.entries(caps.categories ?? {}).map(([id, cat]) => ({ id, cat, desc: id }))
-  return { login, base: base.href, vars, encoding, categories, search, download, requestDelay }
+  return { fields: credentials, login, base: base.href, vars, encoding, categories, search, download, requestDelay }
 }
 type Compiled = NonNullable<ReturnType<typeof compile>>
 export type Rule = Omit<Compiled, 'categories'> & { categories: (Compiled['categories'][number] & { code: number })[] }

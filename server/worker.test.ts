@@ -1009,22 +1009,15 @@ test('[spec: torznab/filter] filter before pagination and skip incompatible inst
     await save(linux)
     const id = await save(archive)
     await add(cookie, 'Music')
-    upstream
-      .mockClear()
-      .mockImplementation(async () =>
-        Response.json({
-          response: {
-            docs: [
-              'Show S01E03',
-              'Show S02E03 720p',
-              'Show 2x03 1080p',
-              'Other S02E03',
-              'Show 2025',
-              'Show S02E04',
-            ].map((title, i) => ({ ...docs.response.docs[0], identifier: 'item' + i, title })),
-          },
-        }),
-      )
+    upstream.mockClear().mockImplementation(async () =>
+      Response.json({
+        response: {
+          docs: ['Show S01E03', 'Show S02E03 720p', 'Show 2x03 1080p', 'Other S02E03', 'Show 2025', 'Show S02E04'].map(
+            (title, i) => ({ ...docs.response.docs[0], identifier: 'item' + i, title }),
+          ),
+        },
+      }),
+    )
     const get = async (query: string) => (await call('/api?t=' + query, undefined, key)).text()
     provider.qq.mockClear()
     const page = 'tvsearch&q=Show&season=2&ep=03&limit=1&cat=2000,5000'
@@ -1153,4 +1146,65 @@ test('[spec: delivery/access] retire the client without ending the admin session
   expect(revoked.status).toBe(200)
   expect((await caps()).status).toBe(401)
   expect((await call('/admin/sources', undefined, '', cookie)).status).toBe(200)
+})
+
+test('[spec: cardigann/ratios] pinned NexusPHP and UNIT3D credentials, search, Torznab factors and delivery', async () => {
+  const { cookie, key } = await fresh()
+  const token = 'controlled-access-credential'
+  const fetch = vi.fn(async (input: string, init?: RequestInit) => {
+    const u = new URL(input),
+      h = new Headers(init?.headers)
+    if (u.hostname === 'ourbits.club' && h.get('cookie') === 'sid=' + token) {
+      if (u.pathname === '/index.php') return new Response('<a href="logout.php?token=abc">Logout</a>')
+      if (u.pathname === '/torrents.php' && u.searchParams.get('search') === 'Ubuntu')
+        return new Response(
+          '<table class="torrents"><tbody><tr><td><a href="?cat=401">Movies</a><table class="torrentname"><tr><td><a title="Ubuntu" href="details.php?id=2">Ubuntu</a><img class="pro_free2up"><a href="download.php?id=2&passkey=' +
+            token +
+            '">Get</a></td></tr></table></td></tr></tbody></table>',
+        )
+      if (u.pathname === '/download.php' && u.searchParams.get('passkey') === token) return new Response(torrent)
+    }
+    if (u.hostname === '0dayfiles.net' && h.get('authorization') === 'Bearer ' + token) {
+      if (u.pathname === '/api/torrents') return Response.json({ data: [] })
+      if (u.pathname === '/api/torrents/filter' && u.searchParams.get('name') === 'Ubuntu')
+        return Response.json({
+          data: ['Ubuntu', token].map((name) => ({
+            attributes: {
+              name,
+              category_id: 9,
+              download_link: '/download/' + token,
+              details_link: '/details/2',
+              freeleech: '50%',
+              double_upload: true,
+              featured: false,
+            },
+          })),
+        })
+      if (u.pathname === '/download/' + token) return new Response(torrent)
+    }
+    return new Response(null, { status: 403 })
+  })
+  Object.assign(env, { EXIT_HOME: { fetch } })
+  for (const [name, account, ratio] of [
+    ['ourbits', { cookie: 'sid=' + token }, 0],
+    ['0dayfiles-api', { apikey: token }, 0.5],
+  ] as const) {
+    const proof = await call(
+      '/admin/indexer-tests',
+      { name, exit: 'home', account, platform: 'bt:Jackett:0:' + name, probe: 'Ubuntu' },
+      '',
+      cookie,
+    )
+    expect(proof.status, name).toBe(200)
+    const created = await call('/admin/indexers', await proof.json(), '', cookie)
+    expect(created.status).toBe(201)
+    const { id } = (await created.json()) as { id: string }
+    const feed = await (await call('/api?t=search&q=Ubuntu&cat=2000&indexer=' + id, undefined, key)).text()
+    expect(feed).not.toContain(token)
+    expect(feed).not.toMatch(/download.php|details.php|passkey|magneturl/)
+    expect(feed).toContain('name="downloadvolumefactor" value="' + ratio + '"')
+    expect(feed).toContain('name="uploadvolumefactor" value="2"')
+    const path = new URL(/enclosure url="([^"]+)"/.exec(feed)![1]).pathname
+    expect(await (await call(path)).text()).toBe(torrent)
+  }
 })

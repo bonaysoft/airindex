@@ -241,6 +241,11 @@ export async function index(c: C) {
               attribute('indexer', source),
               ...v.category.map((cat) => attribute('category', String(cat))),
               ...Object.entries({
+                downloadvolumefactor: v.downloadVolumeFactor,
+                uploadvolumefactor: v.uploadVolumeFactor,
+                minimumratio: v.minimumRatio,
+                minimumseedtime: v.minimumSeedTime,
+                grabs: v.grabs,
                 seeders: v.seeders,
                 leechers: v.leechers,
                 peers: v.seeders !== undefined && v.leechers !== undefined ? v.seeders + v.leechers : undefined,
