@@ -23,7 +23,7 @@ export async function request<T>(
     credentials: 'same-origin',
     cache: 'no-store',
     headers: method === 'GET' ? {} : { 'content-type': 'application/json' },
-    body: method === 'POST' ? JSON.stringify(body ?? {}) : undefined,
+    body: method === 'POST' || method === 'PUT' ? JSON.stringify(body ?? {}) : undefined,
   })
   const data: unknown = await response.json().catch(() => null)
   if (!response.ok) {
@@ -43,13 +43,29 @@ export const accountQuery = queryOptions({
 const source = z.object({
   id: z.string().min(1),
   name: z.string(),
+  platform: z.string(),
+  exit: z.string(),
+  enabled: z.boolean(),
   connected: z.boolean(),
   account: z.string().nullish(),
   search: z.boolean(),
   qr: z.boolean().optional(),
 })
 export type Source = z.infer<typeof source>
-const sources = z.object({ sources: z.array(source) })
+const definition = z.object({ id: z.string(), name: z.string(), type: z.enum(['music', 'site']), qr: z.boolean() })
+export type Definition = z.infer<typeof definition>
+const sources = z.object({ sources: z.array(source), directory: z.array(definition), exits: z.array(z.string()) })
+export const testIndexer = (input: {
+  platform: string
+  name: string
+  exit: string
+  account?: unknown
+  login?: string
+}) => request('/admin/indexer-tests', z.object({ token: z.string() }), 'POST', input)
+export const saveIndexer = (token: string) => request('/admin/indexers', source, 'POST', { token })
+export const updateIndexer = (id: string, name: string, enabled: boolean) =>
+  request(`/admin/indexers/${encodeURIComponent(id)}`, source, 'PUT', { name, enabled })
+export const removeIndexer = (id: string) => request(`/admin/indexers/${encodeURIComponent(id)}`, z.unknown(), 'DELETE')
 export const sourcesQuery = queryOptions({
   queryKey: ['sources'],
   queryFn: ({ signal }) => request('/admin/sources', sources, 'GET', undefined, signal),
@@ -62,6 +78,7 @@ const track = z.object({
   album: z.string().nullish(),
   durationMs: z.number().nullish(),
   source: z.string(),
+  platform: z.string(),
   url: z.string().refine((value) => {
     if (!URL.canParse(value, location.origin)) return false
     const url = new URL(value, location.origin)
@@ -83,7 +100,7 @@ export const searchQuery = (q: string, source = '') =>
     enabled: !!q,
     queryFn: ({ signal }) =>
       request(
-        `/admin/search?${new URLSearchParams(source ? { q, source } : { q })}`,
+        `/admin/search?${new URLSearchParams(source ? { q, indexer: source } : { q })}`,
         results,
         'GET',
         undefined,
@@ -114,11 +131,14 @@ const auth = z.discriminatedUnion('status', [
       progress: z.enum(['waiting_scan', 'waiting_confirmation']),
     }),
   }),
-  z.object({ status: z.literal('connected') }),
+  z.object({ status: z.literal('connected'), login: z.string().optional() }),
   z.object({ status: z.literal('expired') }),
   z.object({ status: z.literal('failed') }),
 ])
-export const startAuth = (id: string, signal: AbortSignal) => request(`${path(id)}/auth`, auth, 'POST', {}, signal)
+export const startAuth = (id: string, signal: AbortSignal, exit?: string) =>
+  exit
+    ? request('/admin/indexer-logins', auth, 'POST', { platform: id, exit }, signal)
+    : request(`${path(id)}/auth`, auth, 'POST', {}, signal)
 function delay(signal: AbortSignal) {
   return new Promise<void>((resolve, reject) => {
     signal.throwIfAborted()
@@ -134,10 +154,11 @@ function delay(signal: AbortSignal) {
   })
 }
 
-export async function pollAuth(id: string, state: string, signal: AbortSignal) {
+export async function pollAuth(id: string, state: string, signal: AbortSignal, exit?: string) {
   for (let attempt = 0; ; attempt++) {
     signal.throwIfAborted()
     try {
+      if (exit) return await request('/admin/indexer-logins', auth, 'POST', { platform: id, exit, state }, signal)
       return await request(`${path(id)}/poll`, auth, 'POST', { state }, signal)
     } catch (error) {
       if (attempt >= 2 || !(error instanceof RequestError) || ![502, 503, 504].includes(error.status)) throw error

@@ -56,7 +56,7 @@ export function App() {
             </a>
             <a aria-current={route === 'sources' ? 'page' : undefined} href="/?page=sources">
               <Radio aria-hidden />
-              音源
+              索引器
             </a>
             <a aria-current={route === 'exits' ? 'page' : undefined} href="/?page=exits">
               <Network aria-hidden />

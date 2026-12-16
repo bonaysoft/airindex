@@ -1,0 +1,111 @@
+import { HTTPException } from 'hono/http-exception'
+import { z } from 'zod'
+import { type C, open, random, seal } from './auth'
+import { music } from './definitions'
+import { exitInput, withExit } from './network'
+import type { ConnectedMusicAccount } from './providers'
+
+export type Connection = { account: unknown; profile: ConnectedMusicAccount }
+type Row = {
+  id: string
+  platform: string
+  name: string
+  status: 'enabled' | 'disabled'
+  exit_name: string
+  generation: string
+  credentials_encrypted: string | null
+  revision: string
+}
+export async function rows(c: C) {
+  return (await c.env.DB.prepare('SELECT * FROM indexers WHERE deleted_at IS NULL ORDER BY created_at,id').all<Row>())
+    .results
+}
+export async function instance(c: C, id: string, status: 404 | 410 = 404) {
+  const row = await c.env.DB.prepare('SELECT * FROM indexers WHERE id=? AND deleted_at IS NULL').bind(id).first<Row>()
+  if (!row || (status === 410 && row.status !== 'enabled')) throw new HTTPException(status)
+  return row
+}
+export async function connection(c: C, row: Row) {
+  return row.credentials_encrypted ? open<Connection>(c, `source:${row.id}`, row.credentials_encrypted) : null
+}
+export async function view(c: C, row: Row) {
+  const profile = (await connection(c, row))?.profile
+  const authModes = music(row.platform).platform.accountAuth?.modes
+  return {
+    id: row.id,
+    platform: row.platform,
+    name: row.name,
+    exit: row.exit_name,
+    enabled: row.status === 'enabled',
+    connected: !!profile,
+    account: profile?.displayName,
+    search: row.status === 'enabled',
+    qr: authModes?.includes('qr'),
+    authModes,
+  }
+}
+const name = z.string().trim().min(1).max(64)
+export const settings = z.object({ name, enabled: z.boolean() }).strict()
+const draft = exitInput.extend({
+  platform: z.string(),
+  name,
+  account: z.unknown().optional(),
+  login: z.string().optional(),
+})
+type Tested = { id: string; platform: string; exit: string; name: string; credentials: string | null; exp: number }
+function uuid7() {
+  const time = Date.now().toString(16).padStart(12, '0')
+  const uuid = crypto.randomUUID()
+  return `${time.slice(0, 8)}-${time.slice(8)}-7${uuid.slice(15)}`
+}
+export async function testIndexer(c: C) {
+  const { platform, exit, name, account, login } = draft.parse(await c.req.json())
+  const definition = music(platform)
+  return withExit(c, exit, async () => {
+    let value: Connection | null = null
+    if (login) {
+      const saved = await open<Connection & { exp: number }>(c, `draft:${platform}:${exit}`, login)
+      if (saved.exp <= Date.now()) throw new HTTPException(410)
+      value = { account: saved.account, profile: saved.profile }
+    } else if (account !== undefined) {
+      if (!account) throw new HTTPException(400)
+      const profile = await definition.platform.open(account).account()
+      if (!profile) throw new HTTPException(409)
+      value = { account, profile }
+    }
+    const hits = await definition.search(value?.account ?? null, '晴天')
+    if (!hits.length) throw new HTTPException(502)
+    const id = uuid7()
+    const credentials = value ? await seal(c, `source:${id}`, value) : null
+    return { token: await seal(c, 'tested', { id, platform, exit, name, credentials, exp: Date.now() + 600000 }) }
+  })
+}
+export async function create(c: C) {
+  const { token } = z
+    .object({ token: z.string() })
+    .strict()
+    .parse(await c.req.json())
+  const { id, platform, name, exit, credentials, exp } = await open<Tested>(c, 'tested', token)
+  if (exp <= Date.now()) throw new HTTPException(410)
+  const now = Date.now()
+  const row = await withExit(c, exit, async () =>
+    c.env.DB.prepare(
+      "INSERT INTO indexers(id,platform,name,status,exit_name,revision,generation,credentials_encrypted,created_at,updated_at) VALUES(?,?,?,'enabled',?,?,?,?,?,?) ON CONFLICT(id) DO NOTHING RETURNING *",
+    )
+      .bind(id, platform, name, exit, random(), random(), credentials, now, now)
+      .first<Row>(),
+  )
+  if (!row) throw new HTTPException(409)
+  return view(c, row)
+}
+export async function update(c: C, id: string) {
+  const { name, enabled } = settings.parse(await c.req.json())
+  const status = enabled ? 'enabled' : 'disabled'
+  const row = await c.env.DB.prepare(
+    'UPDATE indexers SET name=?,status=?,generation=CASE WHEN status=? THEN generation ELSE ? END,updated_at=? WHERE id=? AND deleted_at IS NULL RETURNING *',
+  )
+    .bind(name, status, status, random(), Date.now(), id)
+    .first<Row>()
+  if (!row) throw new HTTPException(404)
+  return view(c, row)
+}

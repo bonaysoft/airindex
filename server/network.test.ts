@@ -10,7 +10,10 @@ test('[spec: music/egress] concurrent sources stay isolated, even across asynchr
       EXIT_HOME: { fetch: home },
       DB: {
         prepare: () => ({
-          bind: (id: string) => ({ first: () => (id === 'qqmusic' ? { name: 'home', revision: 'one' } : null) }),
+          bind: (id: string) => ({
+            first: () =>
+              id === 'qqmusic' ? { name: 'home', revision: 'one' } : { name: 'direct', revision: 'direct' },
+          }),
         }),
       },
     },

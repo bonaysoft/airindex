@@ -1,14 +1,19 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { ArrowRight, Disc3, QrCode, RefreshCw, Upload } from 'lucide-react'
+import { ArrowRight, Disc3, Plus, QrCode, Upload } from 'lucide-react'
 import { useCallback, useEffect, useState } from 'react'
 import {
+  type Definition,
   disconnect,
   importSource,
   pollAuth,
   RequestError,
+  removeIndexer,
   type Source,
+  saveIndexer,
   sourcesQuery,
   startAuth,
+  testIndexer,
+  updateIndexer,
 } from '../../shared/api'
 import { Button, Dialog, Loading, Problem, Status } from '../../shared/ui'
 
@@ -19,7 +24,17 @@ type QRState =
   | { kind: 'expired' }
   | { kind: 'error'; error: unknown }
 
-function Scan({ id, done, retry }: { id: string; done: () => void; retry: () => void }) {
+function Scan({
+  id,
+  done,
+  retry,
+  exit,
+}: {
+  id: string
+  exit?: string
+  done: (login?: string) => void
+  retry: () => void
+}) {
   const [scan, setScan] = useState<QRState>({ kind: 'loading' })
   useEffect(() => {
     const controller = new AbortController()
@@ -29,13 +44,13 @@ function Scan({ id, done, retry }: { id: string; done: () => void; retry: () => 
       if (!signal.aborted) setScan({ kind: 'error', error })
     }
     async function start() {
-      const [initial, qr] = await Promise.all([startAuth(id, signal), import('qrcode')])
+      const [initial, qr] = await Promise.all([startAuth(id, signal, exit), import('qrcode')])
       let image = '',
         previous = ''
       async function display(result: typeof initial) {
         if (signal.aborted) return
         if (result.status === 'connected') {
-          done()
+          done(result.login)
           return
         }
         if (result.status === 'expired') {
@@ -59,7 +74,7 @@ function Scan({ id, done, retry }: { id: string; done: () => void; retry: () => 
               ? '请用微信扫码登录。'
               : '请用手机上的音乐应用扫码登录。'
         setScan({ kind: progress === 'waiting_confirmation' ? 'scanned' : 'pending', image, instruction })
-        timer = window.setTimeout(() => pollAuth(id, state, signal).then(display).catch(fail), 2500)
+        timer = window.setTimeout(() => pollAuth(id, state, signal, exit).then(display).catch(fail), 2500)
       }
       await display(initial)
     }
@@ -69,7 +84,7 @@ function Scan({ id, done, retry }: { id: string; done: () => void; retry: () => 
       controller.abort()
       window.clearTimeout(timer)
     }
-  }, [id, done])
+  }, [id, done, exit])
   if (scan.kind === 'loading') return <Loading label="获取二维码…" />
   if (scan.kind === 'error') return <Problem error={scan.error} retry={retry} />
   if (scan.kind === 'expired')
@@ -178,27 +193,279 @@ function Account({ source, close, done }: { source: Source; close: () => void; d
   )
 }
 
+type Modal = { close: () => void; done: () => void }
+function Setup({
+  definition,
+  exits,
+  close,
+  done,
+  back,
+}: Modal & { definition: Definition; exits: string[]; back: () => void }) {
+  const [name, setName] = useState(definition.name)
+  const [exit, setExit] = useState('direct')
+  const [mode, setMode] = useState<'public' | 'qr' | 'import'>('public')
+  const [attempt, setAttempt] = useState(0)
+  const [login, setLogin] = useState<string>()
+  const [text, setText] = useState('')
+  const check = useMutation({
+    gcTime: 0,
+    mutationFn: () => {
+      let account: unknown
+      if (mode === 'import') {
+        try {
+          account = JSON.parse(text)
+        } catch {
+          throw new RequestError(400, '请粘贴有效的账号数据。')
+        }
+      }
+      return testIndexer({ name, platform: definition.id, exit, account, login })
+    },
+  })
+  const save = useMutation({ gcTime: 0, mutationFn: saveIndexer, onSuccess: done })
+  const busy = check.isPending || save.isPending
+  function reset() {
+    check.reset()
+    save.reset()
+  }
+  return (
+    <Dialog title={`添加${definition.name}`} close={close} busy={save.isPending}>
+      <fieldset disabled={busy} className="fields">
+        <label>
+          名称
+          <input
+            maxLength={64}
+            value={name}
+            onChange={(e) => {
+              reset()
+              setName(e.target.value)
+            }}
+          />
+        </label>
+        <label>
+          网络出口
+          <select
+            value={exit}
+            onChange={(e) => {
+              reset()
+              setLogin(undefined)
+              setExit(e.target.value)
+            }}
+          >
+            {exits.map((v) => (
+              <option key={v} value={v}>
+                {v === 'direct' ? '直连' : v}
+              </option>
+            ))}
+          </select>
+        </label>
+        <div className="switch">
+          <Button
+            aria-pressed={mode === 'public'}
+            onClick={() => {
+              reset()
+              setLogin(undefined)
+              setMode('public')
+            }}
+          >
+            不登录
+          </Button>
+          {definition.qr && (
+            <Button
+              aria-pressed={mode === 'qr'}
+              onClick={() => {
+                reset()
+                setMode('qr')
+              }}
+            >
+              扫码登录
+            </Button>
+          )}
+          <Button
+            aria-pressed={mode === 'import'}
+            onClick={() => {
+              reset()
+              setLogin(undefined)
+              setMode('import')
+            }}
+          >
+            导入账号
+          </Button>
+        </div>
+        {mode === 'qr' &&
+          (login ? (
+            <Status connected />
+          ) : (
+            <Scan key={attempt} id={definition.id} exit={exit} done={setLogin} retry={() => setAttempt((n) => n + 1)} />
+          ))}
+        {mode === 'import' && (
+          <label>
+            账号数据（JSON）
+            <textarea
+              autoComplete="off"
+              spellCheck={false}
+              rows={4}
+              value={text}
+              onChange={(e) => {
+                reset()
+                setText(e.target.value)
+              }}
+            />
+          </label>
+        )}
+      </fieldset>
+      {check.data && <p role="status">测试成功，可以保存。</p>}
+      {(check.error || save.error) && <Problem error={check.error || save.error} />}
+      <div className="actions">
+        <Button disabled={busy} onClick={back}>
+          上一步
+        </Button>
+        <Button disabled={save.isPending} onClick={close}>
+          取消
+        </Button>
+        {check.data ? (
+          <Button disabled={busy} className="primary" onClick={() => check.data && save.mutate(check.data.token)}>
+            {busy ? '保存中…' : '保存'}
+          </Button>
+        ) : (
+          <Button
+            className="primary"
+            disabled={busy || !name.trim() || (mode === 'qr' && !login) || (mode === 'import' && !text.trim())}
+            onClick={() => check.mutate()}
+          >
+            {busy ? '测试中…' : '测试'}
+          </Button>
+        )}
+      </div>
+    </Dialog>
+  )
+}
+
+function Directory({ directory, exits, close, done }: Modal & { directory: Definition[]; exits: string[] }) {
+  const [chosen, choose] = useState<Definition>()
+  const [q, filter] = useState('')
+  const [type, setType] = useState('')
+  const items = directory.filter(
+    (d) => (!type || type === d.type) && [d.name, d.id].some((n) => n.toLowerCase().includes(q.trim().toLowerCase())),
+  )
+  if (chosen)
+    return <Setup definition={chosen} exits={exits} close={close} done={done} back={() => choose(undefined)} />
+  return (
+    <Dialog title="添加索引器" close={close}>
+      <div className="fields">
+        <input
+          type="search"
+          aria-label="按名称筛选"
+          placeholder="搜索名称…"
+          value={q}
+          onChange={(e) => filter(e.target.value)}
+        />
+        <select aria-label="按类型筛选" value={type} onChange={(e) => setType(e.target.value)}>
+          <option value="">全部类型</option>
+          <option value="music">音乐</option>
+          <option value="site">站点</option>
+        </select>
+        {items.map((d) => (
+          <Button key={d.id} className="directory-item" onClick={() => choose(d)}>
+            <Disc3 aria-hidden />
+            {d.name}
+            <small>{d.type === 'music' ? '音乐' : '站点'}</small>
+            <ArrowRight aria-hidden />
+          </Button>
+        ))}
+        {!items.length && <p>没有匹配的索引器。</p>}
+      </div>
+    </Dialog>
+  )
+}
+function Manage({ source, close, done }: Modal & { source: Source }) {
+  const [name, setName] = useState(source.name)
+  const [enabled, setEnabled] = useState(source.enabled)
+  const [mode, setMode] = useState<'edit' | 'account' | 'delete'>('edit')
+  const change = useMutation({
+    mutationFn: async () => {
+      if (mode === 'delete') await removeIndexer(source.id)
+      else await updateIndexer(source.id, name, enabled)
+    },
+    onSuccess: done,
+  })
+  if (mode === 'account') return <Account source={source} close={() => setMode('edit')} done={done} />
+  const deleting = mode === 'delete'
+  return (
+    <Dialog title={deleting ? `删除${source.name}？` : '管理索引器'} close={close} busy={change.isPending}>
+      {deleting ? (
+        <p>删除后将清除账号，客户端无法再搜索此索引器，已发出的下载链接也将失效。</p>
+      ) : (
+        <fieldset className="fields" disabled={change.isPending}>
+          <label>
+            名称
+            <input maxLength={64} value={name} onChange={(e) => setName(e.target.value)} />
+          </label>
+          <label className="row">
+            启用索引器
+            <input type="checkbox" checked={enabled} onChange={(e) => setEnabled(e.target.checked)} />
+          </label>
+          <div className="row">
+            <Status connected={source.connected} />
+            <Button onClick={() => setMode('account')}>{source.connected ? '断开账号' : '连接账号'}</Button>
+          </div>
+          <a className="text-link" href="/?page=exits">
+            网络出口 · {source.exit === 'direct' ? '直连' : source.exit} <ArrowRight aria-hidden />
+          </a>
+          <small>实例 ID · {source.id}</small>
+        </fieldset>
+      )}
+      {change.error && <Problem error={change.error} />}
+      <div className="actions">
+        {!deleting && (
+          <Button
+            disabled={change.isPending}
+            className="danger"
+            onClick={() => {
+              change.reset()
+              setMode('delete')
+            }}
+          >
+            删除
+          </Button>
+        )}
+        <Button disabled={change.isPending} onClick={close}>
+          取消
+        </Button>
+        <Button
+          disabled={change.isPending || (!deleting && !name.trim())}
+          className={deleting ? 'danger' : 'primary'}
+          onClick={() => change.mutate()}
+        >
+          {deleting ? '确认删除' : '保存'}
+        </Button>
+      </div>
+    </Dialog>
+  )
+}
 export function Sources({ selected }: { selected: string | null }) {
-  const { data, error, isFetching, refetch } = useQuery(sourcesQuery)
+  const { data, error, refetch } = useQuery(sourcesQuery)
   const cache = useQueryClient()
-  const [open, setOpen] = useState<Source>()
+  const [open, setOpen] = useState<Source | 'add'>()
   const done = useCallback(() => {
     setOpen(undefined)
-    void cache.invalidateQueries({ queryKey: sourcesQuery.queryKey })
+    void cache.invalidateQueries()
   }, [cache])
+  const close = () => setOpen(undefined)
   return (
     <>
       <header className="row">
-        <h1>音源</h1>
-        <Button disabled={isFetching} onClick={() => void refetch()}>
-          <RefreshCw className={isFetching ? 'spin' : ''} aria-hidden />
-          刷新
+        <h1>索引器</h1>
+        <Button className="primary" disabled={!data} onClick={() => setOpen('add')}>
+          <Plus aria-hidden />
+          添加索引器
         </Button>
       </header>
       {error ? (
         <Problem error={error} retry={refetch} />
       ) : !data ? (
         <Loading />
+      ) : !data.sources.length ? (
+        <p className="panel center">还没有索引器，添加后即可搜索音乐。</p>
       ) : (
         <ul className="panel sources">
           {data.sources.map((s) => (
@@ -207,20 +474,26 @@ export function Sources({ selected }: { selected: string | null }) {
               <div>
                 <strong>{s.name}</strong>
                 <span>
-                  {s.account && s.connected ? `${s.account} · ` : ''}
-                  {s.search ? '搜索与下载' : '下载'}
+                  {data.directory.find((d) => d.id === s.platform)?.name} · {s.exit === 'direct' ? '直连' : s.exit} ·{' '}
+                  {s.account || '未登录'}
                 </span>
               </div>
-              <Status connected={s.connected} />
-              <Button className={s.connected ? '' : 'primary'} onClick={() => setOpen(s)}>
-                {s.connected ? '断开' : '连接'}
-                {!s.connected && <ArrowRight aria-hidden />}
-              </Button>
+              <span className={s.enabled ? 'status live' : 'status'}>
+                <i />
+                {s.enabled ? '已启用' : '已停用'}
+              </span>
+              <Button onClick={() => setOpen(s)}>管理</Button>
             </li>
           ))}
         </ul>
       )}
-      {open && <Account source={open} close={() => setOpen(undefined)} done={done} />}
+      {data &&
+        open &&
+        (open === 'add' ? (
+          <Directory directory={data.directory} exits={data.exits} close={close} done={done} />
+        ) : (
+          <Manage source={open} close={close} done={done} />
+        ))}
     </>
   )
 }

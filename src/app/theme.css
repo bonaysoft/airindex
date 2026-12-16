@@ -189,3 +189,16 @@ textarea { width: 100%; display: block; border: 1px solid var(--line); backgroun
 @media(max-width:380px) {
   nav a svg, .exits .art { display: none; }
 }
+
+.fields { display: grid; grid-template-columns: minmax(0,1fr); gap: 16px; border: 0; margin: 0 0 16px; padding: 0; min-width: 0; }
+.fields input:not([type=checkbox]), .fields select { display: block; width: 100%; min-height: 44px; padding: 8px 12px; border-radius: 10px; background: var(--bg); border: 1px solid var(--line); font: inherit; color: var(--ink); }
+.fields label input { margin-top: 6px; }
+.fields label select { margin-top: 6px; }
+.fields input[type=checkbox] { width: 22px; height: 22px; accent-color: var(--accent); }
+.fields .switch { margin: 0; flex-wrap: wrap; }
+.fields .directory-item { justify-content: start; padding-block: 14px; }
+.directory-item small { margin-left: auto; }
+.search-meta label { max-width: 100%; }
+.search-meta select { max-width: min(220px, 50vw); }
+dialog .actions { flex-wrap: wrap; }
+@media(max-width:450px) { nav a svg { display: none; } }

@@ -61,7 +61,7 @@ function Assignment({ source, exits }: { source: SourceRoute; exits: string[] })
         <span role="status">
           {save.isSuccess && save.variables === source.exit ? '已保存' : '当前'} · {exitName(source.exit)}
         </span>
-        {missing && <p role="alert">绑定已失效，请重新选择出口。该音源不会自动直连。</p>}
+        {missing && <p role="alert">绑定已失效，请重新选择出口。该索引器不会自动直连。</p>}
         {save.error && <Problem error={save.error} />}
       </div>
       <select
@@ -130,7 +130,7 @@ export function Exits() {
           </section>
           <section>
             <header className="row">
-              <h2>音源分配</h2>
+              <h2>索引器分配</h2>
             </header>
             <ul className="panel">
               {data.sources.map((source) => (
