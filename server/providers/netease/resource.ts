@@ -1,4 +1,4 @@
-import type { MusicDownloadQuality } from '../ports'
+import type { MusicDownloadQuality, SearchTrack } from '../ports'
 import { MusicResourceUnavailableError, type MusicTrackAvailabilityResult, type ResolvedMusicResource } from '../ports'
 import { NETEASE_BASE, neteaseError, type PlaybackAccountProblem, weapiRequest } from './client'
 import type { NeteasePlaybackResource } from './types'
@@ -31,6 +31,30 @@ export async function resolveResource(
     contentType: contentTypeForAudioExtension(extension),
     contentLength: typeof item.size === 'number' && item.size >= 0 ? item.size : null,
   }
+}
+
+const RANK: Record<MusicDownloadQuality, number> = { standard: 0, exhigh: 1, lossless: 2, hires: 3 }
+
+// [spec: music/search-retrievable]
+export async function authorize(credentials: string[], tracks: SearchTrack[]): Promise<SearchTrack[]> {
+  const offered = tracks.flatMap((track) => track.qualities ?? [])
+  if (!offered.length) return tracks
+  const level = offered.reduce((best, quality) => (RANK[quality] > RANK[best] ? quality : best))
+  const ids = tracks.filter((track) => track.qualities?.length).map((track) => Number(track.id))
+  const response = await weapiRequest<{ code?: number; message?: string; data?: NeteasePlaybackResource[] }>(
+    '/weapi/song/enhance/player/url/v1',
+    { ids: JSON.stringify(ids), level, encodeType: 'flac' },
+    credentials,
+  )
+  if (response.body.code !== 200) throw new Error(neteaseError('Netease failed to authorize results', response.body))
+  const granted = new Map((response.body.data ?? []).map((item) => [String(item.id), item]))
+  return tracks.map((track) => {
+    const item = granted.get(track.id)
+    if (!track.qualities?.length) return track
+    if (!isFullResource(item)) return { ...track, qualities: [] }
+    const ceiling = RANK[normalizeResolvedQuality(item.level, level)]
+    return { ...track, qualities: track.qualities.filter((quality) => RANK[quality] <= ceiling) }
+  })
 }
 
 async function getPlaybackResource(

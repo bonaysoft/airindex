@@ -8,7 +8,7 @@ import {
   weapiRequest,
 } from './client'
 import { toTrack } from './mapper'
-import { resolveResource } from './resource'
+import { authorize, resolveResource } from './resource'
 import type { NeteasePrivilege, NeteaseSong } from './types'
 
 export const neteaseMusicPlatform: MusicPlatform = {
@@ -53,9 +53,12 @@ export async function search(account: unknown, query: string): Promise<SearchTra
     )
     if (body.code !== 200) throw new Error(neteaseError('Netease track lookup failed', body))
     const privileges = new Map((body.privileges ?? []).map((privilege) => [privilege.id, privilege]))
-    return (body.songs ?? [])
-      .filter((song) => String(song.id) === id)
-      .flatMap((song) => toTrack(song, song.privilege ?? privileges.get(song.id)) ?? [])
+    return authorize(
+      cookies,
+      (body.songs ?? [])
+        .filter((song) => String(song.id) === id)
+        .flatMap((song) => toTrack(song, song.privilege ?? privileges.get(song.id)) ?? []),
+    )
   }
   const { body } = await eapiRequest<{ code?: number; result?: { songs?: NeteaseSong[] } }>(
     '/api/cloudsearch/pc',
@@ -63,5 +66,8 @@ export async function search(account: unknown, query: string): Promise<SearchTra
     cookies,
   )
   if (body.code !== 200) throw new Error(neteaseError('Netease track search failed', body))
-  return (body.result?.songs ?? []).flatMap((song) => toTrack(song) ?? [])
+  return authorize(
+    cookies,
+    (body.result?.songs ?? []).flatMap((song) => toTrack(song) ?? []),
+  )
 }
