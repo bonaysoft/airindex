@@ -42,4 +42,4 @@ Feature: Sign in to sites through the browser with CookieCloud
     When they find a site or music platform that signs in through browser sync
     Then it links to that site's sign-in page instead of offering a manual form
     And an indexer whose browser session is missing links to the same page
-    And a platform with no web sign-in, such as Soda Music, is added by hand
+    And a platform that needs a developer key, such as Jamendo, is added by hand

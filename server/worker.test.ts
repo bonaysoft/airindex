@@ -15,7 +15,7 @@ vi.mock('../artifacts/rules.json', async (original) => {
 })
 
 const provider = vi.hoisted(() => ({
-  deezer: vi.fn(async () => [{ id: '42', title: 'Deezer Song', artists: ['D'] }]),
+  audius: vi.fn(async () => [{ id: '42', title: 'Audius Song', artists: ['D'] }]),
   account: vi.fn(
     async (): Promise<{ externalAccountId: string; displayName: string; avatarUrl: null } | null> => ({
       externalAccountId: '123',
@@ -38,7 +38,7 @@ vi.mock('./providers', async (original) => {
     ['netease', async () => [{ id: '42', title: 'Song & <test>', artists: ['Me'] }]],
     ['qqmusic', provider.qq],
     ['kuwo', provider.kuwo],
-    ['deezer', provider.deezer],
+    ['audius', provider.audius],
   ])
   return {
     ...real,
@@ -128,6 +128,7 @@ beforeEach(async () => {
   )
   db.exec(upgrade)
   db.exec(readFileSync('migrations/0004_cookie_syncs.sql', 'utf8'))
+  db.exec(readFileSync('migrations/0005_download_only_music.sql', 'utf8'))
   env = {
     DB: {
       prepare: (sql: string) => ({
@@ -372,7 +373,13 @@ async function fresh() {
   db.exec(
     'DROP TABLE indexers; DROP TABLE cookie_syncs; DROP VIEW new_installation; DROP TABLE sources; DROP TABLE source_exits; DROP TABLE client_keys',
   )
-  for (const file of ['0001_music', '0002_source_exits', '0003_indexers', '0004_cookie_syncs'])
+  for (const file of [
+    '0001_music',
+    '0002_source_exits',
+    '0003_indexers',
+    '0004_cookie_syncs',
+    '0005_download_only_music',
+  ])
     db.exec(readFileSync(`migrations/${file}.sql`, 'utf8'))
   db.exec(upgrade)
   const cookie = await owner()
@@ -422,40 +429,22 @@ test('[spec: indexers/add] tests and cancellation create nothing, only a success
       'netease',
       'qqmusic',
       'kuwo',
-      'kugou',
-      'migu',
-      'qianqian',
-      'bilibili',
-      '5sing',
-      'streetvoice',
-      'bodian',
-      'soda',
-      'moov',
-      'jiosaavn',
-      'joox',
-      'apple',
-      'spotify',
-      'deezer',
-      'qobuz',
-      'tidal',
-      'suno',
-      'youtube',
-      'soundcloud',
       'audius',
       'jamendo',
       'ccmixter',
       'fma',
       'wikimediacommons',
       'opengameart',
+      'soundcloud',
     ].map((id) => ({ id })),
   )
   expect(await (await call('/api?t=music&q=test', undefined, key)).text()).not.toContain('<item>')
   expect(provider.qq).not.toHaveBeenCalled()
   expect(provider.kuwo).not.toHaveBeenCalled()
-  const input = { name: 'Test', platform: 'deezer', exit: 'direct' }
+  const input = { name: 'Test', platform: 'audius', exit: 'direct' }
   expect((await call('/admin/indexer-tests', { ...input, platform: 'qqmusic' }, '', cookie)).status).toBe(400)
   expect((await call('/admin/indexers', input, '', cookie)).status).toBe(400)
-  provider.deezer.mockRejectedValueOnce(new Error('secret'))
+  provider.audius.mockRejectedValueOnce(new Error('secret'))
   expect((await call('/admin/indexer-tests', input, '', cookie)).status).toBe(502)
   const proof = await (await call('/admin/indexer-tests', input, '', cookie)).json()
   expect(await list()).toMatchObject({ sources: [] })
@@ -1436,7 +1425,7 @@ test('[spec: cookiecloud/manual-only] browser sync sites cannot be added or conn
     ).toBe(400)
   expect(provider.account).not.toHaveBeenCalled()
   expect(
-    (await call('/admin/indexer-tests', { platform: 'deezer', name: 'x', exit: 'direct' }, '', cookie)).status,
+    (await call('/admin/indexer-tests', { platform: 'audius', name: 'x', exit: 'direct' }, '', cookie)).status,
   ).toBe(200)
 })
 test('[spec: cookiecloud/privacy] reveal no password or session and sign out on removal', async () => {
@@ -1499,12 +1488,44 @@ test('[spec: cookiecloud/sign-in-link] link browser sync sites to their own sign
   expect(byId.netease).toMatchObject({ browserSync: true, signIn: 'https://music.163.com/' })
   expect(byId.qqmusic).toMatchObject({ browserSync: true, signIn: 'https://y.qq.com/' })
   expect(byId.fma).toMatchObject({ browserSync: true, signIn: 'https://freemusicarchive.org/login' })
-  expect(byId.soda).toMatchObject({ browserSync: false })
-  expect(byId.soda.signIn).toBeUndefined()
+  expect(byId.jamendo).toMatchObject({ browserSync: false })
+  expect(byId.jamendo.signIn).toBeUndefined()
   const key = await syncKey(cookie, 'home')
   await upload(key, { 'proaudiotorrents.org': { sid: 'controlled-home' } })
   await upload(key, {})
   expect(await listed()).toMatchObject([
     { platform: privatePlatform, connected: false, signIn: 'https://proaudiotorrents.org/' },
   ])
+})
+test('[spec: music-1/download-only] offer only sources that deliver recordings and remove saved ones that cannot', async () => {
+  const cookie = await owner()
+  const insert = db.prepare(
+    "INSERT INTO indexers(id,platform,name,status,generation,exit_name,revision,created_at,updated_at) VALUES(?,?,?,'enabled','g','direct','r',0,0)",
+  )
+  insert.run('old-deezer', 'deezer', 'Deezer')
+  insert.run('old-kugou', 'kugou', '酷狗音乐')
+  db.exec(readFileSync('migrations/0005_download_only_music.sql', 'utf8'))
+  const { sources, directory } = (await (await call('/admin/sources', undefined, '', cookie)).json()) as {
+    sources: { id: string }[]
+    directory: { id: string; type: string }[]
+  }
+  expect(directory.filter((d) => d.type === 'music').map((d) => d.id)).toEqual([
+    'netease',
+    'qqmusic',
+    'kuwo',
+    'audius',
+    'jamendo',
+    'ccmixter',
+    'fma',
+    'wikimediacommons',
+    'opengameart',
+    'soundcloud',
+  ])
+  expect(sources.map((s) => s.id)).not.toContain('old-deezer')
+  expect(sources.map((s) => s.id)).not.toContain('old-kugou')
+  expect(
+    db
+      .prepare("SELECT count(*) AS n FROM indexers WHERE platform IN ('deezer','kugou') AND deleted_at IS NOT NULL")
+      .get(),
+  ).toEqual({ n: 2 })
 })

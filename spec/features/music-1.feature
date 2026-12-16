@@ -1,6 +1,13 @@
 Feature: Choose a music catalogue by its capabilities
+  @music-1/download-only
+  Scenario: Offer only sources that deliver recordings
+    Given the music sources in the console
+    When an administrator adds a music indexer
+    Then every source offered can deliver a full recording, signed in where the source requires it
+    And sources that only search or offer previews, encrypted streams or video are not offered, and saved instances of them are removed
+
   @music-1/catalogues
-  Scenario: Search with one of 28 music platforms
+  Scenario: Search with one of the music platforms
     Given an administrator chooses a platform and its own network exit
     When they supply any required credentials and search
     Then results retain that instance and the platform's recording identity
