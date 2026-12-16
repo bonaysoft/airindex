@@ -1,0 +1,138 @@
+import { createHash } from 'node:crypto'
+import { copyFile, mkdir, readFile, rename, writeFile, rm } from 'node:fs/promises'
+import { gunzipSync } from 'node:zlib'
+import { extract } from 'tar-stream'
+import { inspect, maxBytes } from '../server/cardigann/inspect.ts'
+import { catalog } from '../shared/catalog.ts'
+
+const releases = [
+  {
+    source: 'Jackett/Jackett',
+    revision: '41885e31d1bb89aca04fd5fcb3f5560e1e9f91da',
+    sha256: 'e1716d135bd2ea15046d3a918e8ac97ee195dbee22236cca06a4200ff950594f',
+    count: 592,
+  },
+  {
+    source: 'Prowlarr/Indexers',
+    revision: '84efb4528e4121d43a692200a43c6be836dd8376',
+    sha256: '02ac4e39a32ee0a9ddcc7a09f20866d5c24614806439b3dddf82f6aa370b7a14',
+    count: 587,
+  },
+]
+const hash = (bytes) => createHash('sha256').update(bytes).digest('hex')
+
+async function download({ source, revision }) {
+  const response = await fetch('https://codeload.github.com/' + source + '/tar.gz/' + revision, {
+    signal: AbortSignal.timeout(60000),
+  })
+  if (!response.ok) throw Error(source + ' ' + response.status)
+  const chunks = []
+  let length = 0
+  for await (const chunk of response.body) {
+    length += chunk.length
+    if (length > 16 * 1024 * 1024) throw Error('Archive too large')
+    chunks.push(chunk)
+  }
+  return Buffer.concat(chunks)
+}
+
+export async function inventory({ source, revision, sha256, count }, bytes) {
+  if (hash(bytes) !== sha256) throw Error(source + ' checksum mismatch')
+  const archive = extract()
+  archive.end(gunzipSync(bytes, { maxOutputLength: 96 * 1024 * 1024 }))
+  const entries = []
+  for await (const file of archive) {
+    const path = file.header.name.split('/').slice(1).join('/')
+    const match =
+      source === 'Jackett/Jackett'
+        ? /^src\/Jackett\.Common\/Definitions\/[^/]+\.ya?ml$/i.exec(path)
+        : /^definitions\/v(\d+)\/[^/]+\.ya?ml$/i.exec(path)
+    if (!match) {
+      file.resume()
+      continue
+    }
+    if (file.header.type !== 'file' || file.header.size > maxBytes) throw Error('Invalid entry ' + path)
+    const chunks = []
+    for await (const chunk of file) chunks.push(chunk)
+    const body = Buffer.concat(chunks)
+    try {
+      entries.push({ ...inspect(body), source, revision, version: Number(match[1] ?? 0), path, sha256: hash(body) })
+    } catch (error) {
+      throw Error(path, { cause: error })
+    }
+  }
+  if (!count || entries.length !== count) throw Error(source + ' unexpected count ' + entries.length)
+  return entries
+}
+
+export function summarize(batches) {
+  const groups = new Map()
+  const reports = batches.map(({ pin, entries }) => {
+    const ids = new Set()
+    const incompatible = {}
+    for (const entry of entries) {
+      ids.add(entry.id)
+      incompatible[entry.reason] = (incompatible[entry.reason] ?? 0) + 1
+      if (!groups.has(entry.id)) groups.set(entry.id, [])
+      groups.get(entry.id).push(entry)
+    }
+    return { ...pin, total: entries.length, duplicates: entries.length - ids.size, supported: 0, incompatible }
+  })
+  const compare = (a, b) => (a < b ? -1 : a > b ? 1 : 0)
+  const sites = [...groups.values()].map((group) =>
+    group.sort((a, b) => compare(a.source, b.source) || b.version - a.version || compare(a.path, b.path)),
+  )
+  sites.sort(([a], [b]) => compare(a.id, b.id))
+  return catalog.parse({ releases: reports, sites })
+}
+
+export async function update(dir, load = download) {
+  const batches = []
+  for (const pin of releases) batches.push({ pin, entries: await inventory(pin, await load(pin)) })
+  const data = summarize(batches)
+  await publish(dir, data)
+  console.table(
+    data.releases.map(({ source, total, duplicates, supported, incompatible }) => ({
+      source,
+      total,
+      duplicates,
+      supported,
+      ...incompatible,
+    })),
+  )
+  console.log(
+    data.sites.length,
+    'sites,',
+    data.releases.reduce((n, r) => n + r.total, 0) - data.sites.length,
+    'duplicates',
+  )
+}
+
+export async function publish(dir, data) {
+  const json = JSON.stringify(catalog.parse(data))
+  await mkdir(dir, { recursive: true })
+  const target = dir + '/cardigann.json'
+  const temp = target + '.' + crypto.randomUUID()
+  try {
+    await writeFile(temp, json)
+    const current = await readFile(target, 'utf8').catch((error) => {
+      if (error.code !== 'ENOENT') throw error
+    })
+    if (current === json) return
+    if (current) {
+      await copyFile(target, temp + '.backup')
+      await rename(temp + '.backup', target + '.previous')
+    }
+    await rename(temp, target)
+  } finally {
+    await rm(temp, { force: true })
+    await rm(temp + '.backup', { force: true })
+  }
+}
+export async function rollback(dir) {
+  await publish(dir, JSON.parse(await readFile(dir + '/cardigann.json.previous', 'utf8')))
+}
+if (import.meta.main) {
+  if (process.argv[2] === 'rollback') await rollback('artifacts')
+  else await update('artifacts')
+}

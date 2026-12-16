@@ -16,6 +16,7 @@ import {
   updateIndexer,
 } from '../../shared/api'
 import { Button, Dialog, Loading, Problem, Status } from '../../shared/ui'
+import { Sites } from './sites'
 
 type Mode = 'import' | 'qr' | 'disconnect'
 type QRState =
@@ -372,7 +373,8 @@ function Directory({ directory, exits, close, done }: Modal & { directory: Defin
             <ArrowRight aria-hidden />
           </Button>
         ))}
-        {!items.length && <p>没有匹配的索引器。</p>}
+        {type !== 'music' && <Sites query={q} onlySites={type === 'site'} />}
+        {!items.length && type === 'music' && <p>没有匹配的索引器。</p>}
       </div>
     </Dialog>
   )
