@@ -81,7 +81,7 @@ function Results({
         <p role="status">
           {sources
             .filter((s) => data.failed.includes(s.id))
-            .map((s) => s.name)
+            .map((s) => (data.tunnelFailures.includes(s.id) ? `${s.name}（隧道不可用，未切换到直连）` : s.name))
             .join('、')}{' '}
           暂时无法搜索，已显示其他索引器的结果。
         </p>

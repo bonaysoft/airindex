@@ -3,6 +3,7 @@ import { ArrowRight, Disc3, Plus, QrCode, Upload } from 'lucide-react'
 import { useCallback, useEffect, useState } from 'react'
 import {
   type Definition,
+  diagnoseIndexer,
   disconnect,
   importSource,
   pollAuth,
@@ -102,9 +103,19 @@ function Scan({
   )
 }
 
-function Account({ source, close, done }: { source: Source; close: () => void; done: () => void }) {
+function Account({
+  source,
+  close,
+  done,
+  disconnecting,
+}: {
+  source: Source
+  disconnecting: boolean
+  close: () => void
+  done: () => void
+}) {
   const [attempt, setAttempt] = useState(0)
-  const [mode, setMode] = useState<Mode>(source.connected ? 'disconnect' : source.qr ? 'qr' : 'import')
+  const [mode, setMode] = useState<Mode>(disconnecting ? 'disconnect' : source.qr ? 'qr' : 'import')
   const change = useMutation({
     gcTime: 0,
     mutationFn: async (text: string) => {
@@ -127,7 +138,7 @@ function Account({ source, close, done }: { source: Source; close: () => void; d
     >
       {mode === 'disconnect' ? (
         <>
-          <p>断开后，所有客户端都将无法再通过这个账号获取歌曲。</p>
+          <p>断开账号「{source.account}」后，所有客户端都将无法再通过这个账号获取歌曲。</p>
           <div className="actions">
             <Button disabled={change.isPending} onClick={close}>
               取消
@@ -139,6 +150,7 @@ function Account({ source, close, done }: { source: Source; close: () => void; d
         </>
       ) : (
         <>
+          {source.connected && <p>连接成功后将替换「{source.account}」，旧下载链接将失效。</p>}
           {source.qr && (
             <div className="switch">
               <Button
@@ -380,7 +392,8 @@ function Directory({ directory, exits, close, done }: Modal & { directory: Defin
 function Manage({ source, close, done }: Modal & { source: Source }) {
   const [name, setName] = useState(source.name)
   const [enabled, setEnabled] = useState(source.enabled)
-  const [mode, setMode] = useState<'edit' | 'account' | 'delete'>('edit')
+  const [mode, setMode] = useState<'edit' | 'account' | 'disconnect' | 'delete'>('edit')
+  const check = useMutation({ mutationFn: () => diagnoseIndexer(source.id) })
   const change = useMutation({
     mutationFn: async () => {
       if (mode === 'delete') await removeIndexer(source.id)
@@ -388,7 +401,8 @@ function Manage({ source, close, done }: Modal & { source: Source }) {
     },
     onSuccess: done,
   })
-  if (mode === 'account') return <Account source={source} close={() => setMode('edit')} done={done} />
+  if (mode === 'account' || mode === 'disconnect')
+    return <Account disconnecting={mode === 'disconnect'} source={source} close={() => setMode('edit')} done={done} />
   const deleting = mode === 'delete'
   return (
     <Dialog title={deleting ? `删除${source.name}？` : '管理索引器'} close={close} busy={change.isPending}>
@@ -406,11 +420,25 @@ function Manage({ source, close, done }: Modal & { source: Source }) {
           </label>
           <div className="row">
             <Status connected={source.connected} />
-            <Button onClick={() => setMode('account')}>{source.connected ? '断开账号' : '连接账号'}</Button>
+            <span>{source.account}</span>
+          </div>
+          <div className="switch">
+            <Button onClick={() => setMode('account')}>{source.connected ? '重新连接' : '连接账号'}</Button>
+            {source.connected && <Button onClick={() => setMode('disconnect')}>断开账号</Button>}
           </div>
           <a className="text-link" href="/?page=exits">
             网络出口 · {source.exit === 'direct' ? '直连' : source.exit} <ArrowRight aria-hidden />
           </a>
+          <Button disabled={check.isPending} onClick={() => check.mutate()}>
+            {check.isPending ? '测试中…' : '测试当前连接'}
+          </Button>
+          {check.data && (
+            <p role="status">
+              {source.connected ? '账号验证通过，' : ''}搜索正常 ·{' '}
+              {check.data.exit === 'direct' ? '直连' : check.data.exit} · {check.data.region} / {check.data.colo}
+            </p>
+          )}
+          {check.error && <Problem error={check.error} />}
           <small>实例 ID · {source.id}</small>
         </fieldset>
       )}
