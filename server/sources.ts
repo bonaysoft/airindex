@@ -1,10 +1,10 @@
 import { HTTPException } from 'hono/http-exception'
 import { z } from 'zod'
 import { type C, open, random, seal } from './auth'
-import { site } from './cardigann'
+import { searchSite, site } from './cardigann'
 import { session as verifyTracker } from './cardigann/session'
 import { music } from './definitions'
-import { type Connection, connection, instance, trackerConnection } from './indexers'
+import { type Connection, connection, instance, probeInput, trackerConnection } from './indexers'
 import { currentRevision } from './network'
 import type { ConnectorAuthTransition } from './providers'
 
@@ -25,7 +25,13 @@ async function save(c: C, id: string, value: Connection) {
 export async function connect(c: C, id: string, platform: string, account: unknown) {
   if (platform.startsWith('bt:')) {
     const value = await trackerConnection(platform, account)
-    await verifyTracker(site(platform), value.account)
+    const rule = site(platform)
+    if (rule.login?.test) {
+      await verifyTracker(rule, value.account)
+    } else {
+      const probe = probeInput.parse((await c.req.json()).probe) ?? 'Ubuntu'
+      if (!(await searchSite(platform, probe, [], true, value.account)).length) throw new HTTPException(502)
+    }
     await save(c, id, value)
     return { displayName: value.profile.displayName }
   }

@@ -4,7 +4,7 @@ Air Index is a self-hosted Torznab indexer for Cloudflare Workers. Connect sourc
 
 **Available today** — Choose from 28 music catalogues and retrieve authorized recordings through signed links. See the [per-source checks](#music-source-checks) for access requirements and current limitations.
 
-Public BitTorrent trackers support Torznab search, magnet links and torrent delivery. Of 594 site IDs, 71 public and three private sites have compatible rules. Live checks covered two public sites. Form and Cookie sessions were exercised on controlled private trackers.
+Public BitTorrent trackers support Torznab search, magnet links and torrent delivery. Of 594 site IDs, 81 public, 53 semi-private and 430 private sites have compatible rules. Live checks covered two public sites. Form and Cookie sessions were exercised on controlled private trackers.
 
 See the [product scope](spec/README.md), [release evidence and reproduction steps](spec/delivery.md) and [architecture decisions](docs/adr/).
 
@@ -104,14 +104,18 @@ pnpm run deploy
 
 在「索引器 → 添加索引器」选择「站点」，按名称、ID 或访问方式筛选。展开站点可查看所选版本和其他来源。选择可添加的来源版本，用该站收录的公开授权资源名称测试，成功后保存。公开站点只走公网直连，不接受账号或隧道。原有音乐索引器仍可独立配置。
 
-私有站点仅支持目录中可添加的表单或 Cookie 登录规则。仅使用已获授权的账号和资源。选择可信出口，输入用户名和密码或 Cookie，测试通过后保存。站点会话加密保存，表单密码不保存。登录过期时在「管理」中重新连接。搜索和取种沿用该实例的出口，隧道不可用时不会改走直连。私有结果不返回站点详情链接或磁链。取种链接 15 分钟后过期，断开、换号、切换出口、停用或删除后旧链接失效。请妥善保管链接和取得的种子文件，文件本身可能含账号专属的 tracker 地址。
+私有和半私有站点按定义显示表单、Cookie、API Key 或 Passkey。遇到图片验证码或跨域登录，请先在站点手动登录，再提交本站 Cookie。仅使用已获授权的账号和资源。选择可信出口，填写所选版本要求的字段，测试通过后保存。站点会话及查询所需的密钥加密保存，表单密码和动态验证码不保存。登录过期时在「管理」中重新连接。搜索和取种沿用该实例的出口，隧道不可用时不会改走直连。私有结果不返回站点详情链接或磁链。取种链接 15 分钟后过期，断开、换号、切换出口、停用或删除后旧链接失效。请妥善保管链接和取得的种子文件，文件本身可能含账号专属的 tracker 地址。
 
-每个实例运行 `pnpm build` 时从 GitHub 下载两个固定提交的归档，校验 SHA-256、定义数量和 YAML 结构。仅将目录元数据发布为静态文件 `/cardigann.json`，其中包含各来源的完整提交、文件路径和校验值。不会发布 YAML、请求模板或登录字段。相同 ID 优先选 Jackett，同源优先选较高的数字版本，最后按路径升序选取。重复数为文件数减去唯一 ID 数。每份定义按登录、下载、搜索的顺序统计首个缺失能力。
+每个实例运行 `pnpm build` 时从 GitHub 下载两个固定提交的归档，校验 SHA-256、定义数量和 YAML 结构。仅将目录元数据发布为静态文件 `/cardigann.json`，其中包含各来源的完整提交、文件路径和校验值。公开认证字段名，不会发布 YAML、请求模板或凭据值。相同 ID 优先选 Jackett，同源优先选较高的数字版本，最后按路径升序选取。重复数为文件数减去唯一 ID 数。每份定义只统计首个不兼容原因，展开版本可查看具体原因。
 
 | 来源 | 提交前缀 | 文件 | 源内重复 | 规则兼容 | 缺登录 | 缺下载 | 缺搜索 |
 | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| Jackett/Jackett | 41885e31d1bb | 592 | 0 | 74 | 503 | 3 | 12 |
-| Prowlarr/Indexers | 84efb4528e41 | 587 | 1 | 68 | 502 | 6 | 11 |
+| Jackett/Jackett | 41885e31d1bb | 592 | 0 | 562 | 4 | 13 | 13 |
+| Prowlarr/Indexers | 84efb4528e41 | 587 | 1 | 558 | 4 | 13 | 12 |
+
+594 个站点中有 564 个至少有一个版本可以测试。其余 30 个涉及非 HTTPS 或本地地址、访客验证、仅返回私有磁链，或要求取种前自动致谢、评论或重新提交密码。服务不会替账号执行这些操作。
+
+搜索结果按站点规则显示免费、半价及上传倍率。Torznab 用 `downloadvolumefactor` 和 `uploadvolumefactor` 返回倍率，缺失的倍率不作推断。
 
 规则兼容数表示固定版本能编译成受限规则，站点在线状态以实例测试为准。Worker 单独打包规则，按定义请求搜索页并在取件时解析详情。仅允许同源 HTTPS，Internet Archive 取种还允许其编号镜像的种子路径。搜索页上限 2 MiB，v1 种子上限 4 MiB。客户端使用 `t=search`、`cat`（逗号分隔的 Torznab 分类）、`offset` 和 `limit` 在定义返回的页面中查询。种子链接有效期 15 分钟，磁力链接通过 `magneturl` 或 302 返回。站点未提供的数据和固定占位人数不计入结果。
 

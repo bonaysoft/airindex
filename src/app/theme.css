@@ -147,6 +147,9 @@ textarea { width: 100%; display: block; border: 1px solid var(--line); backgroun
   .finder .btn { padding-inline: 13px; min-height: 42px; }
   .finder .btn svg, .cap { display: none; }
   .summary, .track, .block { padding: 17px 14px; gap: 12px; }
+  .release { flex-wrap: wrap; }
+  .release .art { display: none; }
+  .release > div { flex-basis: 100%; }
   .sources .summary { display:grid; grid-template-columns: 1fr auto; }
   .sources .summary .art { display:none; }
   .sources .summary .btn { grid-column: 2; grid-row: 1/3; }

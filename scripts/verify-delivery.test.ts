@@ -22,8 +22,27 @@ test('[spec: delivery/catalog] reconcile the pinned releases with the configurab
     }
   }
   const supported = files.filter((file) => file.reason === 'supported')
-  expect(supported).toHaveLength(142)
-  for (const [access, count] of Object.entries({ public: 71, private: 3, 'semi-private': 0 })) {
+  expect(supported).toHaveLength(1120)
+  for (const [access, count] of Object.entries({ public: 81, private: 430, 'semi-private': 53 })) {
     expect(new Set(supported.filter((file) => file.access === access).map((file) => file.id)).size).toBe(count)
   }
+})
+
+test('[spec: cardigann/inventory] only compiled definitions have an executable entry',()=>{
+ const {sites}=catalog.parse(JSON.parse(readFileSync('artifacts/cardigann.json','utf8')))
+ const rules=JSON.parse(readFileSync('artifacts/rules.json','utf8'))
+ for(const v of sites.flat()){
+   const rule=rules[['bt',v.source.split('/')[0],v.version,v.id].join(':')]
+   if(v.reason!=='supported'){
+     expect(v.diagnostic).toBeTruthy()
+     expect(rule).toBeUndefined()
+     continue
+   }
+   expect(rule.base).toMatch(/^https:\/\//)
+   expect(rule.login?.method).toBe(v.auth)
+   expect(rule.fields).toEqual(v.fields??[])
+   if(v.access!=='public')expect(rule.fields.length).toBeGreaterThan(0)
+   expect(rule.download?.before?.method??'get').toBe('get')
+ }
+ expect(sites.filter(group=>group.some(v=>v.reason==='supported'))).toHaveLength(564)
 })

@@ -19,7 +19,16 @@ async function catalogue(
   const { id: source, platform, generation } = row
   if (platform.startsWith('bt:')) {
     if (directOnly(platform) && row.exit_name !== 'direct') throw new HTTPException(403)
-    return (await searchSite(platform, q, cat, false, (await connection(c, row))?.account)).map((track) => ({
+    return (
+      await searchSite(platform, q, cat, false, (await connection(c, row))?.account, {
+        '.Query.Type': c.req.query('t') ?? 'search',
+        '.Query.Season': c.req.query('season') ?? '',
+        '.Query.Ep': c.req.query('ep') ?? '',
+        '.Query.Artist': c.req.query('artist') ?? '',
+        '.Query.Album': c.req.query('album') ?? '',
+        '.Query.Title': c.req.query('track') ?? q,
+      })
+    ).map((track) => ({
       source,
       platform,
       generation,

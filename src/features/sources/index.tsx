@@ -104,21 +104,75 @@ function Scan({
   )
 }
 
-function TrackerFields({ fields, change }: { fields: string[]; change?: (key: string, value: string) => void }) {
+const trackerLabels = new Map(
+  Object.entries({
+    username: '用户名',
+    user: '用户名',
+    password: '密码',
+    pass: '密码',
+    apikey: 'API Key',
+    passkey: 'Passkey',
+    cookie: 'Cookie',
+    csrf_token: 'CSRF Token',
+    useragent: 'User-Agent',
+    pin: 'PIN',
+    '2facode': '两步验证码',
+    '2fa_code': '两步验证码',
+    alt2fatoken: '两步验证码',
+  }),
+)
+const optionalField = (key: string) => /^(useragent|2fa_?code|alt2fatoken)$/i.test(key)
+
+function useTrackerFields({ fields, auth }: Source | Definition) {
+  const [manual, setManual] = useState(false)
+  const canSwitch = (auth === 'form' || auth === 'post') && !fields.includes('cookie')
+  const active = manual
+    ? ['cookie', ...fields.filter((key) => ['apikey', 'passkey', 'useragent', 'csrf_token'].includes(key))]
+    : fields
+  return { fields: active, manual, switchMode: canSwitch ? setManual : undefined }
+}
+
+function TrackerFields({
+  config,
+  change,
+  reset,
+}: {
+  config: ReturnType<typeof useTrackerFields>
+  change?: (key: string, value: string) => void
+  reset: () => void
+}) {
+  const { fields, manual, switchMode } = config
   return (
     <>
+      {switchMode && (
+        <label>
+          登录方式
+          <select
+            value={manual ? 'cookie' : 'account'}
+            onChange={(e) => {
+              reset()
+              switchMode(e.target.value === 'cookie')
+            }}
+          >
+            <option value="account">账号登录</option>
+            <option value="cookie">手动填写 Cookie</option>
+          </select>
+        </label>
+      )}
       {fields.map((key) => (
-        <label key={key}>
-          {key === 'cookie' ? 'Cookie' : key === 'username' ? '用户名' : '密码'}
+        <label key={`${manual}-${key}`}>
+          {trackerLabels.get(key.toLowerCase()) ?? key}
+          {optionalField(key) && '（可选）'}
           <input
-            required
+            required={!optionalField(key)}
             name={key}
-            type={key === 'username' ? 'text' : 'password'}
+            type={['username', 'user', 'useragent'].includes(key.toLowerCase()) ? 'text' : 'password'}
             autoComplete="off"
             spellCheck={false}
             maxLength={key === 'cookie' ? 8192 : key === 'username' ? 256 : 1024}
             onChange={(e) => change?.(key, e.target.value)}
           />
+          {key === 'cookie' && <small>请粘贴本人登录该站点后的 Cookie，仅使用你有权访问的账号。</small>}
         </label>
       ))}
     </>
@@ -138,6 +192,8 @@ function Account({
   const [attempt, setAttempt] = useState(0)
   const [mode, setMode] = useState<Mode>(disconnecting ? 'disconnect' : source.qr ? 'qr' : 'import')
   const tracker = source.platform.startsWith('bt:')
+  const config = useTrackerFields(source)
+  const [probe, setProbe] = useState('Ubuntu')
   const change = useMutation({
     gcTime: 0,
     mutationFn: async (text: string) => {
@@ -148,7 +204,7 @@ function Account({
       } catch {
         throw new RequestError(400, '请粘贴有效的 JSON 账号数据。')
       }
-      return importSource(source.id, account)
+      return importSource(source.id, account, source.probeOnConnect ? probe : undefined)
     },
     onSuccess: done,
   })
@@ -199,13 +255,26 @@ function Account({
               onSubmit={(event) => {
                 event.preventDefault()
                 const data = new FormData(event.currentTarget)
-                if (tracker) return change.mutate(JSON.stringify(Object.fromEntries(data)))
+                if (tracker) {
+                  for (const key of config.fields)
+                    if (optionalField(key) && !String(data.get(key) ?? '').trim()) data.delete(key)
+                  return change.mutate(JSON.stringify(Object.fromEntries(data)))
+                }
                 const text = data.get('account')
                 if (typeof text === 'string') change.mutate(text.trim())
               }}
             >
               {tracker ? (
-                <TrackerFields fields={source.fields} />
+                <fieldset className="fields" disabled={change.isPending}>
+                  {source.probeOnConnect && (
+                    <label>
+                      测试关键词
+                      <input required maxLength={160} value={probe} onChange={(e) => setProbe(e.target.value)} />
+                      <small>搜索到结果后才会保存账号。</small>
+                    </label>
+                  )}
+                  <TrackerFields config={config} reset={change.reset} />
+                </fieldset>
               ) : (
                 <label>
                   账号数据（JSON）{source.fields.length > 0 && source.fields.join('、')}
@@ -250,11 +319,12 @@ function Setup({
   const [text, setText] = useState('')
   const [credentials, setCredentials] = useState<Record<string, string>>({})
   const tracker = definition.type === 'site' && definition.required
+  const config = useTrackerFields(definition)
   const check = useMutation({
     gcTime: 0,
     mutationFn: () => {
       let account: unknown
-      if (tracker) account = credentials
+      if (tracker) account = Object.fromEntries(Object.entries(credentials).filter(([, value]) => value.trim()))
       else if (mode === 'import') {
         try {
           account = JSON.parse(text)
@@ -367,10 +437,14 @@ function Setup({
           ))}
         {tracker && (
           <TrackerFields
-            fields={definition.fields}
+            config={config}
+            reset={() => {
+              reset()
+              setCredentials({})
+            }}
             change={(key, value) => {
               reset()
-              setCredentials({ ...credentials, [key]: value })
+              setCredentials((previous) => ({ ...previous, [key]: value }))
             }}
           />
         )}
@@ -411,7 +485,8 @@ function Setup({
               !name.trim() ||
               (definition.type === 'site' && !probe.trim()) ||
               (mode === 'qr' && !login) ||
-              (mode === 'import' && (tracker ? definition.fields.some((k) => !credentials[k]?.trim()) : !text.trim()))
+              (mode === 'import' &&
+                (tracker ? config.fields.some((k) => !optionalField(k) && !credentials[k]?.trim()) : !text.trim()))
             }
             onClick={() => check.mutate()}
           >
@@ -606,7 +681,7 @@ export function Sources({ selected }: { selected: string | null }) {
                   {s.platform.startsWith('bt:')
                     ? s.required
                       ? s.account || '请重新登录'
-                      : '公开站点'
+                      : '无需登录'
                     : s.account || (s.importable ? '未登录' : '无需登录')}
                 </span>
               </div>

@@ -31,7 +31,10 @@ function Result({ track, source, selected }: { track: Track; source: string; sel
     },
   })
   if (track.category) {
+    const { downloadVolumeFactor: down, uploadVolumeFactor: up } = track
     const stats = [
+      down !== undefined && (down === 0 ? '免费下载' : `下载 ×${down}`),
+      up !== undefined && (up === 2 ? '双倍上传' : `上传 ×${up}`),
       track.resolution,
       track.published && new Date(track.published).toLocaleDateString(),
       track.size !== undefined &&
@@ -43,7 +46,7 @@ function Result({ track, source, selected }: { track: Track; source: string; sel
       .filter(Boolean)
       .join(' · ')
     return (
-      <li className="summary">
+      <li className="summary release">
         <Download className="art" aria-hidden />
         <div>
           <strong>
@@ -260,7 +263,7 @@ export function SearchPage({ q, initialQuality }: { q: string; initialQuality: Q
                   <Disc3 className="art" aria-hidden />
                   <strong>{s.name}</strong>
                   <span className="cap">
-                    {s.platform.startsWith('bt:') ? '公开站点' : s.qualities.length ? '搜索与下载' : '仅搜索'}
+                    {s.platform.startsWith('bt:') ? '种子搜索' : s.qualities.length ? '搜索与下载' : '仅搜索'}
                   </span>
                   {s.importable && <Status connected={s.connected} />}
                 </a>
