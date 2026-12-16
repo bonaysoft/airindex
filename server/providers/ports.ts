@@ -1,37 +1,4 @@
-export type ConnectorAuthMode = string
-export interface ConnectorAuthField {
-  name: string
-  type: 'text' | 'password'
-  required: boolean
-}
-
-export type ConnectorAuthChallenge =
-  | {
-      type: 'qr'
-      url: string
-      format?: 'image'
-      purpose: 'login' | 'verification'
-      progress: 'waiting_scan' | 'waiting_confirmation'
-      expiresAt: string
-    }
-  | {
-      type: 'form'
-      action: string
-      fields: ConnectorAuthField[]
-      expiresAt: string
-    }
-  | {
-      type: 'redirect'
-      url: string
-      expiresAt: string
-    }
-  | {
-      type: 'device'
-      url: string
-      userCode: string
-      interval: number
-      expiresAt: string
-    }
+import type { SignedIn } from '../cookies'
 
 export type MusicDownloadQuality = 'standard' | 'exhigh' | 'lossless' | 'hires'
 export type MusicAvailabilityReason =
@@ -74,37 +41,6 @@ export interface ConnectedMusicAccount {
   avatarUrl: string | null
 }
 
-export interface ConnectorAuthStartInput {
-  method: string
-  input: Record<string, string>
-}
-
-export interface ConnectorAuthContinueInput {
-  action: string
-  input: Record<string, string>
-}
-
-export type ConnectorAuthTransition =
-  | {
-      status: 'pending'
-      state: unknown
-      challenge: ConnectorAuthChallenge
-    }
-  | {
-      status: 'connected'
-      credentials: unknown
-      account: ConnectedMusicAccount
-    }
-  | {
-      status: 'expired' | 'failed'
-    }
-
-export interface MusicPlatformAuth {
-  modes: readonly ConnectorAuthMode[]
-  start(input: ConnectorAuthStartInput): Promise<ConnectorAuthTransition>
-  continue(state: unknown, input: ConnectorAuthContinueInput): Promise<ConnectorAuthTransition>
-}
-
 export interface MusicPlatformSession {
   account(): Promise<ConnectedMusicAccount | null>
   resolve(input: {
@@ -117,7 +53,7 @@ export interface MusicPlatformSession {
 
 export interface MusicPlatform {
   id: string
-  accountAuth?: MusicPlatformAuth
+  fromCookies?(read: SignedIn): unknown | null
   open(account: unknown | null): MusicPlatformSession
 }
 

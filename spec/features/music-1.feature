@@ -4,7 +4,7 @@ Feature: Choose a music catalogue by its capabilities
     Given an administrator chooses a platform and its own network exit
     When they supply any required credentials and search
     Then results retain that instance and the platform's recording identity
-    And the original three platforms retain their login and quality choices
+    And the original three platforms retain their quality choices and sign in through browser sync
 
   @music-1/authorization
   Scenario: Retrieve only a full recording at an offered quality

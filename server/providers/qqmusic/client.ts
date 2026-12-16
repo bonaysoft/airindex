@@ -1,6 +1,5 @@
 import { z } from 'zod'
 import { musicFetch } from '../../network'
-import { decodeCookie, readLoginCookie } from '../music-web-session'
 import {
   type MusicAvailabilityProviderDetails,
   type MusicAvailabilityReason,
@@ -47,35 +46,16 @@ export function qqMusicUnavailable(
   })
 }
 
-type QqMusicClient = 'web' | 'web-login' | 'app'
+type QqMusicClient = 'web' | 'app'
 
 export async function qqMusicCall(
   module: string,
   method: string,
   param: Record<string, unknown>,
   connection: QqMusicConnection,
-  client: Exclude<QqMusicClient, 'web-login'> = 'web',
+  client: QqMusicClient = 'web',
 ): Promise<unknown> {
   return (await requestQqMusic(module, method, param, connection, client)).data
-}
-
-export async function exchangeQqMusicWechatCode(code: string, appId: string) {
-  const { data, headers } = await requestQqMusic(
-    'music.login.LoginServer',
-    'Login',
-    { code, strAppid: appId },
-    qqMusicConnection(null),
-    'web-login',
-  )
-  const cookies = new Map<string, string>()
-  const url = new URL(MUSIC_API)
-  for (const header of headers.getSetCookie()) {
-    const cookie = readLoginCookie(header, url)
-    if (cookie?.value && (cookie.expiresAt === null || cookie.expiresAt > Date.now())) {
-      cookies.set(cookie.name, decodeCookie(cookie.value))
-    }
-  }
-  return { data, cookies }
 }
 
 async function requestQqMusic(
@@ -87,7 +67,7 @@ async function requestQqMusic(
 ) {
   if (account?.expiresAt && account.expiresAt <= Date.now()) throw signedOut()
   const headers = new Headers({
-    'Content-Type': client === 'web-login' ? 'application/x-www-form-urlencoded' : 'application/json',
+    'Content-Type': 'application/json',
     Origin: QQ_MUSIC_ORIGIN,
     Referer: `${QQ_MUSIC_ORIGIN}/`,
   })
@@ -98,7 +78,7 @@ async function requestQqMusic(
       `uin=${uin}; qqmusic_uin=${account.musicId}; qqmusic_key=${account.musicKey}; qm_keyst=${account.musicKey}`,
     )
   }
-  const comm = client === 'app' ? appComm(account) : webComm(account, client === 'web-login')
+  const comm = client === 'app' ? appComm(account) : webComm(account)
   let response: Response
   try {
     response = await musicFetch(MUSIC_API, {
@@ -122,15 +102,15 @@ async function requestQqMusic(
   if (failure === 1000 || failure === -10000) throw signedOut(failure)
   if (failure) throw qqMusicUnavailable('provider_error', 'QQ Music refused the request.', failure)
   if (!req) throw qqMusicUnavailable('malformed_response', 'QQ Music returned an unexpected answer.')
-  return { data: req.data, headers: response.headers }
+  return { data: req.data }
 }
 
-function webComm(account: QqMusicCredentials | null, login: boolean) {
+function webComm(account: QqMusicCredentials | null) {
   return {
     ct: 24,
     cv: 0,
-    tmeLoginType: '1',
-    ...(login ? { tmeAppID: 'qqmusic', platform: 'yqq', g_tk: 5381 } : { format: 'json' }),
+    tmeLoginType: account && !account.musicKey.startsWith('W_X') ? '2' : '1',
+    format: 'json',
     ...(account && { uin: account.musicId, qq: account.musicId, authst: account.musicKey }),
   }
 }

@@ -64,7 +64,8 @@ const source = z.object({
   probeOnConnect: z.boolean().optional(),
   account: z.string().nullish(),
   search: z.boolean(),
-  qr: z.boolean().optional(),
+  browserSync: z.boolean(),
+  sync: z.string().optional(),
 })
 export type Source = z.infer<typeof source>
 const definition = z.object({
@@ -72,7 +73,7 @@ const definition = z.object({
   id: z.string(),
   name: z.string(),
   type: z.enum(['music', 'site']),
-  qr: z.boolean(),
+  browserSync: z.boolean(),
 })
 export type Definition = z.infer<typeof definition>
 const sources = z.object({
@@ -87,7 +88,6 @@ export const testIndexer = (input: {
   exit: string
   account?: unknown
   probe?: string
-  login?: string
 }) => request('/admin/indexer-tests', z.object({ token: z.string() }), 'POST', input)
 export const diagnoseIndexer = (id: string, probe?: string) =>
   request(
@@ -170,53 +170,6 @@ const path = (id: string) => `/admin/sources/${encodeURIComponent(id)}`
 export const disconnect = (id: string) => request(path(id), z.unknown(), 'DELETE')
 export const importSource = (id: string, account: unknown, probe?: string) =>
   request(`${path(id)}/import`, z.unknown(), 'POST', { account, probe })
-const auth = z.discriminatedUnion('status', [
-  z.object({
-    status: z.literal('pending'),
-    state: z.string(),
-    challenge: z.object({
-      type: z.literal('qr'),
-      url: z.string(),
-      format: z.literal('image').optional(),
-      purpose: z.enum(['login', 'verification']),
-      progress: z.enum(['waiting_scan', 'waiting_confirmation']),
-    }),
-  }),
-  z.object({ status: z.literal('connected'), login: z.string().optional() }),
-  z.object({ status: z.literal('expired') }),
-  z.object({ status: z.literal('failed') }),
-])
-export const startAuth = (id: string, signal: AbortSignal, exit?: string) =>
-  exit
-    ? request('/admin/indexer-logins', auth, 'POST', { platform: id, exit }, signal)
-    : request(`${path(id)}/auth`, auth, 'POST', {}, signal)
-function delay(signal: AbortSignal) {
-  return new Promise<void>((resolve, reject) => {
-    signal.throwIfAborted()
-    function cancel() {
-      clearTimeout(timer)
-      reject(signal.reason)
-    }
-    const timer = setTimeout(() => {
-      signal.removeEventListener('abort', cancel)
-      resolve()
-    }, 2500)
-    signal.addEventListener('abort', cancel, { once: true })
-  })
-}
-
-export async function pollAuth(id: string, state: string, signal: AbortSignal, exit?: string) {
-  for (let attempt = 0; ; attempt++) {
-    signal.throwIfAborted()
-    try {
-      if (exit) return await request('/admin/indexer-logins', auth, 'POST', { platform: id, exit, state }, signal)
-      return await request(`${path(id)}/poll`, auth, 'POST', { state }, signal)
-    } catch (error) {
-      if (attempt >= 2 || !(error instanceof RequestError) || ![502, 503, 504].includes(error.status)) throw error
-      await delay(signal)
-    }
-  }
-}
 export const logout = () => request('/auth/logout', z.object({ ok: z.literal(true) }), 'POST')
 
 const exit = z.string().min(1)
@@ -247,3 +200,30 @@ export function checkExit(exit: string) {
     { exit },
   )
 }
+
+const syncs = z.object({
+  endpoint: z.string(),
+  syncs: z.array(
+    z.object({
+      id: z.string(),
+      exit,
+      createdAt: z.string(),
+      syncedAt: z.string().optional(),
+      indexers: z.number(),
+    }),
+  ),
+})
+export type CookieSync = z.infer<typeof syncs>['syncs'][number]
+export const syncsQuery = queryOptions({
+  queryKey: ['cookie-syncs'],
+  queryFn: ({ signal }) => request('/admin/cookie-syncs', syncs, 'GET', undefined, signal),
+})
+export const createSync = (exit: string) =>
+  request(
+    '/admin/cookie-syncs',
+    z.object({ id: z.string(), password: z.string(), endpoint: z.string(), exit: z.string() }),
+    'POST',
+    { exit },
+  )
+export const removeSync = (id: string) =>
+  request(`/admin/cookie-syncs/${encodeURIComponent(id)}`, z.unknown(), 'DELETE')

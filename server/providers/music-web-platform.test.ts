@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { cookieReader } from '../cookies'
 import { kuwoMusicPlatform } from './kuwo'
 import {
   musicWebAudio,
@@ -14,52 +15,25 @@ const KUWO_ACCOUNT = {
   cookies: { userid: '42', websid: 'fake-session' },
   expiresAt: null,
 }
-const QR = '<img src="/connect/qrcode/fake-music-qr">'
-const CONFIRMED = "window.wx_errcode=405;window.wx_code='fake-code';"
-
 afterEach(() => vi.unstubAllGlobals())
 
 describe('Kuwo', () => {
-  it('uses HTTPS on the callback chain and keeps the account session bound to Kuwo', async () => {
-    const fetch = vi.fn<typeof globalThis.fetch>()
-    fetch
-      .mockResolvedValueOnce(new Response(QR))
-      .mockResolvedValueOnce(new Response(CONFIRMED))
-      .mockResolvedValueOnce(
-        new Response(null, {
-          status: 302,
-          headers: {
-            Location: 'http://i.kuwo.cn/US_NEW/kuwo/login_by_weixin_web?code=fake-code',
-            'Set-Cookie': 'JSESSIONID=temporary; Path=/; Secure',
-          },
-        }),
-      )
-      .mockResolvedValueOnce(
-        new Response(null, {
-          headers: [
-            ['Set-Cookie', 'userid=42; Domain=.kuwo.cn; Path=/; Secure'],
-            ['Set-Cookie', 'websid=fake-session; Domain=.kuwo.cn; Path=/; Secure'],
-            ['Set-Cookie', 'username=42; Domain=.kuwo.cn; Path=/; Secure'],
-            ['Set-Cookie', 'uname3=Kuwo%20listener; Domain=.kuwo.cn; Path=/; Secure'],
-            ['Set-Cookie', 'pic3=https%3A%2F%2Fthirdwx.qlogo.cn%2Ftest%2F132; Domain=.kuwo.cn; Path=/; Secure'],
-          ],
-        }),
-      )
-    vi.stubGlobal('fetch', fetch)
-    const auth = kuwoMusicPlatform.accountAuth
-    const result = await auth?.start({ method: 'qr', input: {} })
-    if (result?.status !== 'pending') throw new Error('Expected a pending sign-in.')
-    await expect(auth?.continue(result.state, { action: 'poll', input: {} })).resolves.toEqual({
-      status: 'connected',
-      credentials: { ...KUWO_ACCOUNT, cookies: { ...KUWO_ACCOUNT.cookies, username: '42' } },
-      account: {
-        externalAccountId: '42',
-        displayName: 'Kuwo listener',
-        avatarUrl: 'https://thirdwx.qlogo.cn/test/132',
-      },
+  it('[spec: cookiecloud/auto-enable] reads the browser session shared across kuwo.cn', () => {
+    const read = cookieReader([
+      { name: 'userid', value: '42', domain: '.kuwo.cn' },
+      { name: 'websid', value: 'fake-session', domain: '.kuwo.cn' },
+      { name: 'uname3', value: 'Kuwo%20listener', domain: '.kuwo.cn' },
+      { name: 'Hm_lvt', value: 'analytics', domain: '.kuwo.cn' },
+    ])
+    expect(kuwoMusicPlatform.fromCookies?.(read)).toEqual({
+      ...KUWO_ACCOUNT,
+      cookies: { userid: '42', websid: 'fake-session' },
     })
-    expect(String(fetch.mock.calls[3]?.[0])).toBe('https://i.kuwo.cn/US_NEW/kuwo/login_by_weixin_web?code=fake-code')
-    expect(new Headers(fetch.mock.calls[3]?.[1]?.headers).get('cookie')).toBe('JSESSIONID=temporary')
+    expect(
+      kuwoMusicPlatform.fromCookies?.(cookieReader([{ name: 'userid', value: '42', domain: '.kuwo.cn' }])),
+    ).toBeNull()
+    expect(musicWebAudioUrl('not a URL', ['example.test'])).toBeNull()
+    expect(musicWebAudioUrl('https://example.test.other.test/song.mp3', ['example.test'])).toBeNull()
   })
 
   it('accepts full MP3 audio but skips a shorter file at the same bitrate', async () => {
@@ -153,8 +127,7 @@ describe('Music source web sessions', () => {
         contentLength: 1,
       }
     })
-    const auth = { modes: ['qr' as const], start: vi.fn(), continue: vi.fn() }
-    const platform = musicWebPlatform('example', 'Example', auth, resolveFull)
+    const platform = musicWebPlatform('example', 'Example', () => null, resolveFull)
     const expired = platform.open({ ...KUWO_ACCOUNT, expiresAt: 1 })
     await expect(expired.account()).resolves.toBeNull()
     await expect(expired.resolve({ trackId: 'song-1', quality: 'standard' })).rejects.toMatchObject({

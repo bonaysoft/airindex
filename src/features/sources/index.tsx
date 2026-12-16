@@ -1,108 +1,22 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { ArrowRight, Disc3, Plus, QrCode, Upload } from 'lucide-react'
-import { useCallback, useEffect, useState } from 'react'
+import { ArrowRight, Disc3, Plus } from 'lucide-react'
+import { useCallback, useState } from 'react'
 import {
   type Definition,
   diagnoseIndexer,
   disconnect,
   importSource,
-  pollAuth,
   RequestError,
   removeIndexer,
   type Source,
   saveIndexer,
   sourcesQuery,
-  startAuth,
   testIndexer,
   updateIndexer,
 } from '../../shared/api'
 import { Button, Dialog, Loading, Problem, Status } from '../../shared/ui'
 import { Sites } from './sites'
-
-type Mode = 'import' | 'qr' | 'disconnect'
-type QRState =
-  | { kind: 'loading' }
-  | { kind: 'pending' | 'scanned'; image: string; instruction: string }
-  | { kind: 'expired' }
-  | { kind: 'error'; error: unknown }
-
-function Scan({
-  id,
-  done,
-  retry,
-  exit,
-}: {
-  id: string
-  exit?: string
-  done: (login?: string) => void
-  retry: () => void
-}) {
-  const [scan, setScan] = useState<QRState>({ kind: 'loading' })
-  useEffect(() => {
-    const controller = new AbortController()
-    const signal = controller.signal
-    let timer: number | undefined
-    function fail(error: unknown) {
-      if (!signal.aborted) setScan({ kind: 'error', error })
-    }
-    async function start() {
-      const [initial, qr] = await Promise.all([startAuth(id, signal, exit), import('qrcode')])
-      let image = '',
-        previous = ''
-      async function display(result: typeof initial) {
-        if (signal.aborted) return
-        if (result.status === 'connected') {
-          done(result.login)
-          return
-        }
-        if (result.status === 'expired') {
-          setScan({ kind: 'expired' })
-          return
-        }
-        if (result.status === 'failed') throw new RequestError(400, '验证失败，请重新登录。')
-        const { state, challenge } = result
-        const { url, format, purpose, progress } = challenge
-        if (url !== previous) {
-          if (format === 'image' && !url.startsWith('https://open.weixin.qq.com/connect/qrcode/'))
-            throw new Error('Invalid image')
-          image = format === 'image' ? url : await qr.toDataURL(url, { width: 420, margin: 3 })
-          previous = url
-        }
-        if (signal.aborted) return
-        const instruction =
-          purpose === 'verification'
-            ? '需要再次验证，请重新扫码。'
-            : format === 'image'
-              ? '请用微信扫码登录。'
-              : '请用手机上的音乐应用扫码登录。'
-        setScan({ kind: progress === 'waiting_confirmation' ? 'scanned' : 'pending', image, instruction })
-        timer = window.setTimeout(() => pollAuth(id, state, signal, exit).then(display).catch(fail), 2500)
-      }
-      await display(initial)
-    }
-    setScan({ kind: 'loading' })
-    void start().catch(fail)
-    return () => {
-      controller.abort()
-      window.clearTimeout(timer)
-    }
-  }, [id, done, exit])
-  if (scan.kind === 'loading') return <Loading label="获取二维码…" />
-  if (scan.kind === 'error') return <Problem error={scan.error} retry={retry} />
-  if (scan.kind === 'expired')
-    return (
-      <div className="center">
-        <p>二维码已过期</p>
-        <Button onClick={retry}>刷新二维码</Button>
-      </div>
-    )
-  return (
-    <div className="qr">
-      <img src={scan.image} alt="账号登录二维码" width="210" height="210" />
-      <p aria-live="polite">{scan.kind === 'pending' ? scan.instruction : '已扫码，请在手机上确认登录。'}</p>
-    </div>
-  )
-}
+import { BrowserSync } from './sync'
 
 const trackerLabels = new Map(
   Object.entries({
@@ -189,8 +103,7 @@ function Account({
   close: () => void
   done: () => void
 }) {
-  const [attempt, setAttempt] = useState(0)
-  const [mode, setMode] = useState<Mode>(disconnecting ? 'disconnect' : source.qr ? 'qr' : 'import')
+  const mode = disconnecting ? 'disconnect' : 'import'
   const tracker = source.platform.startsWith('bt:')
   const config = useTrackerFields(source)
   const [probe, setProbe] = useState('Ubuntu')
@@ -229,28 +142,7 @@ function Account({
       ) : (
         <>
           {source.connected && <p>连接成功后将替换「{source.account}」，旧下载链接将失效。</p>}
-          {source.qr && (
-            <div className="switch">
-              <Button
-                aria-pressed={mode === 'qr'}
-                disabled={change.isPending}
-                onClick={() => {
-                  change.reset()
-                  setMode('qr')
-                }}
-              >
-                <QrCode aria-hidden />
-                扫码登录
-              </Button>
-              <Button aria-pressed={mode === 'import'} disabled={change.isPending} onClick={() => setMode('import')}>
-                <Upload aria-hidden />
-                导入账号
-              </Button>
-            </div>
-          )}
-          {mode === 'qr' ? (
-            <Scan key={attempt} retry={() => setAttempt((n) => n + 1)} id={source.id} done={done} />
-          ) : (
+          {
             <form
               onSubmit={(event) => {
                 event.preventDefault()
@@ -294,7 +186,7 @@ function Account({
                 </button>
               </div>
             </form>
-          )}
+          }
         </>
       )}
       {change.error && <Problem error={change.error} />}
@@ -313,9 +205,7 @@ function Setup({
   const [name, setName] = useState(definition.name)
   const [probe, setProbe] = useState(definition.probe ?? 'Ubuntu')
   const [exit, setExit] = useState(exits[0] ?? '')
-  const [mode, setMode] = useState<'public' | 'qr' | 'import'>(definition.required ? 'import' : 'public')
-  const [attempt, setAttempt] = useState(0)
-  const [login, setLogin] = useState<string>()
+  const [mode, setMode] = useState<'public' | 'import'>(definition.required ? 'import' : 'public')
   const [text, setText] = useState('')
   const [credentials, setCredentials] = useState<Record<string, string>>({})
   const tracker = definition.type === 'site' && definition.required
@@ -337,7 +227,6 @@ function Setup({
         platform: definition.id,
         exit,
         account,
-        login,
         probe: definition.type === 'site' ? probe : undefined,
       })
     },
@@ -368,7 +257,6 @@ function Setup({
             value={exit}
             onChange={(e) => {
               reset()
-              setLogin(undefined)
               setExit(e.target.value)
             }}
           >
@@ -407,28 +295,15 @@ function Setup({
               aria-pressed={mode === 'public'}
               onClick={() => {
                 reset()
-                setLogin(undefined)
                 setMode('public')
               }}
             >
               不登录
             </Button>
-            {definition.qr && (
-              <Button
-                aria-pressed={mode === 'qr'}
-                onClick={() => {
-                  reset()
-                  setMode('qr')
-                }}
-              >
-                扫码登录
-              </Button>
-            )}
             <Button
               aria-pressed={mode === 'import'}
               onClick={() => {
                 reset()
-                setLogin(undefined)
                 setMode('import')
               }}
             >
@@ -436,12 +311,6 @@ function Setup({
             </Button>
           </div>
         )}
-        {mode === 'qr' &&
-          (login ? (
-            <Status connected />
-          ) : (
-            <Scan key={attempt} id={definition.id} exit={exit} done={setLogin} retry={() => setAttempt((n) => n + 1)} />
-          ))}
         {tracker && (
           <TrackerFields
             config={config}
@@ -491,7 +360,6 @@ function Setup({
               busy ||
               !name.trim() ||
               (definition.type === 'site' && !probe.trim()) ||
-              (mode === 'qr' && !login) ||
               (mode === 'import' &&
                 (tracker ? config.fields.some((k) => !optionalField(k) && !credentials[k]?.trim()) : !text.trim()))
             }
@@ -516,7 +384,10 @@ function Directory({
   const [q, filter] = useState('')
   const [type, setType] = useState('')
   const items = directory.filter(
-    (d) => (!type || type === d.type) && [d.name, d.id].some((n) => n.toLowerCase().includes(q.trim().toLowerCase())),
+    (d) =>
+      !d.browserSync &&
+      (!type || type === d.type) &&
+      [d.name, d.id].some((n) => n.toLowerCase().includes(q.trim().toLowerCase())),
   )
   if (chosen)
     return (
@@ -530,6 +401,7 @@ function Directory({
     )
   return (
     <Dialog title="添加索引器" close={close}>
+      <p>通过浏览器同步登录的站点会自动添加，这里只列出需要手动配置的站点。</p>
       <div className="fields">
         <input
           type="search"
@@ -582,7 +454,10 @@ function Manage({ source, close, done }: Modal & { source: Source }) {
   return (
     <Dialog title={deleting ? `删除${source.name}？` : '管理索引器'} close={close} busy={change.isPending}>
       {deleting ? (
-        <p>删除后将清除账号，客户端无法再搜索此索引器，已发出的下载链接也将失效。</p>
+        <p>
+          删除后将清除账号，客户端无法再搜索此索引器，已发出的下载链接也将失效。
+          {source.sync && '浏览器下次同步到该站点的登录信息时会重新添加；不想使用请停用。'}
+        </p>
       ) : (
         <fieldset className="fields" disabled={change.isPending}>
           <label>
@@ -593,6 +468,12 @@ function Manage({ source, close, done }: Modal & { source: Source }) {
             启用索引器
             <input type="checkbox" checked={enabled} onChange={(e) => setEnabled(e.target.checked)} />
           </label>
+          {source.browserSync && (
+            <div className="row">
+              <Status connected={source.connected} />
+              <span>{source.sync ? `${source.account ?? '未登录'} · 浏览器同步` : '在浏览器登录并同步后自动接管'}</span>
+            </div>
+          )}
           {source.importable && (
             <>
               <div className="row">
@@ -686,12 +567,13 @@ export function Sources({ selected }: { selected: string | null }) {
           添加索引器
         </Button>
       </header>
+      {data && <BrowserSync exits={data.exits} />}
       {error ? (
         <Problem error={error} retry={refetch} />
       ) : !data ? (
         <Loading />
       ) : !data.sources.length ? (
-        <p className="panel center">还没有索引器，添加后即可搜索。</p>
+        <p className="panel center">还没有索引器。同步浏览器登录或手动添加后即可搜索。</p>
       ) : (
         <ul className="panel sources">
           {data.sources.map((s) => (
@@ -702,11 +584,13 @@ export function Sources({ selected }: { selected: string | null }) {
                 <span>
                   {data.directory.find((d) => d.id === s.platform)?.name ?? s.platform.split(':').at(-1)} ·{' '}
                   {s.exit === 'direct' ? '直连' : s.exit} ·{' '}
-                  {s.platform.startsWith('bt:')
-                    ? s.required
-                      ? s.account || '请重新登录'
-                      : '无需登录'
-                    : s.account || (s.importable ? '未登录' : '无需登录')}
+                  {s.sync
+                    ? `浏览器同步 · ${s.account || '未登录'}`
+                    : s.platform.startsWith('bt:')
+                      ? s.required
+                        ? s.account || '请重新登录'
+                        : '无需登录'
+                      : s.account || (s.importable || s.browserSync ? '未登录' : '无需登录')}
                 </span>
               </div>
               <span className={s.enabled ? 'status live' : 'status'}>

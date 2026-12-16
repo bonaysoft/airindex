@@ -6,11 +6,12 @@ import { admin, auth, client, digest, type Env, random } from './auth'
 import { directOnly } from './cardigann'
 import { lookupSite, trackerDirectory } from './cardigann/registry'
 import { TrackerLoginError } from './cardigann/transport'
+import { cookieCloud, createSync, listSyncs, removeSync } from './cookiecloud'
 import { directory } from './definitions'
 import { AccountMismatch, assertTrackerExit, create, instance, rows, testIndexer, update, view } from './indexers'
 import { allowedTrackerExits, checkExit, exitInput, exits, setExit, TunnelError, withExit } from './network'
 import { MusicResourceUnavailableError } from './providers'
-import { connect, login, loginBody } from './sources'
+import { connect } from './sources'
 import { download, find, index, resolve } from './tracks'
 
 const app = new Hono<Env>()
@@ -72,7 +73,8 @@ app.use('*', async (c, next) => {
   } else if (path === '/api') await client(c)
   await next()
 })
-app.use('*', bodyLimit({ maxSize: 256 * 1024 }))
+const limit = bodyLimit({ maxSize: 256 * 1024 })
+app.use('*', (c, next) => (c.req.path === '/cookiecloud/update' ? next() : limit(c, next)))
 app.get('/health', (c) => c.json({ ok: true }))
 app.route('/auth', auth)
 app.get('/admin/me', (c) => c.json({ name: c.get('name'), endpoint: new URL('/api', c.req.url).href }))
@@ -129,10 +131,6 @@ app.get('/admin/sources', async (c) => {
     exits: exits(c),
   })
 })
-app.post('/admin/indexer-logins', async (c) => {
-  const input = loginBody.extend({ platform: z.string(), exit: exitInput.shape.exit }).parse(await c.req.json())
-  return c.json(await withExit(c, input.exit, () => login(c, input.platform, input.platform, input, true)))
-})
 app.post('/admin/indexer-tests', async (c) => c.json(await testIndexer(c)))
 app.post('/admin/indexers', async (c) => {
   const result = await create(c)
@@ -168,13 +166,17 @@ app.post('/admin/sources/:id/import', async (c) => {
     account: await withExit(c, row.exit_name, () => connect(c, row.id, row.platform, account), row.revision),
   })
 })
-for (const action of ['auth', 'poll']) {
-  app.post(`/admin/sources/:id/${action}`, async (c) => {
-    const row = await instance(c, c.req.param('id'))
-    const input = (action === 'poll' ? loginBody.required({ state: true }) : loginBody).parse(await c.req.json())
-    return c.json(await withExit(c, row.exit_name, () => login(c, row.id, row.platform, input), row.revision))
-  })
-}
+app.get('/admin/cookie-syncs', async (c) => c.json(await listSyncs(c)))
+app.post('/admin/cookie-syncs', async (c) => {
+  const result = await createSync(c)
+  c.header('Location', `/admin/cookie-syncs/${result.id}`)
+  return c.json(result, 201)
+})
+app.delete('/admin/cookie-syncs/:id', async (c) => {
+  await removeSync(c, c.req.param('id'))
+  return c.body(null, 204)
+})
+app.route('/cookiecloud', cookieCloud)
 app.get('/api', index)
 app.get('/dl/:token', download)
 app.post('/dl/:token', async (c) => {

@@ -29,7 +29,7 @@ export const directory = [...definitions.values()].map((d) => ({
   ...(d.type === 'music'
     ? { importable: d.importable, fields: d.fields, required: d.required, qualities: d.qualities }
     : {}),
-  qr: d.type === 'music' && !!d.platform.accountAuth?.modes.includes('qr'),
+  browserSync: d.type === 'music' && !!d.platform.fromCookies,
 }))
 export function music(id: string) {
   const definition = definitions.get(id)

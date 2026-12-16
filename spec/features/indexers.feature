@@ -2,8 +2,8 @@ Feature: Manage saved indexers
   @indexers/add
   Scenario: Start with an empty catalogue
     Given a new installation with no indexers
-    When an administrator filters the directory by name or type and chooses a platform
-    Then they can name it, select an exit, optionally sign in, test and save it across reloads
+    When an administrator filters the directory by name or type and chooses a platform that cannot sign in through browser sync
+    Then they can name it, select an exit, optionally supply its key or token, test and save it across reloads
     And no search runs before configuration and neither cancellation nor a failed test creates an indexer
 
   @indexers/search

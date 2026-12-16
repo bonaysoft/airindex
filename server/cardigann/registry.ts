@@ -4,6 +4,9 @@ import { allowedTrackerExits } from '../network'
 import type { Rule } from './rules'
 
 const platforms = new Map<string, Rule>(Object.entries(rules) as unknown as [string, Rule][])
+export function sites() {
+  return [...platforms]
+}
 export function lookupSite(id: string) {
   return platforms.get(id)
 }

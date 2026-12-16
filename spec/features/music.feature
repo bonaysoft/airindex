@@ -8,7 +8,7 @@ Feature: Find music and retrieve an authorized full recording
   @music/connect
   Scenario: Connect a provider
     Given an authorized administrator
-    When they connect a supported account or import a previous connection
+    When a provider account arrives through browser sync or a provider key is supplied
     Then its connection state is visible without exposing credentials
 
   @music/search
@@ -53,12 +53,6 @@ Feature: Find music and retrieve an authorized full recording
     When they search the catalogue and inspect a source
     Then they can download a result and configure the client connection
 
-  @music/reconnect
-  Scenario: Continue a QR session after an intermittent upstream error
-    Given a listener is waiting for scan confirmation
-    When a transient upstream failure interrupts polling
-    Then the same QR session can continue within a bounded number of attempts
-
   @music/selection
   Scenario: Resolve a recording at the selected quality
     Given a listener has found a recording
@@ -71,6 +65,6 @@ Feature: Find music and retrieve an authorized full recording
     When the administrator tests that exit and assigns it to an audio source
     Then the provider's login, search, authorization, file checks and download use that exit
     And simultaneous searches of other providers keep their own routes
-    And replacing a login preserves the chosen network
+    And a refreshed sign-in preserves the chosen network
     And a missing or failed tunnel never falls back to a direct connection
     And only the administrator can change routing or probe a configured exit

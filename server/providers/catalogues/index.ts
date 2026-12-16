@@ -29,6 +29,14 @@ function adapter(c: Catalogue) {
   }
   const platform: MusicPlatform = {
     id: c.id,
+    ...(c.credentials?.join() === 'cookie' && {
+      fromCookies(read) {
+        const cookie = Object.entries(read(c.host))
+          .map(([name, value]) => `${name}=${value}`)
+          .join('; ')
+        return cookie ? { cookie } : null
+      },
+    }),
     open(account) {
       return {
         async account() {
