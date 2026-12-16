@@ -122,7 +122,15 @@ describe('Netease profile playlists', () => {
 
 describe('Netease music search', () => {
   const song = { id: 186016, name: '晴天', ar: [{ name: '周杰伦' }], al: { name: '叶惠美' }, dt: 269000 }
-  const track = { id: '186016', title: '晴天', artists: ['周杰伦'], album: '叶惠美', durationMs: 269000 }
+  const track = {
+    id: '186016',
+    title: '晴天',
+    artists: ['周杰伦'],
+    album: '叶惠美',
+    durationMs: 269000,
+    coverUrl: null,
+    release: null,
+  }
   it('uses a bounded keyword query and only returns identified tracks', async () => {
     eapi.mockResolvedValueOnce({ body: { code: 200, result: { songs: [{ name: 'missing id' }, song] } }, cookies: [] })
     expect(await search(['MUSIC_U=test'], ' 晴天 ')).toEqual([track])

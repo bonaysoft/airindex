@@ -1,4 +1,4 @@
-import type { MusicPlatform, MusicPlatformSession } from '../ports'
+import type { ImportedMusicTrack, MusicPlatform, MusicPlatformSession } from '../ports'
 import { neteaseAuth, readAccount } from './auth'
 import {
   eapiRequest,
@@ -49,6 +49,8 @@ export interface SearchTrack {
   artists: string[]
   album?: string
   durationMs?: number
+  coverUrl: string | null
+  release: ImportedMusicTrack['release']
 }
 
 export async function search(account: unknown, query: string): Promise<SearchTrack[]> {
@@ -86,6 +88,8 @@ export async function search(account: unknown, query: string): Promise<SearchTra
         artists: track.artists,
         album: song.al?.name || undefined,
         durationMs: track.durationMs ?? undefined,
+        coverUrl: track.coverUrl,
+        release: track.release,
       },
     ]
   })

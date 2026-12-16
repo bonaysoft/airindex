@@ -16,12 +16,14 @@ Feature: Find music and retrieve an authorized full recording
     Given a configured music source
     When a client searches by title or known source track
     Then it receives Torznab results with stable identities and audio enclosures
+    And each recording is offered once per quality as an HTTP release whose title names its format
 
   @music/retrieve
   Scenario: Retrieve music
     Given an available full track
     When a client follows its signed download link
     Then it receives the authorized audio without provider credentials
+    And the file carries the recording's title, artists, album, position and cover in its tags
     And invalid grants and preview-only tracks are refused
 
   @music/library

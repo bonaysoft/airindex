@@ -70,15 +70,35 @@ test('[spec: music/search] emit an escaped title and stable id', async () => {
   expect(feed).toContain('netease:track:42')
   expect(feed).toContain('audio/mpeg')
 })
+test('[spec: music/search] offer each quality as an HTTP release named by its format', async () => {
+  const feed = await (await call('/api?t=music&q=Song')).text()
+  const titles = [...feed.matchAll(/<title>([^<]+)<\/title>/g)].map((m) => m[1]).slice(1)
+  expect(titles).toEqual([
+    'Me - Song &amp; &lt;test&gt; [FLAC]',
+    'Me - Song &amp; &lt;test&gt; [MP3 320]',
+    'Me - Song &amp; &lt;test&gt; [MP3]',
+  ])
+  expect(feed).toContain('netease:track:42:lossless')
+  expect(feed).toContain('audio/flac')
+  expect(feed.match(/name="protocol" value="http"/g)).toHaveLength(3)
+  const only = await (await call('/api?t=music&q=Song&quality=exhigh')).text()
+  expect(only.match(/<item>/g)).toHaveLength(1)
+  expect((await call('/api?t=music&q=Song&quality=hires')).status).toBe(400)
+})
 test('[spec: music/retrieve] stream authorized audio and refuse tampering', async () => {
   const feed = await (await call('/api?t=music&q=Song')).text()
   const url = new URL(feed.match(/enclosure url="([^"]+)"/)?.[1] ?? '')
   expect((await call(`${url.pathname}x`)).status).toBe(401)
+  const recording = new Uint8Array(1024).fill(0x55)
+  recording.set([0xff, 0xfb, 0x90, 0x64])
   const upstream = vi
     .spyOn(globalThis, 'fetch')
-    .mockResolvedValue(new Response('audio', { headers: { 'Content-Type': 'audio/mpeg' } }))
+    .mockImplementation(async () => new Response(recording, { headers: { 'Content-Type': 'audio/mpeg' } }))
   try {
-    expect(await (await call(url.pathname, undefined, '')).text()).toBe('audio')
+    const file = new Uint8Array(await (await call(url.pathname, undefined, '')).arrayBuffer())
+    expect(new TextDecoder().decode(file.slice(0, 3))).toBe('ID3')
+    expect(new TextDecoder().decode(file)).toContain('Song & <test>')
+    expect(file.slice(-recording.length)).toEqual(recording)
     await call('/v1/netease/import', { account: ['secret'] })
     expect((await call(url.pathname)).status).toBe(410)
   } finally {
