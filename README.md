@@ -57,7 +57,7 @@ These are observations from a local D1 installation, not preview or production c
 Migu, Qianqian and 5sing serve full recordings without an account, but only to a mainland China network. Give each of these instances a network exit in mainland China. From elsewhere their searches return nothing or their files are refused. Each source checks the file again at download time.
 
 - **Migu** lists recordings that have its 128 kbps MP3. The file must match the song's length.
-- **Qianqian** lists only songs that are not member-only, in 320 kbps MP3. The file must match the size Qianqian reports.
+- **Qianqian** lists only songs that are not member-only, in 320 kbps MP3. The file must match the size Qianqian reports and the song's length.
 - **5sing** lists original songs, covers and accompaniments with the best MP3 the singer uploaded. Its search is plain HTTP, so an exit allows plain HTTP for that host alone. Song files use HTTPS.
 
 Kugou and Bodian are not offered. Kugou releases mainstream songs only to VIP accounts. Bodian finds nothing without its app's account. Neither path could be verified.

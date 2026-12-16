@@ -96,6 +96,7 @@ it('[spec: music-1/mainland] Qianqian offers only songs released in full and che
     path: 'https://audio04.dmhmusic.com/song.mp3?xcode=x',
     format: 'mp3',
     size: 11_984_884,
+    rate: 320,
   }
   const fetch = serve({
     'music.91q.com/v1/search': () =>
@@ -123,7 +124,11 @@ it('[spec: music-1/mainland] Qianqian offers only songs released in full and che
   const query = new URL(String(fetch.mock.calls[0][0])).searchParams
   expect(query.get('appid')).toBe('16073360')
   expect(query.get('sign')).toMatch(/^[0-9a-f]{32}$/)
-  await expect(resolve(qianqianMusicPlatform, 'T42')).resolves.toMatchObject({ contentLength: 11_984_884 })
+  const full = (durationMs: number | null) =>
+    qianqianMusicPlatform.open(null).resolve({ trackId: 'T42', quality: 'standard', durationMs })
+  await expect(full(299_000)).resolves.toMatchObject({ contentLength: 11_984_884 })
+  await expect(full(30_000)).rejects.toMatchObject({ availability: { reason: 'trial_only' } })
+  await expect(full(null)).rejects.toMatchObject({ availability: { reason: 'trial_only' } })
   link = { ...link, size: 1 }
   await expect(resolve(qianqianMusicPlatform, 'T42')).rejects.toMatchObject({ availability: { reason: 'trial_only' } })
   link = { TSID: 'T42', trail_audio_info: { path: 'https://audio04.dmhmusic.com/trial.mp3' } }

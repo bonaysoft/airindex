@@ -170,18 +170,18 @@ export function musicWebPlatform(
 export function anonymousMusicPlatform(
   id: string,
   title: string,
-  resolveFull: (trackId: string) => Promise<ResolvedMusicResource>,
+  resolveFull: (trackId: string, durationMs?: number | null) => Promise<ResolvedMusicResource>,
 ): MusicPlatform {
   return {
     id,
     open() {
       return {
         account: async () => null,
-        async resolve({ trackId, quality }) {
+        async resolve({ trackId, quality, durationMs }) {
           if (quality !== 'standard') {
             throw webMusicUnavailable('provider_unavailable', `${title} does not offer this download quality.`)
           }
-          return resolveFull(trackId)
+          return resolveFull(trackId, durationMs)
         },
       }
     },

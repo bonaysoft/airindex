@@ -31,6 +31,7 @@ const link = z.object({
       path: z.string().optional(),
       format: z.string().optional(),
       size: z.number().int().positive().optional(),
+      rate: z.number().int().positive().optional(),
     })
     .optional(),
 })
@@ -76,18 +77,23 @@ export async function searchQianqian(_account: unknown, q: string): Promise<Sear
   return tracks
 }
 
-async function resolveQianqian(trackId: string) {
+async function resolveQianqian(trackId: string, durationMs?: number | null) {
   if (!tsid.safeParse(trackId).success)
     throw webMusicUnavailable('provider_unavailable', 'The Qianqian track ID is invalid.')
   const answer = link.safeParse(await call('/v1/song/tracklink', { TSID: trackId, rate: '320' }))
   if (!answer.success) throw webMusicUnavailable('malformed_response', 'Qianqian returned an unexpected audio answer.')
   const data = answer.data.data
   const file = data?.path && musicWebAudioUrl(data.path, ['dmhmusic.com'])
-  if (!data || data.TSID !== trackId || data.format !== 'mp3' || !data.size || !file) {
+  if (!data || data.TSID !== trackId || data.format !== 'mp3' || !data.size || !data.rate || !durationMs || !file) {
     throw webMusicUnavailable('trial_only', 'Qianqian did not provide the complete song.')
   }
-  const size = data.size
-  return musicWebAudio(file, NAME, API, (length) => length === size)
+  const { size, rate } = data
+  return musicWebAudio(
+    file,
+    NAME,
+    API,
+    (length) => length === size && Math.abs((length * 8) / (rate * 1000) - durationMs / 1000) <= 3,
+  )
 }
 
 export const qianqianMusicPlatform = anonymousMusicPlatform('qianqian', NAME, resolveQianqian)
