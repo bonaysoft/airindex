@@ -87,6 +87,8 @@ export async function matches(c: C) {
   const tunnelFailures: string[] = []
   const lists = pages.map((page, i) => {
     if (page.status === 'fulfilled') return page.value.filter((hit) => video.matches(hit.track.title))
+    if (!active[i].platform.startsWith('bt:'))
+      console.warn(JSON.stringify({ event: 'music_search_failed', source: active[i].id, error: String(page.reason) }))
     if (page.reason instanceof TunnelError) tunnelFailures.push(active[i].id)
     if (page.reason instanceof TrackerLoginError) expired.push(active[i].id)
     failed.push(active[i].id)
