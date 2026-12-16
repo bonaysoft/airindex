@@ -94,3 +94,17 @@ test('[spec: music/admin] issue API access without granting account import', asy
   expect((await call('/admin/search?q=music', undefined, '', cookie)).status).toBe(200)
   expect(await (await call('/admin/keys', undefined, '', cookie)).text()).toContain(key.slice(0, 10))
 })
+
+test('[spec: music/admin] start PKCE with Workers-compatible redirect handling', async () => {
+  const fetcher = vi
+    .spyOn(globalThis, 'fetch')
+    .mockResolvedValue(Response.json({ issuer: origin, authorization_endpoint: origin + '/authorize' }))
+  try {
+    const response = await call('/auth/login')
+    expect(response.status).toBe(302)
+    expect(response.headers.get('location')).toContain('code_challenge_method=S256')
+    expect(fetcher).toHaveBeenCalledWith(origin + '/.well-known/openid-configuration', { redirect: 'manual' })
+  } finally {
+    fetcher.mockRestore()
+  }
+})

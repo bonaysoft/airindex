@@ -76,7 +76,9 @@ const session = '__Host-index'
 const pending = '__Host-pkce'
 async function discovery(c: C) {
   const issuer = c.env.OIDC_ISSUER
-  const meta = await (await fetch(`${issuer}/.well-known/openid-configuration`, { redirect: 'error' })).json<{
+  const response = await fetch(`${issuer}/.well-known/openid-configuration`, { redirect: 'manual' })
+  if (!response.ok) throw new HTTPException(502)
+  const meta = await response.json<{
     issuer: string
     authorization_endpoint: string
     token_endpoint: string
@@ -115,7 +117,7 @@ auth.get('/callback', async (c) => {
   const meta = await discovery(c)
   const r = await fetch(meta.token_endpoint, {
     method: 'POST',
-    redirect: 'error',
+    redirect: 'manual',
     body: new URLSearchParams({
       grant_type: 'authorization_code',
       code,

@@ -36,7 +36,7 @@ export async function download(c: C) {
   const headers = new Headers(r.headers)
   const range = c.req.header('Range')
   if (range) headers.set('Range', range)
-  const audio = await fetch(r.url, { headers, method: c.req.method, redirect: 'error' })
+  const audio = await fetch(r.url, { headers, method: c.req.method, redirect: 'manual' })
   if (!audio.ok) {
     await audio.body?.cancel()
     throw new HTTPException(audio.status === 416 ? 416 : 502)
