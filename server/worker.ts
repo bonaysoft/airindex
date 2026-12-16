@@ -34,10 +34,11 @@ app.onError((e, c) => {
         : e instanceof z.ZodError || e instanceof SyntaxError
           ? 400
           : 502
+  const music = c.req.path.startsWith('/dl/') && !c.req.path.startsWith('/dl/bt.')
   if (e instanceof MusicResourceUnavailableError)
-    console.warn(JSON.stringify({ event: 'music_unavailable', path: c.req.path.slice(0, 4), ...e.availability }))
-  else if (status >= 500)
-    console.error(JSON.stringify({ event: 'request_failed', status, error: String(e), cause: String(e.cause ?? '') }))
+    console.warn(JSON.stringify({ event: 'music_unavailable', ...e.availability }))
+  else if (music && status >= 500)
+    console.warn(JSON.stringify({ event: 'music_failed', status, error: String(e), cause: String(e.cause ?? '') }))
   if (status === 401) c.header('WWW-Authenticate', 'Bearer')
   const title =
     (
