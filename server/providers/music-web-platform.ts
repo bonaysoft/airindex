@@ -4,7 +4,6 @@ import { type MusicWebCredentials, musicWebCredentials, sessionCookies, webAccou
 import {
   type MusicAvailabilityReason,
   type MusicPlatform,
-  type MusicPlatformAuth,
   type MusicPlatformSession,
   MusicResourceUnavailableError,
   type ResolvedMusicResource,
@@ -129,13 +128,13 @@ export function musicWebAudioUrl(value: string, allowedDomains: readonly string[
 export function musicWebPlatform(
   id: string,
   title: string,
-  accountAuth: MusicPlatformAuth,
+  fromCookies: NonNullable<MusicPlatform['fromCookies']>,
   resolveFull: WebResolve,
   readAccount = webAccount,
 ): MusicPlatform {
   return {
     id,
-    accountAuth,
+    fromCookies,
     open(value) {
       const credentials = musicWebCredentials.safeParse(value).data ?? null
       const resolve: MusicPlatformSession['resolve'] = async ({ trackId, quality, durationMs }) => {

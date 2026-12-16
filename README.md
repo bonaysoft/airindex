@@ -72,9 +72,13 @@ These are observations from a local D1 installation, not preview or production c
 
 For each successful download the local Worker returned HTTP 200 through the signed file route. The complete response length matched Content-Length and music-metadata parsed the codec and duration. Fixture tests cover all 28 catalogue shapes and isolated exits. They do not establish live access for blocked rows.
 
+## Browser sync
+
+Sites that hold a browser session sign in through [CookieCloud](https://github.com/easychen/CookieCloud) instead of the console. In Indexers, create a sync key and choose its network exit. Enter the endpoint, the key's UUID and its password in the CookieCloud extension, then sign in to the sites in that browser. Each sync checks every supported session on the key's exit and enables an indexer for each site that passes. NetEase, QQ Music, Kuwo, Soda, Free Music Archive and private trackers with cookie or form sign-in sync this way. Air Index never refreshes these sessions, so keep the browser signed in and syncing. The endpoint follows the extension's own protocol and is not part of the [index protocol](docs/index-protocol.json). The design is recorded in [ADR 0008](docs/adr/0008-browser-sync-sign-in.md).
+
 ## Network exits
 
-默认情况下，音源通过 Direct 使用 Cloudflare Worker 的直连网络。也可以为不同音源分配不同的 Cloudflare Tunnel。网络选择和登录状态分开保存，重新扫码不会覆盖出口。
+默认情况下，音源通过 Direct 使用 Cloudflare Worker 的直连网络。也可以为不同音源分配不同的 Cloudflare Tunnel。网络选择和登录状态分开保存，浏览器同步更新登录不会覆盖出口。
 
 ### 连接自己的网络
 
@@ -96,7 +100,7 @@ pnpm run deploy
 
 进入控制台「网络出口」，测试 Direct 和隧道。测试通过固定的 Cloudflare trace 地址读取地区和节点，不保存 IP。然后为音源选择出口并保存。用一次真实搜索和一次授权下载确认音源可用。地区和节点只说明测试请求的路径，不能保证曲目有授权。
 
-同一音源的服务端登录请求、搜索、文件授权、音频完整性检查和音频下载使用同一出口。用户设备上的扫码操作仍然经过设备自己的网络。切换出口后请重新搜索，正在登录时请重新获取二维码。既有下载链接不会被重定向到另一个网络。
+同一音源的登录验证、搜索、文件授权、音频完整性检查和音频下载使用同一出口。浏览器里的登录经过浏览器自己的网络，会把会话绑定到 IP 的站点需要让同步密钥使用同一网络的隧道。切换出口后请重新搜索。既有下载链接不会被重定向到另一个网络。
 
 若隧道离线或绑定消失，受影响的请求会失败，其他音源可以继续搜索。需要恢复直连时，请在控制台明确选择 Direct 并保存。删除或更换一条隧道前，先将使用它的音源切换到其他出口。请为新隧道使用新别名。
 

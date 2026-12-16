@@ -7,7 +7,7 @@ import {
   webMusicUnavailable,
 } from '../music-web-platform'
 import type { MusicWebCredentials } from '../music-web-session'
-import { kuwoAuth } from './auth'
+import { kuwoFromCookies } from './auth'
 import { API, NAME, ORIGIN, readKuwoTrack } from './catalogue'
 
 const MPEG1_LAYER3_RATES = [0, 32, 40, 48, 56, 64, 80, 96, 112, 128, 160, 192, 224, 256, 320, 0]
@@ -64,4 +64,4 @@ function mpegFrameAt(sample: Uint8Array, offset: number) {
   return { bitrate, size: Math.floor((144 * bitrate) / rate) + ((flags >> 1) & 1) }
 }
 
-export const kuwoMusicPlatform = musicWebPlatform('kuwo', NAME, kuwoAuth, resolveKuwo)
+export const kuwoMusicPlatform = musicWebPlatform('kuwo', NAME, kuwoFromCookies, resolveKuwo)

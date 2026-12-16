@@ -2,8 +2,8 @@ Feature: Search private trackers with an authorized account
   @private-trackers/login
   Scenario: Save only a verified private session
     Given a form tracker and a Cookie tracker from the upstream directory
-    When the administrator supplies the required fields and tests an authorized release
-    Then only a successful login and search allow saving an encrypted session
+    When their sessions arrive through browser sync
+    Then only a session that passes the site's own check is saved, encrypted
     And an expired session asks the administrator to sign in again
 
   @private-trackers/collect

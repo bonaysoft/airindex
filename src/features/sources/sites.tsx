@@ -55,7 +55,7 @@ export function Sites({
       )}
       <small role="status">
         {sites.length
-          ? `${sites.length} 个站点 · ${sites.filter((g) => g.some(ready)).length} 个可添加`
+          ? `${sites.length} 个站点 · ${sites.filter((g) => g.some((i) => ready(i) && !i.browserSync)).length} 个可手动添加 · ${sites.filter((g) => g.some((i) => ready(i) && i.browserSync)).length} 个通过浏览器同步`
           : '没有匹配的站点。'}
       </small>
       {sites.slice(0, limit).map((group) => {
@@ -77,7 +77,8 @@ export function Sites({
                   {item.diagnostic && ` · ${item.diagnostic}`}
                 </small>
                 {item.route && !ready(item) && <small>请在 TRACKER_ROUTES 为 {item.id} 指定可信隧道。</small>}
-                {ready(item) && (
+                {ready(item) && item.browserSync && <small>在浏览器登录并同步后自动添加</small>}
+                {ready(item) && !item.browserSync && (
                   <Button
                     onClick={() =>
                       choose({
@@ -88,7 +89,7 @@ export function Sites({
                         allowedExits: item.route ? routes[platformId(item)] : undefined,
                         name: item.name,
                         type: 'site',
-                        qr: false,
+                        browserSync: false,
                         importable: false,
                         auth: item.auth,
                         required: !!item.auth,

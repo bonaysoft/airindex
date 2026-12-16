@@ -1,16 +1,49 @@
 import { type Approval, performAction } from './actions'
-import { site } from './registry'
+import { site, sites } from './registry'
 import { upstreamDeliver, upstreamSearch } from './upstream'
 
 export { directOnly, site } from './registry'
 
 import { digest } from '../auth'
+import type { SignedIn } from '../cookies'
 import { extract, filter, type Reader, readers } from './fields'
-import { type Rule, render, type Vars } from './rules'
+import { browserSignIn, type Rule, render, type Vars } from './rules'
 import { session } from './session'
 import { validateTorrent } from './torrent'
 import { decode, encode, magnet, request, target } from './transport'
 
+function preference(id: string) {
+  const [, source, version, site] = id.split(':')
+  return [site, source, -Number(version)] as const
+}
+let signInSites: [string, Rule][] | undefined
+export function browserSites() {
+  if (signInSites) return signInSites
+  const hosts = new Set<string>()
+  signInSites = []
+  const ordered = sites()
+    .filter(([, rule]) => browserSignIn(rule))
+    .sort(([a], [b]) => {
+      const [x, y] = [preference(a), preference(b)]
+      return x[0] < y[0] ? -1 : x[0] > y[0] ? 1 : x[1] < y[1] ? -1 : x[1] > y[1] ? 1 : x[2] - y[2]
+    })
+  for (const [id, rule] of ordered) {
+    const host = new URL(rule.base).hostname
+    if (hosts.has(host)) continue
+    hosts.add(host)
+    signInSites.push([id, rule])
+  }
+  return signInSites
+}
+const cookieName = /^[\w.-]+$/
+const cookieValue = /^[!-:<-~]+$/
+export function browserCookie(rule: Rule, read: SignedIn) {
+  const pairs = Object.entries(read(new URL(rule.base).hostname)).filter(
+    ([name, value]) => cookieName.test(name) && cookieValue.test(value),
+  )
+  const header = pairs.map(([name, value]) => `${name}=${value}`).join('; ')
+  return pairs.length && pairs.length <= 64 && header.length <= 8192 ? header : null
+}
 export function accepts(categories: number[], id: number) {
   return !categories.length || categories.includes(id) || categories.includes(Math.floor(id / 1000) * 1000)
 }
