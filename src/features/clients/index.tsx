@@ -45,7 +45,7 @@ export function Clients({ endpoint }: { endpoint: string }) {
       <h1>客户端</h1>
       <section className="panel block">
         <h2>Torznab 地址</h2>
-        <p>在客户端添加 Torznab 索引器，填入下方地址和独立密钥，选择 HTTP 下载。</p>
+        <p>在客户端添加 Torznab 索引器，填入下方地址和独立密钥。音频使用 HTTP 下载，种子和磁力链接用 BT 客户端打开。</p>
         <CopyField label="索引器地址" value={endpoint} />
       </section>
       <section>

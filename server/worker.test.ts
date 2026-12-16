@@ -972,3 +972,128 @@ test('[spec: private-trackers/privacy] omit secrets from output and reject forei
     log.mockRestore()
   }
 })
+
+test('[spec: torznab/capabilities] preserve exact selection of original music instance IDs', async () => {
+  const caps = await (await call('/api?t=caps&indexer=netease')).text()
+  expect(caps).toContain('<music-search available="yes"')
+  const feed = await (await call('/api?t=music&q=Song&indexer=netease')).text()
+  expect(feed).toContain('netease:track:42')
+  expect(provider.qq).not.toHaveBeenCalled()
+})
+
+test('[spec: torznab/capabilities] advertise enabled categories per instance', async () => {
+  const { cookie, key, save, upstream } = await trackers()
+  const caps = async (query = '') => (await call('/api?t=caps' + query, undefined, key)).text()
+  try {
+    expect(await caps()).toContain('<search available="no"')
+    const id = await save(linux)
+    const other = await save(archive)
+    await add(cookie, 'Music')
+    const all = await caps()
+    expect(all).toContain('<music-search available="yes"')
+    expect(all).toContain('<movie-search available="yes"')
+    expect(all).toContain('season,ep')
+    const only = await caps('&indexer=' + id)
+    expect(only).toContain('id="4020"')
+    expect(only).not.toMatch(/season|quality|Movies/)
+    await change(cookie, other, false)
+    expect(await caps()).toContain('<tv-search available="no"')
+  } finally {
+    upstream.mockRestore()
+  }
+})
+
+test('[spec: torznab/filter] filter before pagination and skip incompatible instances', async () => {
+  const { cookie, key, save, upstream } = await trackers()
+  try {
+    await save(linux)
+    const id = await save(archive)
+    await add(cookie, 'Music')
+    upstream
+      .mockClear()
+      .mockImplementation(async () =>
+        Response.json({
+          response: {
+            docs: [
+              'Show S01E03',
+              'Show S02E03 720p',
+              'Show 2x03 1080p',
+              'Other S02E03',
+              'Show 2025',
+              'Show S02E04',
+            ].map((title, i) => ({ ...docs.response.docs[0], identifier: 'item' + i, title })),
+          },
+        }),
+      )
+    const get = async (query: string) => (await call('/api?t=' + query, undefined, key)).text()
+    provider.qq.mockClear()
+    const page = 'tvsearch&q=Show&season=2&ep=03&limit=1&cat=2000,5000'
+    expect(await get(page)).toContain('720p')
+    expect(upstream).toHaveBeenCalledTimes(1)
+    expect(provider.qq).not.toHaveBeenCalled()
+    const next = await get(page + '&offset=1&indexer=' + id)
+    expect(next).toContain('1080p')
+    expect(next).toContain('offset="1" total="2"')
+    expect(await get('movie&q=Show')).toContain('Show 2025')
+    expect(await get('movie&q=Show')).not.toContain('S02E03')
+    expect(await get('movie&q=Show&cat=5000')).not.toContain('<item>')
+    expect((await call('/api?t=tvsearch&q=Show&season=-1', undefined, key)).status).toBe(400)
+  } finally {
+    upstream.mockRestore()
+  }
+})
+
+test('[spec: torznab/delivery] one query delivers a public magnet and a private torrent separately from music', async () => {
+  const { cookie, key, save } = await privateSetup()
+  await save('home')
+  const upstream = vi.spyOn(globalThis, 'fetch').mockImplementation(async () => new Response(html))
+  try {
+    const proof = await call('/admin/indexer-tests', { platform: linux, name: 'Linux', exit: 'direct' }, '', cookie)
+    expect((await call('/admin/indexers', await proof.json(), '', cookie)).status).toBe(201)
+    await add(cookie, 'Music')
+    const feed = await (await call('/api?t=search&q=Ubuntu', undefined, key)).text()
+    expect(feed).not.toMatch(/controlled-|passkey/)
+    for (const kind of ['magnet', 'torrent']) {
+      const item = feed.split('<item>').find((v) => v.includes('name="delivery" value="' + kind + '"'))!
+      const path = new URL(/<link>([^<]+)/.exec(item)![1]).pathname
+      const result = await call(path)
+      if (kind === 'magnet') expect(result.headers.get('location')).toContain(hash)
+      else expect(await result.text()).toBe(torrent)
+    }
+    const audio = await (await call('/api?t=music&q=Song', undefined, key)).text()
+    expect(audio).toContain('audio/mpeg')
+    expect(audio).not.toContain('bittorrent')
+  } finally {
+    upstream.mockRestore()
+  }
+})
+
+test('[spec: torznab/diagnostics] isolate timeouts and reject a revoked key', async () => {
+  const { cookie, key, save, upstream } = await trackers()
+  try {
+    const id = await save(linux)
+    const other = await save(archive)
+    const timeout = new DOMException('Timed out', 'TimeoutError')
+    upstream.mockImplementation(async (input) => {
+      if (String(input).includes('linuxtracker.org'))
+        return new Response(html.replace('>Ubuntu</a>', '>Ubuntu 1080p</a>'))
+      throw timeout
+    })
+    const result = await call('/admin/search?q=Ubuntu', undefined, '', cookie)
+    expect(await result.json()).toMatchObject({
+      failed: [other],
+      items: [{ source: id, resolution: '1080p', size: 2097152, seeders: 3, delivery: 'magnet' }],
+    })
+    upstream.mockRejectedValue(timeout)
+    expect((await call('/api?t=search&q=Ubuntu', undefined, key)).status).toBe(502)
+    const deleted = await app.request(
+      origin + '/admin/keys/' + key.slice(0, 10),
+      { method: 'DELETE', headers: { Origin: origin, Cookie: cookie } },
+      env,
+    )
+    expect(deleted.status).toBe(200)
+    expect((await call('/api?t=caps', undefined, key)).status).toBe(401)
+  } finally {
+    upstream.mockRestore()
+  }
+})

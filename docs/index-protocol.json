@@ -12,7 +12,7 @@
         "tags": [
           "Torznab"
         ],
-        "description": "t=caps advertises capabilities. Use t=music or t=search with q or a combination of artist, album and track (1–160 characters). source filters by platform or UUID. indexer selects an exact saved ID. t=search includes public and authenticated private trackers. Private results omit upstream URLs and magnets. Sign in again on the indexer if its session expires. cat accepts comma-separated Torznab category IDs. Torrent items carry available details, date, byte size, categories, seeders, leechers and magneturl. t=music returns recordings at the requested quality. Follow enclosure.url to download. A partial response names failed catalogues in X-Failed-Sources.",
+        "description": "t=caps advertises enabled capabilities by instance. t=movie and t=tvsearch filter titles with q within the requested categories. Only tvsearch accepts season and ep. Use t=music or t=search with q or a combination of artist, album and track (1–160 characters). source filters by platform or UUID. indexer selects an exact saved ID. t=search includes public and authenticated private trackers. Private results omit upstream URLs and magnets. Sign in again on the indexer if its session expires. cat accepts comma-separated Torznab category IDs. Torrent items carry available details, date, byte size, categories, seeders, leechers and magneturl. t=music returns recordings at the requested quality. Follow enclosure.url to download. A partial response names failed catalogues in X-Failed-Sources.",
         "security": [
           {
             "clientKey": []
@@ -30,7 +30,9 @@
               "enum": [
                 "caps",
                 "music",
-                "search"
+                "search",
+                "movie",
+                "tvsearch"
               ]
             },
             "required": true
@@ -114,10 +116,66 @@
             "required": false
           },
           {
+            "name": "season",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9]{1,4}$"
+            },
+            "required": false
+          },
+          {
+            "name": "ep",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9]{1,4}$"
+            },
+            "required": false
+          },
+          {
             "name": "indexer",
             "in": "query",
             "schema": {
-              "type": "string"
+              "oneOf": [
+                {
+                  "type": "string",
+                  "enum": [
+                    "netease",
+                    "qqmusic",
+                    "kuwo",
+                    "kugou",
+                    "migu",
+                    "qianqian",
+                    "bilibili",
+                    "5sing",
+                    "streetvoice",
+                    "bodian",
+                    "soda",
+                    "moov",
+                    "jiosaavn",
+                    "joox",
+                    "apple",
+                    "spotify",
+                    "deezer",
+                    "qobuz",
+                    "tidal",
+                    "suno",
+                    "youtube",
+                    "soundcloud",
+                    "audius",
+                    "jamendo",
+                    "ccmixter",
+                    "fma",
+                    "wikimediacommons",
+                    "opengameart"
+                  ]
+                },
+                {
+                  "type": "string",
+                  "format": "uuid"
+                }
+              ]
             },
             "required": false
           },

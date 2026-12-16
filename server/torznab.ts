@@ -1,0 +1,100 @@
+import { HTTPException } from 'hono/http-exception'
+import { z } from 'zod'
+import type { C } from './auth'
+import { groups, site } from './cardigann'
+import { directory } from './definitions'
+import { rows } from './indexers'
+
+export const sourceId = z.enum(directory.filter((d) => d.type === 'music').map((d) => d.id))
+const selector = z.union([sourceId, z.uuidv7()]).optional()
+
+export async function enabled(c: C) {
+  const filter = selector.parse(c.req.query('source'))
+  const requested = selector.parse(c.req.query('indexer'))
+  const platform = sourceId.safeParse(filter).data
+  if (requested && filter && !platform && requested !== filter) throw new HTTPException(400)
+  const exact = requested ?? (platform ? undefined : filter)
+  const instances = (await rows(c)).filter(
+    (row) =>
+      row.status === 'enabled' &&
+      (!exact || row.id === exact) &&
+      (!platform || row.platform === platform) &&
+      ((exact && c.req.query('t') !== 'caps') ||
+        !row.platform.startsWith('bt:') ||
+        !site(row.platform).login ||
+        row.credentials_encrypted),
+  )
+  return { instances, exact, platform }
+}
+
+export function categories(platform: string) {
+  return platform.startsWith('bt:') ? site(platform).categories : [{ code: 3000, cat: 'Audio' }]
+}
+export async function capabilities(c: C) {
+  const { instances } = await enabled(c)
+  const audio = instances.some((row) => !row.platform.startsWith('bt:'))
+  const codes = new Map(instances.flatMap((row) => categories(row.platform)).map(({ code, cat }) => [code, cat]))
+  const category = groups.flatMap((name, i) => {
+    const id = (i + 1) * 1000
+    const entries = [...codes].filter(([code]) => code >= id && code < id + 1000)
+    if (!entries.length) return []
+    return [
+      {
+        '@_id': id,
+        '@_name': name,
+        subcat: entries
+          .filter(([code]) => code !== id)
+          .sort(([a], [b]) => a - b)
+          .map(([code, label]) => ({ '@_id': code, '@_name': label })),
+      },
+    ]
+  })
+  const has = (id: number) => category.some((v) => v['@_id'] === id)
+  const mode = (available: boolean, extra = '') =>
+    available
+      ? { '@_available': 'yes', '@_supportedParams': 'q,source,indexer,cat,limit,offset' + extra }
+      : { '@_available': 'no' }
+  return {
+    limits: { '@_max': 300, '@_default': 100 },
+    searching: {
+      search: mode(!!instances.length, audio ? ',quality' : ''),
+      'music-search': mode(audio, ',artist,album,track,quality'),
+      'movie-search': mode(has(2000)),
+      'tv-search': mode(has(5000), ',season,ep'),
+    },
+    categories: { category },
+  }
+}
+
+const number = z
+  .string()
+  .regex(/^\d{1,4}$/)
+  .transform(Number)
+  .optional()
+const words = (s: string) =>
+  s
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}]+/gu, ' ')
+    .trim()
+export function videoFilter(c: C, q: string) {
+  const mode = c.req.query('t')
+  const group = mode === 'movie' ? 2000 : mode === 'tvsearch' ? 5000 : 0
+  const season = number.parse(c.req.query('season'))
+  const ep = number.parse(c.req.query('ep'))
+  if (group !== 5000 && (season !== undefined || ep !== undefined)) throw new HTTPException(400)
+  const title = words(q)
+  return {
+    group,
+    matches(name: string) {
+      if (!group) return true
+      if (!words(name).includes(title)) return false
+      const marker = /(?:^|[^a-z0-9])(?:s(\d{1,4})(?:[ ._-]*e(\d{1,4}))?|(\d{1,2})x(\d{1,4}))(?![a-z0-9])/i.exec(name)
+      if (group === 2000) return !marker
+      if (!marker) return season === undefined && ep === undefined
+      return (
+        (season === undefined || Number(marker[1] ?? marker[3]) === season) &&
+        (ep === undefined || Number(marker[2] ?? marker[4]) === ep)
+      )
+    },
+  }
+}
