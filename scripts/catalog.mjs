@@ -1,4 +1,3 @@
-import { upstreamRules } from './upstream.mjs'
 import { adapters } from './adapters.mjs'
 import { createHash } from 'node:crypto'
 import { copyFile, mkdir, readFile, rename, writeFile, rm } from 'node:fs/promises'
@@ -148,7 +147,6 @@ export async function update(dir, load = download) {
   if (!releases.every((pin) => Number.isSafeInteger(pin.count) && pin.count > 0))
     throw Error('Unverified definition count')
   const { data, rules } = await buildCatalog(releases, load)
-  Object.assign(rules, upstreamRules(process.env.TRACKER_UPSTREAMS))
   await publish(dir, data, rules)
   console.table(
     data.releases.map(({ source, total, duplicates, supported, incompatible }) => ({

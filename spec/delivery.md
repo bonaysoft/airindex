@@ -14,6 +14,26 @@ The directory groups 594 site IDs, retaining 585 alternate versions. The compile
 
 [Music checks](#music-source-checks) cover 28 adapters against fixtures. At `3b2ad27`, 14 returned local live results and 15 returned preview results. Kugou succeeded only on preview (30). Migu, Bilibili audio and 5sing failed their preview probes (409). Ten lacked credentials. Of the 15, three refused anonymous retrieval, eight offered no authorized file and four delivered complete files. Preview playback durations were 277.80 s (Audius), 249.72 s (ccMixter), 60.696 s (Commons) and 172.02 s (OpenGameArt). Byte counts matched the local table.
 
+## Native tracker coverage
+
+Compared the 594 site IDs in [the pinned catalog](../trackers.lock.json) with [Jackett's C# definitions at 2781f75](https://github.com/Jackett/Jackett/tree/2781f752686cf00a6dcbe9ffdf0149ee6045b10a/src/Jackett.Common/Indexers/Definitions) and [Prowlarr's C# definitions at c7e3205](https://github.com/Prowlarr/Prowlarr/tree/c7e320583bcf035dc2ab5ea4456dd14e7d6deea9/src/NzbDrone.Core/Indexers/Definitions). The Prowlarr application and its YAML repository have separate histories.
+
+All 1,179 pinned YAML versions compiled. Counting named torrent sites in the two applications gave 64 for Jackett and 49 for Prowlarr, with 47 in both. Matching names, site IDs and hosts across the two catalogs removed BrasilTracker, already supplied by Prowlarr YAML. This leaves **65 candidates for direct support**. This source comparison does not establish site uptime or whether a site needs custom code. Some may work with a new YAML definition.
+
+| Where the implementation lives | Count | Sites missing from the pinned catalog |
+| --- | ---: | --- |
+| Both applications | 47 | AlphaRatio, AniDUB, AnimeBytes, AnimeZ, AvistaZ, BIT-HDTV, BakaBT, Beyond-HD, BroadcasTheNet, BrokenStones, CinemaZ, DICMusic, DesiGaane, ExoticaZ, FileList, GazelleGames, GreatPosterWall, HDBits, IPTorrents, ImmortalSeed, Knaben, Libble, M-Team TP, MyAnonamouse, Nebulance, NorBits, Orpheus, PassThePopcorn, PiXELHD, PreToMe, PrivateHD, Redacted, RetroFlix, RuTracker.org, SceneHD, Secret Cinema, Shazbat, Speed.cd, SpeedApp, SubsPlease, Toloka.to, Torrent-Syndikat, TorrentBytes, TorrentDay, Torrents.csv, UniOtaku, XSpeeds |
+| Jackett only | 16 | 1TamilMV, Anilibria, AudioBook Bay, BigBBS, Crumbs, DivxTotal, DonTorrent, EpubLibre, Erai-Raws, HDRTorrent, LostFilm.tv, MejorTorrent, RevoPeers, Simurg, TV Store, Torrent Network |
+| Prowlarr only | 2 | Anidex, RevolutionTT |
+
+Count one site per concrete definition, excluding classes marked obsolete, generic protocols, feeds, Usenet and the local Magnetico DHT service. Merge aliases such as FileList.io and FileList, SpeedApp.io and SpeedApp, and names with API suffixes. Keep RuTracker.org separate from RuTracker.RU.
+
+Of these 65 sites, 18 inherit one of three [Jackett base classes](https://github.com/Jackett/Jackett/tree/2781f752686cf00a6dcbe9ffdf0149ee6045b10a/src/Jackett.Common/Indexers/Definitions/Abstract). This gives three groups to test for shared behavior.
+
+- **Gazelle (11)** — AlphaRatio, BrokenStones, Crumbs, DICMusic, DesiGaane, GazelleGames, GreatPosterWall, Orpheus, Redacted, Secret Cinema and Simurg.
+- **AvistaZ (5)** — AnimeZ, AvistaZ, CinemaZ, ExoticaZ and PrivateHD.
+- **SpeedApp (2)** — RetroFlix and SpeedApp.
+
 ## Client evidence
 
 - Public preview at `e16f026` delivered a LinuxTracker magnet and a 2,282-byte Internet Archive torrent. Deleting the instances invalidated links (410).

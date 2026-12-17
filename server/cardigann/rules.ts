@@ -273,7 +273,6 @@ export function compile(input: unknown, report?: (stage: Failure, detail: string
 }
 type Compiled = NonNullable<ReturnType<typeof compile>>
 export type Rule = Omit<Compiled, 'categories'> & {
-  upstream?: boolean
   name?: string
   categories: (Compiled['categories'][number] & { code: number })[]
 }

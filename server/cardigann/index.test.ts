@@ -18,9 +18,7 @@ test('[spec: public-trackers/add] count executable public versions without publi
   ).toBe(true)
   expect(available.filter((v) => v.access === 'public')).toHaveLength(lock.publicVersions)
   expect(available.map((v) => ['bt', v.source.split('/')[0], v.version, v.id].join(':')).sort()).toEqual(
-    Object.keys(rules)
-      .filter((k) => !k.startsWith('bt:Torznab:'))
-      .sort(),
+    Object.keys(rules).sort(),
   )
   for (const source of catalog.releases)
     expect(source.supported).toBe(available.filter((v) => v.source === source.source).length)

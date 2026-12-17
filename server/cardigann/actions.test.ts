@@ -23,7 +23,7 @@ const tracker = vi.hoisted(() => ({
     },
   },
 }))
-vi.mock('../../artifacts/rules.json', () => ({ default: { 'bt:synthetic': tracker } }))
+vi.mock('../../artifacts/rules.json', () => ({ default: { 'bt:Jackett:0:synthetic': tracker } }))
 vi.mock('../search', () => ({
   matches: async () => ({
     failed: [],
@@ -32,7 +32,7 @@ vi.mock('../search', () => ({
         source: 'one',
         generation: 'g',
         revision: 'r',
-        platform: 'bt:synthetic',
+        platform: 'bt:Jackett:0:synthetic',
         track: {
           id: 'item',
           title: '<script>test</script>',
@@ -79,7 +79,7 @@ beforeEach(async () => {
     env,
   )
   cookie = login.headers.get('set-cookie')!.split(';')[0]
-  db.prepare("INSERT INTO indexers VALUES ('one','bt:synthetic','测试站','enabled',?,'g','direct','r',0,0,NULL)").run(
+  db.prepare("INSERT INTO indexers VALUES ('one','bt:Jackett:0:synthetic','测试站','enabled',?,'g','direct','r',0,0,NULL)").run(
     await seal(c, 'source:one', { account: 'sid=test', profile: { externalAccountId: await digest(tracker.base) } }),
   )
   url = await issue()

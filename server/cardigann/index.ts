@@ -1,6 +1,5 @@
 import { type Approval, performAction } from './actions'
 import { site, sites } from './registry'
-import { upstreamDeliver, upstreamSearch } from './upstream'
 
 export { directOnly, site } from './registry'
 
@@ -118,7 +117,6 @@ export async function searchSite(
   query: Vars = {},
 ) {
   const rule = site(platform)
-  if (rule.upstream) return upstreamSearch(rule, account, q, cat, probe, query)
   const jar = await session(rule, account)
   const { search } = rule
   const categories = [...new Set(rule.categories.filter((m) => cat.length && accepts(cat, m.code)).map((m) => m.id))]
@@ -213,7 +211,6 @@ function redirectMagnet(rule: Rule, value: string) {
 }
 export async function deliver(platform: string, value: string, account?: unknown, approval?: Approval) {
   const rule = site(platform)
-  if (rule.upstream) return upstreamDeliver(rule, account, value)
   const jar = await session(rule, account)
   const immediate = redirectMagnet(rule, value)
   if (immediate) return immediate

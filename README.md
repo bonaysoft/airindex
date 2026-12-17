@@ -24,7 +24,8 @@ If you use several media apps, adding a new tracker or renewing a session can me
 | Music platforms including NetEase Cloud Music, QQ Music, and Kuwo | Full recordings at the qualities your account can access. See the [provider checks](spec/delivery.md#music-source-checks). |
 | Public trackers | Torrent files or magnet links from the built-in Jackett and Prowlarr definitions. |
 | Private and semi-private trackers | Short-lived download links and traffic multipliers when supplied by the tracker. |
-| Your own Jackett or Prowlarr | Results from individual native indexers exposed over Torznab. |
+
+NabMux runs the tracker definitions itself. You can point your media apps directly at NabMux without running Jackett or Prowlarr.
 
 NabMux has one administrator. Media apps only need client keys. Your downloader still manages transfers and queues.
 
@@ -121,34 +122,14 @@ Run `cloudflared` on a host in the target network and verify its connection in C
 
 ```text
 MUSIC_TUNNELS={"home":"550e8400-e29b-41d4-a716-446655440000"}
-TRACKER_ROUTES={"bitmagnet":["home"],"upstream-family":["home"]}
+TRACKER_ROUTES={"bitmagnet":["home"]}
 ```
 
 - Alias names start with a lowercase letter and contain up to 32 lowercase letters, digits, or underscores. The name `direct` is reserved.
-- `TRACKER_ROUTES` is required only for HTTP, local, or I2P sources. Each key is a site ID or `upstream-<id>`. The exit network must resolve and reach the destination. Plain HTTP remains unencrypted beyond the tunnel.
+- `TRACKER_ROUTES` is required only for HTTP, local, or I2P sources. Each key is a site ID. The exit network must resolve and reach the destination. Plain HTTP remains unencrypted beyond the tunnel.
 - Creating a binding requires [Workers VPC permissions](https://developers.cloudflare.com/workers-vpc/configuration/vpc-networks/). After the first successful deployment, `{"home":"inherit"}` keeps the binding. Only deploy trusted code with access to your network.
 
 Test the exit in **Settings → Network exits**, select it on the indexer, and verify a search and an authorized download. For IP-bound sessions, use the same network as the browser. Switch affected sources away from an exit before removing it.
-
-</details>
-
-### Connect Jackett or Prowlarr
-
-<details>
-<summary>Use a native indexer from an existing instance</summary>
-
-Add `TRACKER_UPSTREAMS` as a build variable with a JSON array of individual Torznab endpoints, then redeploy.
-
-```json
-[
-  {"id":"cinema","url":"https://index.example.org/3/api","categories":[2000,2040]},
-  {"id":"family","url":"http://jackett:9117/api/v2.0/indexers/example/results/torznab/api","route":"local"}
-]
-```
-
-Use HTTPS for public endpoints. The local example needs the `upstream-family` route above. Keep credentials out of URLs and build settings. Enter the upstream API key in the console, test a known match, and save. A capabilities response or an empty result alone cannot verify the connection.
-
-Choose a new ID when replacing a server so saved credentials stay with their original destination. Reverse proxies must preserve the origin and download path prefix. Upstream redirects are rejected.
 
 </details>
 

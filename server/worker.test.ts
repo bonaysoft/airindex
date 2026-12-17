@@ -12,8 +12,7 @@ import app from './worker'
 
 vi.mock('../artifacts/rules.json', async (original) => {
   const { default: rules } = await original<{ default: Record<string, unknown> }>()
-  const { upstreamRules } = await import('../scripts/upstream.mjs')
-  return { default: { ...rules, ...upstreamRules('[{"id":"sample","url":"https://proxy.example.org/1/api"}]') } }
+  return { default: { ...rules, 'bt:Torznab:0:sample': { id: 'sample', base: 'https://proxy.invalid/' } } }
 })
 
 const provider = vi.hoisted(() => ({
@@ -523,7 +522,6 @@ test('[spec: indexers/add] tests and cancellation create nothing, only a success
   const list = async () => (await call('/admin/sources', undefined, '', cookie)).json()
   const initial = (await list()) as { sources: unknown[]; directory: { type: string; id: string }[] }
   expect(initial.sources).toEqual([])
-  expect(initial.directory).toContainEqual(expect.objectContaining({ id: 'bt:Torznab:0:sample', type: 'site' }))
   expect(initial.directory.filter((v) => v.type === 'music')).toMatchObject(
     [
       'netease',
@@ -1367,46 +1365,25 @@ test('[spec: cardigann/routes] local anonymous indexers require an allowed exit 
   expect(fetch).toHaveBeenCalledTimes(2)
 })
 
-test('[spec: cardigann/upstream] a configured bridge flows through signed delivery and rejects a changed endpoint', async () => {
-  const { cookie, key } = await fresh()
-  const platform = 'bt:Torznab:0:sample'
-  const endpoint = 'https://proxy.example.org/1/api'
-  const apiKey = 'private-bridge-key'
-  const { site } = await import('./cardigann/registry')
-  const rule = site(platform)
-  const fetch = vi.fn(async (input: string) => {
-    const url = new URL(input)
-    if (url.origin !== 'https://proxy.example.org' || url.searchParams.get('apikey') !== apiKey)
-      return new Response(null, { status: 401 })
-    if (url.pathname === '/1/download') return new Response(torrent)
-    if (url.searchParams.get('t') === 'caps')
-      return new Response('<caps><searching><search available="yes"/></searching></caps>')
-    return new Response(
-      '<rss><channel><item><title>Ubuntu</title><category>4020</category><link>/1/download?id=opaque&amp;apikey=' +
-        apiKey +
-        '</link></item></channel></rss>',
-    )
-  })
-  Object.assign(env, { EXIT_HOME: { fetch } })
-  const body = { platform, account: { apikey: apiKey }, exit: 'home', name: 'Sample', probe: 'Ubuntu' }
-  const tested = await call('/admin/indexer-tests', body, '', cookie)
-  expect(tested.status).toBe(200)
-  const created = await call('/admin/indexers', await tested.json(), '', cookie)
-  expect(created.status).toBe(201)
-  const { id } = (await created.json()) as { id: string }
-  const query = () => call('/api?t=search&q=Ubuntu&cat=4020&indexer=' + id, undefined, key)
-  const feed = await (await query()).text()
-  expect(feed).not.toMatch(/proxy.example|opaque|private-bridge-key/)
-  const path = new URL(/enclosure url="([^"]+)"/.exec(feed)![1]).pathname
-  expect(await (await call(path)).text()).toBe(torrent)
-  fetch.mockClear()
+test('[spec: cardigann/standalone] external indexers are never registered or contacted', async () => {
+  const { cookie } = await fresh()
+  const request = vi.spyOn(globalThis, 'fetch').mockRejectedValue(Error('Unexpected request'))
   try {
-    rule.base = 'https://other.example.org/1/api'
-    expect((await query()).status).toBeGreaterThanOrEqual(400)
-    expect((await call(path)).status).toBeGreaterThanOrEqual(400)
-    expect(fetch).not.toHaveBeenCalled()
+    const body = {
+      platform: 'bt:Torznab:0:sample',
+      name: 'Remote',
+      exit: 'direct',
+      probe: 'Ubuntu',
+      account: { apikey: 'example' },
+    }
+    const { lookupSite } = await import('./cardigann/registry')
+    expect(lookupSite(body.platform)).toBeUndefined()
+    const response = await call('/admin/indexer-tests', body, '', cookie)
+    expect(response.status).toBe(400)
+    expect(request).not.toHaveBeenCalled()
+    expect(await listed(cookie)).toEqual([])
   } finally {
-    rule.base = endpoint
+    request.mockRestore()
   }
 })
 type Listed = {
