@@ -30,7 +30,7 @@ const client = new QueryClient({ defaultOptions: { queries: { retry: false, refe
 document.title = brand
 document.documentElement.lang = languageTag()
 
-onLocaleChange(() => client.invalidateQueries())
+onLocaleChange(() => client.resetQueries())
 
 function Localized() {
   return <App key={useLocale()} />
