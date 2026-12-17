@@ -43,3 +43,47 @@ test('[spec: music/egress] concurrent sources stay isolated, even across asynchr
     direct.mockRestore()
   }
 })
+
+function routed(tunnel: (url: string, init?: RequestInit) => Promise<Response>) {
+  return {
+    env: {
+      EXIT_HOME: { fetch: vi.fn(tunnel) },
+      DB: { prepare: () => ({ bind: () => ({ first: () => ({ name: 'home', revision: 'one' }) }) }) },
+    },
+  } as unknown as C & { env: { EXIT_HOME: { fetch: ReturnType<typeof vi.fn> } } }
+}
+const handshakeTimeout = () => Promise.reject(new Error('HandshakeTimeoutError: handshake timeout'))
+
+test('[spec: music/egress] a connection that never completes its handshake is attempted once more through the same exit', async () => {
+  const direct = vi.spyOn(globalThis, 'fetch')
+  try {
+    let calls = 0
+    const once = routed(() => (calls++ ? Promise.resolve(new Response('ok')) : handshakeTimeout()))
+    const body = new URLSearchParams({ a: '1' })
+    const answer = await withSource(once, 'netease', () =>
+      musicFetch('https://music.163.com/x', { method: 'POST', body }),
+    )
+    expect(await answer.text()).toBe('ok')
+    expect(once.env.EXIT_HOME.fetch).toHaveBeenCalledTimes(2)
+
+    const twice = routed(handshakeTimeout)
+    await expect(withSource(twice, 'netease', () => musicFetch('https://music.163.com/x'))).rejects.toMatchObject({
+      status: 502,
+    })
+    expect(twice.env.EXIT_HOME.fetch).toHaveBeenCalledTimes(2)
+
+    for (const failure of [
+      () => Promise.reject(new Error('Network connection lost.')),
+      () => Promise.resolve(new Response('', { status: 503 })),
+    ]) {
+      const other = routed(failure)
+      await expect(withSource(other, 'netease', () => musicFetch('https://music.163.com/x'))).rejects.toMatchObject({
+        status: 502,
+      })
+      expect(other.env.EXIT_HOME.fetch).toHaveBeenCalledOnce()
+    }
+    expect(direct).not.toHaveBeenCalled()
+  } finally {
+    direct.mockRestore()
+  }
+})

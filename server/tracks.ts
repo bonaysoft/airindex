@@ -9,7 +9,7 @@ import { type Approval, confirmation, readApproval } from './cardigann/actions'
 import type { Rule } from './cardigann/rules'
 import { music } from './definitions'
 import { assertTrackerExit, connection, instance } from './indexers'
-import { recordingFetch, withSource } from './network'
+import { mediaFetch, withSource } from './network'
 import type { ResolvedMusicResource, SearchTrack } from './providers'
 import { matches } from './search'
 import { session } from './sources'
@@ -137,11 +137,7 @@ export async function download(c: C) {
       const fetchAudio = async (range?: string) => {
         const headers = new Headers(r.headers)
         if (range) headers.set('Range', range)
-        const audio = await recordingFetch(
-          r.url,
-          { headers, method: c.req.method, redirect: 'manual' },
-          directMediaHost,
-        )
+        const audio = await mediaFetch(r.url, { headers, method: c.req.method, redirect: 'manual' }, directMediaHost)
         const mime = audio.headers.get('content-type')?.split(';')[0]?.toLowerCase()
         const changed =
           ticket.input.verified &&
@@ -165,7 +161,7 @@ export async function download(c: C) {
         return audio
       }
       if (tags && c.req.method !== 'HEAD') {
-        const prepared = await tagged(await fetchAudio(), r.extension, tags, h)
+        const prepared = await tagged(await fetchAudio(), r.extension, tags, h, directMediaHost)
         if (prepared) return prepared
       }
       const audio = await fetchAudio(tags ? undefined : c.req.header('Range'))
@@ -178,11 +174,19 @@ export async function download(c: C) {
     ticket.revision ?? 'direct',
   )
 }
-async function tagged(audio: Response, extension: string, tags: MusicFileTags, headers: Headers) {
+async function tagged(
+  audio: Response,
+  extension: string,
+  tags: MusicFileTags,
+  headers: Headers,
+  directMediaHost?: string,
+) {
   if (!audio.body) return null
   const length = Number(audio.headers.get('Content-Length') ?? Number.NaN)
   const known = Number.isSafeInteger(length) && length >= 0 ? length : null
-  const file = await prepareMusicFile(audio.body, extension, tags, known, (url) => fetchNeteaseMusicCover(url))
+  const file = await prepareMusicFile(audio.body, extension, tags, known, (url) =>
+    fetchNeteaseMusicCover(url, directMediaHost),
+  )
   if (!file.body) return null
   if (file.contentLength === null) return new Response(file.body, { status: 200, headers })
   headers.set('Content-Length', String(file.contentLength))

@@ -87,4 +87,4 @@ export function complete(fields: Field[], values: Record<string, string>) {
   return fields.every((field) => field.optional || !!values[field.key]?.trim())
 }
 
-export const directMediaHint = '歌曲文件直接从平台的 CDN 下载；登录、搜索和取链接使用这个出口。'
+export const directMediaHint = '歌曲文件和封面直接从平台的 CDN 下载；登录、搜索和取链接使用这个出口。'

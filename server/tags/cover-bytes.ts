@@ -1,10 +1,14 @@
-import { musicFetch } from '../network'
+import { mediaFetch } from '../network'
 export async function fetchNeteaseCoverBytes(
   value: string,
-  options: { dimensions: readonly number[]; maxBytes: number; signal?: AbortSignal },
+  options: { dimensions: readonly number[]; maxBytes: number; signal?: AbortSignal; directMediaHost?: string },
 ): Promise<Uint8Array> {
   for (const dimension of options.dimensions) {
-    const response = await fetchNeteaseCover(resizeNeteaseCoverUrl(value, dimension), options.signal)
+    const response = await fetchNeteaseCover(
+      resizeNeteaseCoverUrl(value, dimension),
+      options.signal,
+      options.directMediaHost,
+    )
     if (!response.ok) {
       await response.body?.cancel()
       throw new Error(`Music cover returned HTTP ${response.status}.`)
@@ -34,17 +38,25 @@ export function isNeteaseCoverUrl(value: string): boolean {
 
 const MAX_NETEASE_COVER_REDIRECTS = 3
 
-async function fetchNeteaseCover(initialUrl: URL, signal: AbortSignal | undefined): Promise<Response> {
+async function fetchNeteaseCover(
+  initialUrl: URL,
+  signal: AbortSignal | undefined,
+  directMediaHost: string | undefined,
+): Promise<Response> {
   let url = initialUrl
   for (let redirects = 0; ; redirects += 1) {
-    const response = await musicFetch(url, {
-      headers: {
-        Referer: 'https://music.163.com/',
-        'User-Agent': 'MusicIndexer/1.0',
+    const response = await mediaFetch(
+      url,
+      {
+        headers: {
+          Referer: 'https://music.163.com/',
+          'User-Agent': 'MusicIndexer/1.0',
+        },
+        redirect: 'manual',
+        signal,
       },
-      redirect: 'manual',
-      signal,
-    })
+      directMediaHost,
+    )
     if (response.status < 300 || response.status >= 400) return response
 
     const location = response.headers.get('location')

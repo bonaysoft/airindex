@@ -1,4 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import type { C } from '../auth'
+import { withSource } from '../network'
 import { fetchNeteaseCoverBytes, isNeteaseCoverUrl, readResponseBytes } from './cover-bytes'
 
 function streamOf(...chunks: number[][]): ReadableStream<Uint8Array> {
@@ -177,4 +179,25 @@ describe('fetchNeteaseCoverBytes', () => {
       fetchNeteaseCoverBytes('https://p1.music.126.net/a.jpg', { dimensions: [300], maxBytes: 10 }),
     ).rejects.toThrow('Music cover returned HTTP 400.')
   })
+})
+
+it('[spec: music/egress] a NetEase cover on its direct media host never touches the exit', async () => {
+  const tunnel = vi.fn(async () => new Response(new Uint8Array([1])))
+  const c = {
+    env: {
+      EXIT_HOME: { fetch: tunnel },
+      DB: { prepare: () => ({ bind: () => ({ first: () => ({ name: 'home', revision: 'one' }) }) }) },
+    },
+  } as unknown as C
+  const direct = stubFetch(new Response(new Uint8Array([7, 7])))
+  const bytes = await withSource(c, 'netease', () =>
+    fetchNeteaseCoverBytes('https://p1.music.126.net/a.jpg', {
+      dimensions: [300],
+      maxBytes: 10,
+      directMediaHost: 'music.126.net',
+    }),
+  )
+  expect(bytes).toEqual(new Uint8Array([7, 7]))
+  expect(direct).toHaveBeenCalledOnce()
+  expect(tunnel).not.toHaveBeenCalled()
 })

@@ -145,14 +145,32 @@ export function musicFetch(input: URL | string, init?: RequestInit) {
     throw new HTTPException(403)
   return throughTunnel(tunnel, url.href, { ...init, redirect: 'manual' })
 }
-export function recordingFetch(url: string, init: RequestInit, directMediaHost?: string) {
+export function mediaFetch(url: URL | string, init: RequestInit, directMediaHost?: string) {
   const { protocol, hostname } = new URL(url)
   if (directMediaHost && protocol === 'https:' && hostname.endsWith(`.${directMediaHost}`)) return fetch(url, init)
   return musicFetch(url, init)
 }
+function handshakeTimeout(error: unknown) {
+  return (
+    error instanceof Error &&
+    (error.name === 'HandshakeTimeoutError' || error.message.startsWith('HandshakeTimeoutError'))
+  )
+}
+function reusable(options: RequestInit) {
+  return !(options.body instanceof ReadableStream) && !options.signal?.aborted
+}
+async function connect(tunnel: Tunnel, url: string, options: RequestInit) {
+  try {
+    return await tunnel.fetch(url, options)
+  } catch (error) {
+    if (!handshakeTimeout(error) || !reusable(options)) throw error
+    console.warn(JSON.stringify({ event: 'tunnel_retry', host: new URL(url).hostname }))
+    return tunnel.fetch(url, options)
+  }
+}
 async function throughTunnel(tunnel: Tunnel, url: string, options: RequestInit) {
   try {
-    const response = await tunnel.fetch(url, options)
+    const response = await connect(tunnel, url, options)
     if (response.status < 500) return response
     await response.body?.cancel()
   } catch (cause) {
