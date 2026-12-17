@@ -100,7 +100,7 @@ export async function session(rule: Rule, account: unknown) {
   if (typeof account !== 'string') throw new TrackerLoginError()
   const jar: Cookies = new Map()
   try {
-    const names = rule.fields.filter((k) => persistent.includes(k))
+    const names = rule.fields.filter((k) => persistent.includes(k) && (k !== 'csrf_token' || account.startsWith('{')))
     if (login.method !== 'get') names.push('cookie')
     const { cookie, ...values } = credentialSchema(names).parse(
       account.startsWith('{') ? JSON.parse(account) : { cookie: account },
@@ -114,8 +114,13 @@ export async function session(rule: Rule, account: unknown) {
   if (login.test) {
     const path = render(login.test.path, { ...rule.vars, ...jar.vars }, (v) => encode(rule, v))
     const page = await request(rule, path, undefined, false, jar)
-    if ((login.method !== 'get' && !jar.size) || !load(decode(rule, page.bytes))(login.test.selector).length)
-      throw new TrackerLoginError()
+    const html = load(decode(rule, page.bytes))
+    if ((login.method !== 'get' && !jar.size) || !html(login.test.selector).length) throw new TrackerLoginError()
+    if (rule.fields.includes('csrf_token') && !jar.vars['.Config.csrf_token']) {
+      const token = html('meta[name="csrf-token"]').attr('content') ?? html('input[name="_token"]').val()
+      if (typeof token !== 'string' || !credential.safeParse(token).success) throw new TrackerLoginError()
+      jar.vars['.Config.csrf_token'] = token
+    }
   }
   return jar
 }

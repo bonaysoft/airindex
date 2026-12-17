@@ -149,23 +149,56 @@ test('[spec: indexers/accounts] CookieCloud capability alone separates synced pl
   const add = vi.fn(),
     manage = vi.fn()
   const saved = { ...source(sync), account: 'Alice', connected: true }
+  const cache = new QueryClient()
   mount(
-    <MusicDirectory
-      platforms={[manual, guest, sync]}
-      sources={[saved, { ...saved, id: 'second', account: 'Bob' }]}
-      query=""
-      synced
-      manage={manage}
-      add={add}
-    />,
+    <QueryClientProvider client={cache}>
+      <MusicDirectory
+        platforms={[manual, guest, sync]}
+        sources={[saved, { ...saved, id: 'second', account: 'Bob' }]}
+        query=""
+        synced
+        manage={manage}
+        add={add}
+      />
+    </QueryClientProvider>,
   )
-  expect(host.querySelectorAll('section')).toHaveLength(2)
-  expect(host.querySelector('section')?.textContent).toContain('已同步 2 个账号')
+  expect(host.querySelectorAll('section')).toHaveLength(3)
+  expect(host.querySelectorAll('section')[1].textContent).toContain('已同步 2 个账号')
   expect(host.querySelector('section a[href="https://music.163.com/"]')).toBeTruthy()
   expect(host.querySelector('[aria-label="手动添加 网易云音乐"]')).toBeNull()
   click('Alice')
   expect(manage).toHaveBeenCalledWith(saved)
   click('添加账号')
   expect(add).toHaveBeenCalledWith(manual)
-  expect(host.textContent).toContain('无需登录')
+  expect(host.querySelector('section')?.textContent).toContain('无需登录')
+  expect(host.querySelector('section')?.textContent).not.toContain('账号')
+  expect(host.querySelector('section button')?.textContent).toBe('启用')
+  cache.clear()
+})
+
+test('[spec: indexers/public-music] activate a public source without opening account setup', async () => {
+  const d: Definition = { ...a, type: 'music', id: 'audius', name: 'Audius' }
+  const cache = new QueryClient()
+  const add = vi.fn()
+  const fetcher = vi
+    .spyOn(globalThis, 'fetch')
+    .mockResolvedValueOnce(Response.json({ token: 'checked' }))
+    .mockResolvedValueOnce(Response.json(source(d), { status: 201 }))
+  mount(
+    <QueryClientProvider client={cache}>
+      <MusicDirectory platforms={[d]} sources={[]} query="" synced={false} add={add} manage={vi.fn()} />
+    </QueryClientProvider>,
+  )
+  await act(async () => {
+    button('启用').click()
+    await vi.waitFor(() => expect(fetcher).toHaveBeenCalledTimes(2))
+  })
+  expect(JSON.parse(String(fetcher.mock.calls[0][1]?.body))).toEqual({
+    platform: 'audius',
+    name: 'Audius',
+    exit: 'direct',
+  })
+  expect(JSON.parse(String(fetcher.mock.calls[1][1]?.body))).toEqual({ token: 'checked' })
+  expect(add).not.toHaveBeenCalled()
+  cache.clear()
 })

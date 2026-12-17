@@ -43,3 +43,10 @@ Feature: Sign in to sites through the browser with CookieCloud
     Then it links to that site's sign-in page instead of offering a manual form
     And an indexer whose browser session is missing links to the same page
     And a platform that needs a developer key, such as Jamendo, is added by hand
+
+  @cookiecloud/native-session
+  Scenario: Verify tracker sessions from CookieCloud
+    Given a tracker that accepts browser cookies
+    When CookieCloud uploads its session
+    Then the tracker must pass its login check or a search probe before activation
+    And the console never asks the administrator to paste cookies

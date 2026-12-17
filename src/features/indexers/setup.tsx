@@ -8,9 +8,8 @@ import { Problem } from '@/shared/ui/feedback'
 import { Input } from '@/shared/ui/input'
 import { Label } from '@/shared/ui/label'
 import { NativeSelect, NativeSelectOption } from '@/shared/ui/native-select'
-import { Switch } from '@/shared/ui/switch'
-import { Credentials, SignInMethod } from './credentials'
-import { accountFrom, complete, directMediaHint, exitLabel, signInFields } from './model'
+import { Credentials } from './credentials'
+import { accountFrom, complete, credentialFields, directMediaHint, exitLabel } from './model'
 export function Setup({
   definition,
   exits,
@@ -26,10 +25,8 @@ export function Setup({
   const [name, setName] = useState(definition.name)
   const [probe, setProbe] = useState(definition.probe ?? 'Ubuntu')
   const [exit, setExit] = useState(definition.route ? '' : (exits[0] ?? ''))
-  const [withAccount, setWithAccount] = useState(definition.required)
-  const [byCookie, setByCookie] = useState(false)
   const [values, setValues] = useState<Record<string, string>>({})
-  const fields = signInFields(definition, byCookie)
+  const fields = credentialFields(definition.fields)
   const check = useMutation({
     gcTime: 0,
     mutationFn: () =>
@@ -37,7 +34,7 @@ export function Setup({
         name,
         platform: definition.id,
         exit,
-        account: withAccount ? accountFrom(fields, values) : undefined,
+        account: definition.required ? accountFrom(fields, values) : undefined,
         probe: site ? probe : undefined,
       }),
   })
@@ -47,7 +44,8 @@ export function Setup({
     check.reset()
     save.reset()
   }
-  const ready = !!name.trim() && !!exit && (!site || !!probe.trim()) && (!withAccount || complete(fields, values))
+  const ready =
+    !!name.trim() && !!exit && (!site || !!probe.trim()) && (!definition.required || complete(fields, values))
   return (
     <form
       className="grid gap-4 overflow-y-auto p-1"
@@ -59,12 +57,12 @@ export function Setup({
     >
       <DialogHeader>
         <DialogTitle>
-          {site ? '配置站点' : definition.importable ? '添加账号' : '添加音乐平台'} · {definition.name}
+          {site ? '配置站点' : '添加账号'} · {definition.name}
         </DialogTitle>
       </DialogHeader>
       <fieldset disabled={busy} className="grid gap-4">
         <div className="grid gap-2">
-          <Label htmlFor="indexer-name">{!site && definition.importable ? '账号备注' : '名称'}</Label>
+          <Label htmlFor="indexer-name">{site ? '名称' : '账号备注'}</Label>
           <Input
             id="indexer-name"
             maxLength={64}
@@ -123,38 +121,15 @@ export function Setup({
             <p className="text-muted-foreground text-xs">填一个这个站点一定能搜到的名称，搜到结果才能保存。</p>
           </div>
         )}
-        {definition.importable && !definition.required && (
-          <Label className="flex items-center justify-between gap-3 font-normal">
-            使用账号
-            <Switch
-              checked={withAccount}
-              onCheckedChange={(checked) => {
-                reset()
-                setWithAccount(checked)
-              }}
-            />
-          </Label>
-        )}
-        {withAccount && (
-          <>
-            <SignInMethod
-              definition={definition}
-              byCookie={byCookie}
-              change={(value) => {
-                reset()
-                setValues({})
-                setByCookie(value)
-              }}
-            />
-            <Credentials
-              fields={fields}
-              values={values}
-              change={(key, value) => {
-                reset()
-                setValues((previous) => ({ ...previous, [key]: value }))
-              }}
-            />
-          </>
+        {definition.required && (
+          <Credentials
+            fields={fields}
+            values={values}
+            change={(key, value) => {
+              reset()
+              setValues((previous) => ({ ...previous, [key]: value }))
+            }}
+          />
         )}
       </fieldset>
       {check.data && (

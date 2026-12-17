@@ -276,6 +276,6 @@ export type Rule = Omit<Compiled, 'categories'> & {
   name?: string
   categories: (Compiled['categories'][number] & { code: number })[]
 }
-export function browserSignIn(rule: Pick<Compiled, 'login' | 'fields' | 'route'>) {
-  return !rule.route && !!rule.login?.test && rule.login.method !== 'get' && !rule.fields.includes('csrf_token')
+export function browserSignIn(rule: Pick<Compiled, 'login'>) {
+  return !!rule.login && rule.login.method !== 'get'
 }

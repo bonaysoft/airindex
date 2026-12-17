@@ -177,3 +177,18 @@ test('[spec: cardigann/auth] cookie sessions keep user-agent and CSRF settings s
   ).rejects.toThrow()
   expect(fetcher).toHaveBeenCalledTimes(1)
 })
+
+test('[spec: cookiecloud/native-session] a synced cookie can obtain CSRF from the verified page', async () => {
+  const rule = tracker(
+    { method: 'cookie', inputs: { cookie: '{{ .Config.cookie }}' }, test: check },
+    ['cookie', 'csrf_token'],
+    { 'x-csrf-token': ['{{ .Config.csrf_token }}'] },
+  )
+  const fetcher = vi
+    .spyOn(globalThis, 'fetch')
+    .mockResolvedValueOnce(new Response('<a href="logout.php">logout</a><meta name="csrf-token" content="from-page">'))
+    .mockResolvedValueOnce(new Response('ok'))
+  const jar = await session(rule, 'sid=synced')
+  await request(rule, 'browse', undefined, false, jar)
+  expect(new Headers(fetcher.mock.calls[1][1]?.headers).get('x-csrf-token')).toBe('from-page')
+})

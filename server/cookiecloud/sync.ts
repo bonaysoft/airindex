@@ -1,8 +1,9 @@
 import { type C, digest, random, seal } from '../auth'
-import { browserCookie, browserSites } from '../cardigann'
+import { browserCookie, browserSites, searchSite } from '../cardigann'
 import { session } from '../cardigann/session'
 import { type BrowserCookie, cookieReader } from '../cookies'
-import { type Connection, connection, insertIndexer, rows, uuid7 } from '../indexers'
+import { assertTrackerExit, type Connection, connection, insertIndexer, rows, uuid7 } from '../indexers'
+import { adapters } from '../native'
 import { withExit } from '../network'
 import { musicCatalogues } from '../providers'
 
@@ -17,6 +18,7 @@ type Sync = { id: string; exit: string }
 
 function candidates(cookies: BrowserCookie[]) {
   const read = cookieReader(cookies)
+  const insecure = cookieReader(cookies.filter((cookie) => cookie.secure === false))
   const found: Candidate[] = []
   const unusable = new Set<string>()
   for (const definition of musicCatalogues) {
@@ -31,7 +33,8 @@ function candidates(cookies: BrowserCookie[]) {
   }
   for (const [platform, rule] of browserSites()) {
     if (!Object.keys(read(new URL(rule.base).hostname)).length) continue
-    const account = browserCookie(rule, read)
+    const header = browserCookie(rule, rule.base.startsWith('https:') ? read : insecure)
+    const account = header && adapters.has(platform) ? { cookie: header } : header
     if (!account) {
       unusable.add(platform)
       continue
@@ -41,7 +44,8 @@ function candidates(cookies: BrowserCookie[]) {
       name: rule.name ?? platform,
       account,
       verify: async () => {
-        await session(rule, account)
+        if (rule.login?.test) await session(rule, account)
+        else if (!(await searchSite(platform, rule.probe ?? 'Ubuntu', [], true, account)).length) return null
         return { displayName: '站点已登录', externalAccountId: await digest(rule.base), avatarUrl: null }
       },
     })
@@ -56,6 +60,7 @@ async function settle(c: C, { id: sync, exit }: Sync, candidate: Candidate, all:
   let row = managed ?? unmanaged.find((r) => (tracker ? r.exit_name === exit : !r.credentials_encrypted))
   let saved = row ? await connection(c, row) : null
   if (managed && saved && JSON.stringify(saved.account) === JSON.stringify(candidate.account)) return false
+  assertTrackerExit(c, candidate.platform, row?.exit_name ?? exit)
   const profile = await withExit(c, row?.exit_name ?? exit, candidate.verify, row?.revision)
   if (!profile) throw new Error('Sign-in rejected')
   if (!row && !tracker) {

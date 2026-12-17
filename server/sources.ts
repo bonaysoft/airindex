@@ -39,6 +39,7 @@ export async function connect(c: C, id: string, platform: string, account: unkno
     await save(c, id, value)
     return { displayName: value.profile.displayName }
   }
+  if (!music(platform).importable) throw new HTTPException(409)
   const p = music(platform).platform
   if (!account) throw new HTTPException(400)
   const profile = await p.open(account).account()

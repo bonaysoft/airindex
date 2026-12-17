@@ -109,9 +109,13 @@ See the [OpenAPI contract](docs/index-protocol.json) for request parameters, res
 
 ## Advanced setup
 
+### Music sources
+
+Enable each public music source once. NabMux searches these catalogs anonymously. Only tracks with an available full file can be downloaded. Jamendo and SoundCloud require developer credentials. NetEase Cloud Music, QQ Music, Kuwo and Free Music Archive use CookieCloud.
+
 ### Browser sync
 
-For sources that use browser sessions, open **Settings → Browser sync**. Create a sync key, choose an exit, and copy the server address, UUID, and password into [CookieCloud](https://github.com/easychen/CookieCloud). Sign in on the provider's own website. Keep the browser signed in and syncing. NabMux checks each session on the selected exit and cannot renew expired sessions on its own.
+For trackers and music platforms that use browser sessions, open **Settings → Browser sync**. Create a sync key, choose an exit, and copy the server address, UUID, and password into [CookieCloud](https://github.com/easychen/CookieCloud). Sign in on the provider's own website. Keep the browser signed in and syncing. NabMux checks each session on the selected exit and cannot renew expired sessions on its own.
 
 ### Network exits
 
