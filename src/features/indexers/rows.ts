@@ -83,7 +83,7 @@ export function siteRow(group: Entry[], routes: Record<string, string[]>): Row {
 
 export function definitionRow(d: Definition): Row {
   const base = { key: d.id, name: d.name, search: `${d.name} ${d.id}` }
-  const kind: Kind = d.type === 'music' ? 'music' : 'private'
+  const kind: Kind = d.type === 'music' ? 'music' : (d.access ?? (d.required ? 'private' : 'public'))
   if (d.browserSync && d.signIn)
     return { ...base, kind, note: '浏览器登录', action: { type: 'signin', href: d.signIn }, rank: 0, platform: d.id }
   if (d.allowedExits?.length === 0) return { ...base, kind, note: '需配置专用出口', action: { type: 'none' }, rank: 1 }

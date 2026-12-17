@@ -18,7 +18,7 @@ The directory groups 594 site IDs, retaining 585 alternate versions. The compile
 
 Compared the 594 site IDs in [the pinned catalog](../trackers.lock.json) with [Jackett's C# definitions at 2781f75](https://github.com/Jackett/Jackett/tree/2781f752686cf00a6dcbe9ffdf0149ee6045b10a/src/Jackett.Common/Indexers/Definitions) and [Prowlarr's C# definitions at c7e3205](https://github.com/Prowlarr/Prowlarr/tree/c7e320583bcf035dc2ab5ea4456dd14e7d6deea9/src/NzbDrone.Core/Indexers/Definitions). The Prowlarr application and its YAML repository have separate histories.
 
-All 1,179 pinned YAML versions compiled. Counting named torrent sites in the two applications gave 64 for Jackett and 49 for Prowlarr, with 47 in both. Matching names, site IDs and hosts across the two catalogs removed BrasilTracker, already supplied by Prowlarr YAML. This leaves **65 candidates for direct support**. This source comparison does not establish site uptime or whether a site needs custom code. Some may work with a new YAML definition.
+All 1,179 pinned YAML versions compiled. Counting named torrent sites in the two applications gave 64 for Jackett and 49 for Prowlarr, with 47 in both. Matching names, site IDs and hosts across the two catalogs removed BrasilTracker, already supplied by Prowlarr YAML. NabMux implements these **65 additional sites** in [server/native](../server/native). They appear in the same picker as the 594 YAML sites. Each instance needs a successful search before it can be saved.
 
 | Where the implementation lives | Count | Sites missing from the pinned catalog |
 | --- | ---: | --- |
@@ -28,11 +28,15 @@ All 1,179 pinned YAML versions compiled. Counting named torrent sites in the two
 
 Count one site per concrete definition, excluding classes marked obsolete, generic protocols, feeds, Usenet and the local Magnetico DHT service. Merge aliases such as FileList.io and FileList, SpeedApp.io and SpeedApp, and names with API suffixes. Keep RuTracker.org separate from RuTracker.RU.
 
-Of these 65 sites, 18 inherit one of three [Jackett base classes](https://github.com/Jackett/Jackett/tree/2781f752686cf00a6dcbe9ffdf0149ee6045b10a/src/Jackett.Common/Indexers/Definitions/Abstract). This gives three groups to test for shared behavior.
+Of these 65 sites, 18 inherit one of three [Jackett base classes](https://github.com/Jackett/Jackett/tree/2781f752686cf00a6dcbe9ffdf0149ee6045b10a/src/Jackett.Common/Indexers/Definitions/Abstract). NabMux shares search and delivery logic within each family.
 
 - **Gazelle (11)** — AlphaRatio, BrokenStones, Crumbs, DICMusic, DesiGaane, GazelleGames, GreatPosterWall, Orpheus, Redacted, Secret Cinema and Simurg.
 - **AvistaZ (5)** — AnimeZ, AvistaZ, CinemaZ, ExoticaZ and PrivateHD.
 - **SpeedApp (2)** — RetroFlix and SpeedApp.
+
+The remaining 47 use site-specific queries and parsers with shared code for common response formats. ImmortalSeed and XSpeeds share a table parser, as do TorrentBytes and RevolutionTT. Authenticated requests use the configured exit. Each operation keeps cookies scoped to their origin. Private download links are sealed and expire after 15 minutes.
+
+**Verification scope.** Synthetic fixtures cover the inventory, request formats, parsing, credential isolation and delivery. Local metadata checks returned magnets from Torrents.csv and Knaben for `Ubuntu`, a magnet from SubsPlease for `One Piece`, and a torrent URL from Anilibria for `One Piece`. These checks stopped before download. Live availability varies. Private sites have not been tested with real accounts. Some trackers only expose recent releases, including Erai-Raws via RSS. Searches use bounded pages and detail requests. A tracker that changes domains or sends a download to an unrecognized host requires a reviewed adapter update.
 
 ## Client evidence
 

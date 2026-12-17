@@ -600,7 +600,7 @@ test('[spec: indexers/upgrade] repeated migration preserves legacy credentials, 
   const cookie = await owner()
   db.exec('DROP TABLE indexers')
   const encrypted = await seal({ env } as C, 'source:qqmusic', {
-    account: ['private'],
+    account: ['private-legacy-credential'],
     profile: { displayName: 'Original' },
   })
   db.prepare("INSERT INTO sources VALUES('qqmusic',?,'original',1,1,NULL)").run(encrypted)
@@ -609,7 +609,7 @@ test('[spec: indexers/upgrade] repeated migration preserves legacy credentials, 
   db.exec(upgrade)
   db.exec(upgrade)
   const list = await (await call('/admin/sources', undefined, '', cookie)).text()
-  expect(list).not.toContain('private')
+  expect(list).not.toContain('private-legacy-credential')
   expect(list).not.toContain(encrypted)
   expect(JSON.parse(list).sources).toMatchObject([
     { id: 'netease' },
@@ -619,7 +619,7 @@ test('[spec: indexers/upgrade] repeated migration preserves legacy credentials, 
   expect(await (await call('/api?t=music&q=42')).text()).toContain('netease:track:42')
   expect(provider.qq).not.toHaveBeenCalled()
   expect(await (await call('/api?t=music&q=qqmusic:track:42')).text()).toContain('qqmusic:track:42')
-  expect(provider.qq).toHaveBeenCalledWith(['private'], 'qqmusic:track:42')
+  expect(provider.qq).toHaveBeenCalledWith(['private-legacy-credential'], 'qqmusic:track:42')
   await change(cookie, 'qqmusic')
   db.exec(upgrade)
   expect(await (await call('/api?t=music&q=test&source=qqmusic')).text()).not.toContain('<item>')
@@ -1069,7 +1069,7 @@ test('[spec: private-trackers/privacy] omit secrets from output and reject forei
     for (const route of ['/admin/sources', '/admin/search?q=Ubuntu', '/admin/indexers/' + id]) {
       const response = await call(route, undefined, '', cookie)
       expect(response.status).toBe(200)
-      expect(await response.text()).not.toMatch(/controlled-|private-home|passkey|download.php|details.php/)
+      expect(await response.text()).not.toMatch(/controlled-|private-home|passkey(?:=|%3D|":)|download.php|details.php/)
     }
     home.state.redirect = true
     const rejected = await call(path)
@@ -1685,4 +1685,63 @@ test('[spec: sign-in/methods] password and OIDC can coexist or operate independe
   expect(await (await call('/auth/methods')).json()).toEqual({ password: false, oidc: true })
   expect((await call('/admin/me', undefined, '', cookie)).status).toBe(401)
   expect((await call('/auth/login', { username: 'owner', password: 'test password' })).status).toBe(403)
+})
+
+test('[spec: native/delivery] aggregate direct trackers, seal private links and revoke downloads', async () => {
+  const { cookie, key } = await fresh()
+  const directory = (await (await call('/admin/sources', undefined, '', cookie)).json()) as {
+    directory: { id: string }[]
+  }
+  expect(directory.directory.filter((d) => d.id.startsWith('bt:NabMux:1:'))).toHaveLength(65)
+  const passkey = 'private-scene-key'
+  const upstream = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+    const url = new URL(String(input))
+    if (url.hostname === 'subsplease.org')
+      return Response.json({
+        release: {
+          show: 'Ubuntu',
+          episode: '01',
+          page: 'ubuntu',
+          downloads: [{ res: '720', magnet: 'magnet:?xt=urn:btih:' + hash }],
+        },
+      })
+    if (url.hostname !== 'scenehd.org' || url.searchParams.get('passkey') !== passkey) throw Error('Unexpected request')
+    if (url.pathname === '/download.php') return new Response(torrent)
+    return Response.json([
+      { id: 1, name: 'Ubuntu.Private', category: 5, seeders: 12 },
+      { id: 2, name: passkey, category: 5 },
+    ])
+  })
+  try {
+    const ids: string[] = []
+    for (const [site, account] of [
+      ['scenehd', { passkey }],
+      ['subsplease', undefined],
+    ] as const) {
+      const result = await call(
+        '/admin/indexer-tests',
+        { platform: 'bt:NabMux:1:' + site, name: site, exit: 'direct', probe: 'Ubuntu', account },
+        '',
+        cookie,
+      )
+      expect(result.status).toBe(200)
+      const save = await call('/admin/indexers', await result.json(), '', cookie)
+      expect(save.status).toBe(201)
+      ids.push(((await save.json()) as { id: string }).id)
+    }
+    const xml = await (await call('/api?t=search&q=Ubuntu&cat=5000', undefined, key)).text()
+    expect(xml).toContain('Ubuntu.Private')
+    expect(xml).toContain('[SubsPlease]')
+    expect(xml).not.toMatch(/private-scene-key|scenehd.org|passkey=/)
+    const links = [...xml.matchAll(/enclosure url="([^"]+)"/g)].map((m) => new URL(m[1]).pathname)
+    expect(links).toHaveLength(2)
+    const files = await Promise.all(links.map((p) => call(p)))
+    const index = files.findIndex((r) => r.status === 200)
+    expect(await files[index].text()).toBe(torrent)
+    expect(files[1 - index].headers.get('location')).toContain('magnet:?xt=urn:btih:')
+    await change(cookie, ids[0], false)
+    expect((await call(links[index])).status).toBe(410)
+  } finally {
+    upstream.mockRestore()
+  }
 })

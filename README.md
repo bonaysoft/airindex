@@ -22,10 +22,12 @@ If you use several media apps, adding a new tracker or renewing a session can me
 | Source | What clients receive |
 | --- | --- |
 | Music platforms including NetEase Cloud Music, QQ Music, and Kuwo | Full recordings at the qualities your account can access. See the [provider checks](spec/delivery.md#music-source-checks). |
-| Public trackers | Torrent files or magnet links from the built-in Jackett and Prowlarr definitions. |
+| Public trackers | Torrent files or magnet links from built-in tracker definitions and adapters. |
 | Private and semi-private trackers | Short-lived download links and traffic multipliers when supplied by the tracker. |
 
-NabMux runs the tracker definitions itself. You can point your media apps directly at NabMux without running Jackett or Prowlarr.
+NabMux searches enabled trackers in parallel and combines the results in one feed. It runs 594 sites from the pinned YAML catalog and includes [65 additional direct adapters](spec/delivery.md#native-tracker-coverage). You can point media apps directly at NabMux without running Jackett or Prowlarr.
+
+To add a tracker, select it by name and enter the credentials it requests. Use a test keyword you know exists on that site. Saving requires at least one usable result. Site availability, account permissions and regional restrictions can affect the test.
 
 NabMux has one administrator. Media apps only need client keys. Your downloader still manages transfers and queues.
 

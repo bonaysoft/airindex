@@ -7,6 +7,7 @@ import { browserSignIn } from './cardigann/rules'
 import { authenticate } from './cardigann/session'
 import { music } from './definitions'
 import { tunnelExits, checkExit, exitInput, withExit } from './network'
+import { adapters, nativeAccount } from './native'
 import type { ConnectedMusicAccount } from './providers'
 export function assertTrackerExit(c: C, platform: string, exit: string) {
   if (!platform.startsWith('bt:')) return
@@ -57,7 +58,7 @@ export async function connection(c: C, row: Row) {
 export async function trackerConnection(platform: string, input: unknown): Promise<Connection> {
   const rule = site(platform)
   if (!rule.login) throw new HTTPException(400)
-  const account = await authenticate(rule, input)
+  const account = adapters.has(platform) ? nativeAccount(rule, input) : await authenticate(rule, input)
   return {
     account,
     profile: { displayName: '站点已登录', externalAccountId: await digest(rule.base), avatarUrl: null },

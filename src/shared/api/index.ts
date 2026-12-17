@@ -83,6 +83,7 @@ const definition = z.object({
   id: z.string(),
   name: z.string(),
   type: z.enum(['music', 'site']),
+  access: z.enum(['private', 'public', 'semi-private']).optional(),
   browserSync: z.boolean(),
   signIn: z.string().url().optional(),
 })

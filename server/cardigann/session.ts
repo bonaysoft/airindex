@@ -12,7 +12,7 @@ const credential = z
   .max(1024)
   .refine((v) => !!v.trim() && !/[\r\n]/.test(v))
 const persistent = ['apikey', 'passkey', 'useragent', 'csrf_token']
-function schema(names: string[]) {
+export function credentialSchema(names: string[]) {
   return z.strictObject(
     Object.fromEntries(
       names.map((name) => [
@@ -26,7 +26,7 @@ function schema(names: string[]) {
     ),
   )
 }
-function addCookies(jar: Cookies, value: string) {
+export function addCookies(jar: Cookies, value: string) {
   for (const pair of cookie.parse(value).split(/; */)) {
     const i = pair.indexOf('=')
     jar.set(pair.slice(0, i), pair.slice(i + 1))
@@ -102,7 +102,7 @@ export async function session(rule: Rule, account: unknown) {
   try {
     const names = rule.fields.filter((k) => persistent.includes(k))
     if (login.method !== 'get') names.push('cookie')
-    const { cookie, ...values } = schema(names).parse(
+    const { cookie, ...values } = credentialSchema(names).parse(
       account.startsWith('{') ? JSON.parse(account) : { cookie: account },
     )
     if (cookie) addCookies(jar, cookie)
@@ -175,7 +175,7 @@ export async function authenticate(rule: Rule, input: unknown): Promise<string> 
   const login = rule.login!
   const manual = login.method !== 'get' && z.object({ cookie: z.string() }).safeParse(input).success
   const names = manual ? ['cookie', ...rule.fields.filter((k) => persistent.includes(k))] : rule.fields
-  const values = schema(names).parse(input)
+  const values = credentialSchema(names).parse(input)
   const saved = Object.fromEntries(Object.entries(values).filter(([key]) => persistent.includes(key)))
   if (login.method === 'get') return JSON.stringify(saved)
   const value = values.cookie ?? (await submit(rule, { ...rule.vars, ...variables(values) }))

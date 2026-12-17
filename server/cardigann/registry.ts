@@ -2,11 +2,18 @@ import rules from '../../artifacts/rules.json'
 import { source } from '../../shared/catalog'
 import type { C } from '../auth'
 import { tunnelExits } from '../network'
+import { nativeRules } from '../native'
 import type { Rule } from './rules'
 
 const prefixes = source.options.map((repo) => 'bt:' + repo.split('/')[0] + ':')
 const compiled = Object.entries(rules) as unknown as [string, Rule][]
 const platforms = new Map(compiled.filter(([id]) => prefixes.some((prefix) => id.startsWith(prefix))))
+const labels = new Map<number, string>()
+for (const [, rule] of compiled) for (const { code, cat } of rule.categories ?? []) labels.set(code, cat)
+for (const [id, rule] of nativeRules) {
+  for (const category of rule.categories) category.cat = labels.get(category.code) ?? category.cat
+  platforms.set(id, rule)
+}
 export function sites() {
   return [...platforms]
 }
