@@ -25,10 +25,14 @@ const problems: Record<string, string> = {
   risk_control: '平台暂时限制了访问，请稍后重试。',
   rate_limited: '请求过于频繁，请稍后再试。',
 }
+const temporaryRefusals = new Set(['risk_control', 'rate_limited'])
 app.onError((e, c) => {
+  const temporary = e instanceof MusicResourceUnavailableError && temporaryRefusals.has(e.availability.reason)
   const status =
     e instanceof MusicResourceUnavailableError
-      ? 409
+      ? temporary
+        ? 503
+        : 409
       : e instanceof HTTPException
         ? e.status
         : e instanceof z.ZodError || e instanceof SyntaxError
@@ -40,6 +44,7 @@ app.onError((e, c) => {
   else if (music && status >= 500)
     console.warn(JSON.stringify({ event: 'music_failed', status, error: String(e), cause: String(e.cause ?? '') }))
   if (status === 401) c.header('WWW-Authenticate', 'Bearer')
+  if (temporary) c.header('Retry-After', '60')
   const title =
     (
       {
