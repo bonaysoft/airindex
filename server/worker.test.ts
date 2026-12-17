@@ -132,6 +132,7 @@ beforeEach(async () => {
   db.exec(upgrade)
   db.exec(readFileSync('migrations/0004_cookie_syncs.sql', 'utf8'))
   db.exec(readFileSync('migrations/0005_download_only_music.sql', 'utf8'))
+  db.exec(readFileSync('migrations/0006_drop_indexer_names.sql', 'utf8'))
   env = {
     DB: {
       prepare: (sql: string) => ({
@@ -481,11 +482,12 @@ async function fresh() {
   ])
     db.exec(readFileSync(`migrations/${file}.sql`, 'utf8'))
   db.exec(upgrade)
+  db.exec(readFileSync('migrations/0006_drop_indexer_names.sql', 'utf8'))
   const cookie = await owner()
   const { key } = (await (await call('/admin/keys', {}, '', cookie)).json()) as { key: string }
   return { cookie, key }
 }
-async function add(cookie: string, name: string, exit = 'direct', credential = 'secret-cookie') {
+async function add(cookie: string, exit = 'direct', credential = 'secret-cookie') {
   const key = await syncKey(cookie, exit)
   expect((await upload(key, qq(credential))).status).toBe(200)
   const { sources } = (await (await call('/admin/sources', undefined, '', cookie)).json()) as {
@@ -493,16 +495,16 @@ async function add(cookie: string, name: string, exit = 'direct', credential = '
   }
   const id = sources.find((source) => source.sync === key.id)?.id ?? ''
   expect((await call(`/admin/exits/${id}`, { exit }, '', cookie)).status).toBe(200)
-  const renamed = await app.request(
+  const enabled = await app.request(
     `${origin}/admin/indexers/${id}`,
     {
       method: 'PUT',
       headers: { Origin: origin, Cookie: cookie, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ name, enabled: true }),
+      body: JSON.stringify({ enabled: true }),
     },
     env,
   )
-  expect(renamed.status).toBe(200)
+  expect(enabled.status).toBe(200)
   keys.set(id, key)
   return id
 }
@@ -512,7 +514,7 @@ function change(cookie: string, id: string, enabled?: boolean) {
     {
       method: enabled === undefined ? 'DELETE' : 'PUT',
       headers: { Origin: origin, Cookie: cookie, 'Content-Type': 'application/json' },
-      body: enabled === undefined ? undefined : JSON.stringify({ enabled, name: 'Renamed' }),
+      body: enabled === undefined ? undefined : JSON.stringify({ enabled }),
     },
     env,
   )
@@ -542,7 +544,7 @@ test('[spec: indexers/add] tests and cancellation create nothing, only a success
   expect(await (await call('/api?t=music&q=test', undefined, key)).text()).not.toContain('<item>')
   expect(provider.qq).not.toHaveBeenCalled()
   expect(provider.kuwo).not.toHaveBeenCalled()
-  const input = { name: 'Test', platform: 'audius', exit: 'direct' }
+  const input = { platform: 'audius', exit: 'direct' }
   expect((await call('/admin/indexer-tests', { ...input, platform: 'qqmusic' }, '', cookie)).status).toBe(400)
   expect((await call('/admin/indexers', input, '', cookie)).status).toBe(400)
   provider.audius.mockRejectedValueOnce(new Error('secret'))
@@ -553,12 +555,12 @@ test('[spec: indexers/add] tests and cancellation create nothing, only a success
   expect(saved.status).toBe(201)
   expect((await call('/admin/indexers', proof, '', cookie)).status).toBe(409)
   const { id } = (await saved.json()) as { id: string }
-  expect(await list()).toMatchObject({ sources: [{ id, name: 'Test', exit: 'direct', browserSync: false }] })
+  expect(await list()).toMatchObject({ sources: [{ id, name: 'Audius', exit: 'direct', browserSync: false }] })
 })
 test('[spec: indexers/search] selected instance in console and RSS delivers its audio', async () => {
   const { cookie, key } = await fresh()
-  const id = await add(cookie, 'First')
-  await add(cookie, 'Other')
+  const id = await add(cookie)
+  await add(cookie)
   provider.qq.mockClear()
   const results = await (await call(`/admin/search?q=test&indexer=${id}`, undefined, '', cookie)).json()
   expect(results).toMatchObject({ items: [{ source: id, platform: 'qqmusic' }] })
@@ -578,13 +580,20 @@ test('[spec: indexers/search] selected instance in console and RSS delivers its 
 })
 test('[spec: indexers/manage] status transitions and removal invalidate only the affected grants', async () => {
   const { cookie, key } = await fresh()
-  const id = await add(cookie, 'First')
-  const other = await add(cookie, 'Other')
+  const id = await add(cookie)
+  const other = await add(cookie)
   const feed = async (id: string) => (await call(`/api?t=music&q=test&indexer=${id}`, undefined, key)).text()
   const path = async (id: string) => new URL((await feed(id)).match(/enclosure url="([^"]+)"/)?.[1] ?? '').pathname
   const old = await path(id)
   const kept = await path(other)
-  expect(await (await change(cookie, id, true)).json()).toMatchObject({ id, name: 'Renamed' })
+  expect(await (await change(cookie, id, true)).json()).toMatchObject({ id, name: 'QQ 音乐' })
+  // [spec: indexers/named-by-platform]
+  const rename = { method: 'PUT', headers: { Origin: origin, Cookie: cookie, 'Content-Type': 'application/json' } }
+  const body = JSON.stringify({ enabled: true, name: 'Renamed' })
+  expect((await app.request(`${origin}/admin/indexers/${id}`, { ...rename, body }, env)).status).toBe(400)
+  expect(
+    (await call('/admin/indexer-tests', { platform: 'audius', exit: 'direct', name: 'x' }, '', cookie)).status,
+  ).toBe(400)
   expect((await change(cookie, id, false)).status).toBe(200)
   expect(await feed(id)).not.toContain('<item>')
   expect((await call(old)).status).toBe(410)
@@ -655,7 +664,7 @@ async function trackers(installation = fresh()) {
     return new Response(torrent)
   })
   async function save(platform: string) {
-    const test = await call('/admin/indexer-tests', { platform, name: platform, exit: 'direct' }, '', cookie)
+    const test = await call('/admin/indexer-tests', { platform, exit: 'direct' }, '', cookie)
     expect(test.status).toBe(200)
     const result = await call('/admin/indexers', await test.json(), '', cookie)
     expect(result.status).toBe(201)
@@ -676,8 +685,7 @@ test('[spec: public-trackers/add] each pinned origin can produce an independent 
     })
     for (const extra of [{ account: ['private'] }, { exit: 'lan' }, { login: 'token' }])
       expect(
-        (await call('/admin/indexer-tests', { platform: linux, name: 'test', exit: 'direct', ...extra }, '', cookie))
-          .status,
+        (await call('/admin/indexer-tests', { platform: linux, exit: 'direct', ...extra }, '', cookie)).status,
       ).toBe(400)
     expect(upstream).toHaveBeenCalledTimes(2)
   } finally {
@@ -760,7 +768,7 @@ test('[spec: music-1/authorization] only a verified original enters the feed and
     })
   })
   try {
-    const input = { platform: 'jamendo', name: 'Jamendo', exit: 'direct', account: { clientId: 'secret-client-id' } }
+    const input = { platform: 'jamendo', exit: 'direct', account: { clientId: 'secret-client-id' } }
     const proof = await (await call('/admin/indexer-tests', input, '', cookie)).json()
     const { id } = (await (await call('/admin/indexers', proof, '', cookie)).json()) as { id: string }
     const list = (await (await call('/admin/search?q=test&source=jamendo', undefined, '', cookie)).json()) as {
@@ -784,7 +792,7 @@ test('[spec: music-1/authorization] only a verified original enters the feed and
 })
 test('[spec: instance-isolation/revocation] a late sync cannot overwrite a newer one', async () => {
   const { cookie, key } = await fresh()
-  const id = await add(cookie, 'First')
+  const id = await add(cookie)
   let begin!: () => void
   let finish!: () => void
   const started = new Promise<void>((resolve) => {
@@ -812,8 +820,8 @@ test('[spec: instance-isolation/revocation] a late sync cannot overwrite a newer
 test('[spec: instance-isolation/selection] same recording retains both ids and the selected credential', async () => {
   const { cookie, key } = await fresh()
   Object.assign(env, { EXIT_HOME: { fetch: vi.fn() } })
-  const a = await add(cookie, 'Office', 'direct', 'a')
-  const b = await add(cookie, 'Home', 'home', 'b')
+  const a = await add(cookie, 'direct', 'a')
+  const b = await add(cookie, 'home', 'b')
   const feed = async (filter = '') =>
     (await call(`/api?t=music&q=song&quality=standard${filter}`, undefined, key)).text()
   provider.qq.mockClear()
@@ -829,14 +837,14 @@ test('[spec: instance-isolation/selection] same recording retains both ids and t
 
 test('[spec: instance-isolation/routing] test saved account, sync again and fetch audio through its tunnel', async () => {
   const { cookie, key } = await fresh()
-  const direct = await add(cookie, 'Direct')
+  const direct = await add(cookie)
   const tunnel = vi.fn(async (url: string) =>
     url.includes('cdn-cgi')
       ? new Response('loc=CA\ncolo=YYZ\nip=192.0.2.1')
       : new Response('full recording', { headers: { 'Content-Type': 'audio/mpeg' } }),
   )
   Object.assign(env, { EXIT_HOME: { fetch: tunnel } })
-  const id = await add(cookie, 'Home', 'home', 'home-cookie')
+  const id = await add(cookie, 'home', 'home-cookie')
   const spy = vi.spyOn(globalThis, 'fetch').mockRejectedValue(new Error('unexpected direct request'))
   try {
     const testSaved = () => call('/admin/indexer-tests', { id }, '', cookie)
@@ -888,8 +896,8 @@ test('[spec: instance-isolation/routing] test saved account, sync again and fetc
 
 test('[spec: instance-isolation/revocation] both original and resolved links expire only on the changed instance', async () => {
   const { cookie, key } = await fresh()
-  const a = await add(cookie, 'A')
-  const b = await add(cookie, 'B')
+  const a = await add(cookie)
+  const b = await add(cookie)
   Object.assign(env, { EXIT_HOME: { fetch: vi.fn() } })
   const grant = async (id: string) => {
     const feed = await (await call(`/api?t=music&q=song&indexer=${id}`, undefined, key)).text()
@@ -1011,7 +1019,7 @@ async function privateSetup() {
 }
 test('[spec: private-trackers/login] only a synced session that passes the site check becomes an encrypted indexer', async () => {
   const { home, cookie, listed, save, search, link } = await privateSetup()
-  const draft = { name: 'home', exit: 'home', platform: privatePlatform, probe: 'Ubuntu' }
+  const draft = { exit: 'home', platform: privatePlatform, probe: 'Ubuntu' }
   expect(
     (await call('/admin/indexer-tests', { ...draft, account: { cookie: sessionValue('home') } }, '', cookie)).status,
   ).toBe(400)
@@ -1105,7 +1113,7 @@ test('[spec: torznab/capabilities] advertise enabled categories per instance', a
     expect(await caps()).toContain('<search available="no"')
     const id = await save(linux)
     const other = await save(archive)
-    await add(cookie, 'Music')
+    await add(cookie)
     const all = await caps()
     expect(all).toContain('<music-search available="yes"')
     expect(all).toContain('<movie-search available="yes"')
@@ -1125,7 +1133,7 @@ test('[spec: torznab/filter] filter before pagination and skip incompatible inst
   try {
     await save(linux)
     const id = await save(archive)
-    await add(cookie, 'Music')
+    await add(cookie)
     upstream.mockClear().mockImplementation(async () =>
       Response.json({
         response: {
@@ -1158,9 +1166,9 @@ test('[spec: torznab/delivery] one query delivers a public magnet and a private 
   await save('home')
   const upstream = vi.spyOn(globalThis, 'fetch').mockImplementation(async () => new Response(html))
   try {
-    const proof = await call('/admin/indexer-tests', { platform: linux, name: 'Linux', exit: 'direct' }, '', cookie)
+    const proof = await call('/admin/indexer-tests', { platform: linux, exit: 'direct' }, '', cookie)
     expect((await call('/admin/indexers', await proof.json(), '', cookie)).status).toBe(201)
-    await add(cookie, 'Music')
+    await add(cookie)
     const feed = await (await call('/api?t=search&q=Ubuntu', undefined, key)).text()
     expect(feed).not.toMatch(/controlled-|passkey/)
     for (const kind of ['magnet', 'torrent']) {
@@ -1219,10 +1227,10 @@ for (const mode of ['fresh', 'upgrade']) {
         ((await (await call('/admin/sources', undefined, '', cookie)).json()) as { sources: { id: string }[] }).sources
       const ids = mode === 'fresh' ? [] : ['netease', 'qqmusic', 'kuwo']
       expect((await list()).map((s) => s.id)).toEqual(ids)
-      const music = await add(cookie, 'Account', 'home')
+      const music = await add(cookie, 'home')
       const tracker = await save(archive)
       expect(await (await change(cookie, music, true)).json()).toMatchObject({
-        name: 'Renamed',
+        name: 'QQ 音乐',
         account: 'Music',
         exit: 'home',
       })
@@ -1316,7 +1324,7 @@ test('[spec: cardigann/ratios] pinned NexusPHP and UNIT3D credentials, search, T
     if (name === '0dayfiles-api') {
       const proof = await call(
         '/admin/indexer-tests',
-        { name, exit: 'home', account: { apikey: token }, platform: 'bt:Jackett:0:' + name, probe: 'Ubuntu' },
+        { exit: 'home', account: { apikey: token }, platform: 'bt:Jackett:0:' + name, probe: 'Ubuntu' },
         '',
         cookie,
       )
@@ -1344,8 +1352,7 @@ test('[spec: cardigann/routes] local anonymous indexers require an allowed exit 
     return new Response('<rss><channel><item><title>Ubuntu</title><guid>' + hash + '</guid></item></channel></rss>')
   })
   Object.assign(env, { EXIT_HOME: { fetch } })
-  const probe = (exit: string) =>
-    call('/admin/indexer-tests', { name: 'Lab', platform, exit, probe: 'Ubuntu' }, '', cookie)
+  const probe = (exit: string) => call('/admin/indexer-tests', { platform, exit, probe: 'Ubuntu' }, '', cookie)
   const directory = await (await call('/admin/sources', undefined, '', cookie)).json()
   expect(directory).toMatchObject({ routes: { [platform]: ['home'] } })
   expect((await probe('direct')).status).toBe(400)
@@ -1374,7 +1381,6 @@ test('[spec: cardigann/standalone] external indexers are never registered or con
   try {
     const body = {
       platform: 'bt:Torznab:0:sample',
-      name: 'Remote',
       exit: 'direct',
       probe: 'Ubuntu',
       account: { apikey: 'example' },
@@ -1477,7 +1483,7 @@ test('[spec: cookiecloud/refresh] refresh, replace, sign out and adopt existing 
     {
       method: 'PUT',
       headers: { Origin: origin, Cookie: cookie, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ name: 'Mine', enabled: false }),
+      body: JSON.stringify({ enabled: false }),
     },
     env,
   )
@@ -1485,7 +1491,7 @@ test('[spec: cookiecloud/refresh] refresh, replace, sign out and adopt existing 
   await upload(key, qq('first'))
   expect((await listed(cookie)).find((s) => s.platform === 'qqmusic')).toMatchObject({
     id: 'qqmusic',
-    name: 'Mine',
+    name: 'QQ 音乐',
     exit: 'home',
     enabled: false,
     connected: true,
@@ -1527,13 +1533,9 @@ test('[spec: cookiecloud/manual-only] browser sync sites cannot be added or conn
   expect(native.length).toBeGreaterThan(0)
   for (const d of native) expect(d).toMatchObject({ browserSync: true, signIn: expect.stringMatching(/^https:/) })
   for (const platform of ['qqmusic', 'bt:Jackett:0:ourbits', ...native.map((d) => d.id)])
-    expect(
-      (await call('/admin/indexer-tests', { platform, name: 'x', exit: 'direct', account: {} }, '', cookie)).status,
-    ).toBe(400)
+    expect((await call('/admin/indexer-tests', { platform, exit: 'direct', account: {} }, '', cookie)).status).toBe(400)
   expect(provider.account).not.toHaveBeenCalled()
-  expect(
-    (await call('/admin/indexer-tests', { platform: 'audius', name: 'x', exit: 'direct' }, '', cookie)).status,
-  ).toBe(200)
+  expect((await call('/admin/indexer-tests', { platform: 'audius', exit: 'direct' }, '', cookie)).status).toBe(200)
 })
 test('[spec: cookiecloud/privacy] reveal no password or session and sign out on removal', async () => {
   const cookie = await owner()
@@ -1607,10 +1609,10 @@ test('[spec: cookiecloud/sign-in-link] link browser sync sites to their own sign
 test('[spec: music-1/download-only] offer only sources that deliver recordings and remove saved ones that cannot', async () => {
   const cookie = await owner()
   const insert = db.prepare(
-    "INSERT INTO indexers(id,platform,name,status,generation,exit_name,revision,created_at,updated_at) VALUES(?,?,?,'enabled','g','direct','r',0,0)",
+    "INSERT INTO indexers(id,platform,status,generation,exit_name,revision,created_at,updated_at) VALUES(?,?,'enabled','g','direct','r',0,0)",
   )
-  insert.run('old-deezer', 'deezer', 'Deezer')
-  insert.run('old-kugou', 'kugou', '酷狗音乐')
+  insert.run('old-deezer', 'deezer')
+  insert.run('old-kugou', 'kugou')
   db.exec(readFileSync('migrations/0005_download_only_music.sql', 'utf8'))
   const { sources, directory } = (await (await call('/admin/sources', undefined, '', cookie)).json()) as {
     sources: { id: string }[]
@@ -1728,7 +1730,7 @@ test('[spec: native/delivery] aggregate direct trackers, seal private links and 
     ] as const) {
       const result = await call(
         '/admin/indexer-tests',
-        { platform: 'bt:NabMux:1:' + site, name: site, exit: 'direct', probe: 'Ubuntu', account },
+        { platform: 'bt:NabMux:1:' + site, exit: 'direct', probe: 'Ubuntu', account },
         '',
         cookie,
       )
@@ -1758,7 +1760,7 @@ test('[spec: indexers/unique] concurrent proofs share a tracker slot across cata
   const { cookie, upstream } = await trackers()
   try {
     async function proof(platform: string) {
-      const response = await call('/admin/indexer-tests', { name: platform, platform, exit: 'direct' }, '', cookie)
+      const response = await call('/admin/indexer-tests', { platform, exit: 'direct' }, '', cookie)
       expect(response.status).toBe(200)
       return response.json()
     }
@@ -1790,12 +1792,7 @@ test('[spec: indexers/unique] alternate showRSS IDs share one site', async () =>
         ),
     )
     await save('bt:Prowlarr:11:showrss-yml')
-    const other = await call(
-      '/admin/indexer-tests',
-      { platform: 'bt:Jackett:0:showrss', name: 'showRSS', exit: 'direct' },
-      '',
-      cookie,
-    )
+    const other = await call('/admin/indexer-tests', { platform: 'bt:Jackett:0:showrss', exit: 'direct' }, '', cookie)
     expect(other.status).toBe(200)
     expect((await call('/admin/indexers', await other.json(), '', cookie)).status).toBe(409)
   } finally {
@@ -1857,13 +1854,13 @@ test('[spec: indexers/accounts] a matching manual music account keeps its identi
   const sync = await syncKey(cookie)
   await upload(sync, qq('browser'))
   expect((await listed(cookie)).filter((s) => s.platform === 'qqmusic')).toMatchObject([
-    { id: 'qqmusic', name: 'Renamed', enabled: false, connected: true, sync: sync.id, account: 'Music' },
+    { id: 'qqmusic', name: 'QQ 音乐', enabled: false, connected: true, sync: sync.id, account: 'Music' },
   ])
 })
 
 test('[spec: indexers/public-music] anonymous music has one entry even after disabling it', async () => {
   const { cookie } = await fresh()
-  const input = { name: 'Public', platform: 'audius', exit: 'direct' }
+  const input = { platform: 'audius', exit: 'direct' }
   const proof = async () => (await call('/admin/indexer-tests', input, '', cookie)).json()
   const first = await proof(),
     second = await proof()

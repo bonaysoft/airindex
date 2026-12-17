@@ -2,6 +2,7 @@ import { useQuery } from '@tanstack/react-query'
 import { ArrowRight, CheckCircle2, Circle, ExternalLink } from 'lucide-react'
 import { keysQuery, sourcesQuery } from '@/shared/api'
 import { brand } from '@/shared/config'
+import { instanceLabel } from '@/shared/lib/instance'
 import { Button } from '@/shared/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/shared/ui/card'
 import { CopyField, Loading, PageHeader, Problem, StatusDot } from '@/shared/ui/feedback'
@@ -92,7 +93,7 @@ export function Overview({ endpoint }: { endpoint: string }) {
             <ul className="divide-y">
               {issues.map(({ source, health }) => (
                 <li key={source.id} className="flex flex-wrap items-center gap-3 py-2.5">
-                  <strong className="font-medium">{source.name}</strong>
+                  <strong className="font-medium">{instanceLabel(source)}</strong>
                   <StatusDot tone={health.tone}>{health.label}</StatusDot>
                   {health.fix && (
                     <Button

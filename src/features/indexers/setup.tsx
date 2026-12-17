@@ -45,7 +45,6 @@ export function Setup({
 }) {
   const form = useId()
   const site = definition.type === 'site'
-  const [name, setName] = useState(definition.name)
   const [probe, setProbe] = useState(definition.probe ?? 'Ubuntu')
   const [exit, setExit] = useState(definition.route ? '' : (exits[0] ?? ''))
   const [values, setValues] = useState<Record<string, string>>({})
@@ -54,7 +53,6 @@ export function Setup({
     gcTime: 0,
     mutationFn: () =>
       testIndexer({
-        name,
         platform: definition.id,
         exit,
         account: definition.required ? accountFrom(fields, values) : undefined,
@@ -67,8 +65,7 @@ export function Setup({
     check.reset()
     save.reset()
   }
-  const ready =
-    !!name.trim() && !!exit && (!site || !!probe.trim()) && (!definition.required || complete(fields, values))
+  const ready = !!exit && (!site || !!probe.trim()) && (!definition.required || complete(fields, values))
   const note = site
     ? definition.required
       ? '私有站点 · 填写凭据并测试搜索后保存'
@@ -88,18 +85,6 @@ export function Setup({
       >
         <fieldset disabled={busy} className="grid max-w-lg gap-5 px-5 py-5">
           {about && <AboutSite about={about} />}
-          <div className="grid gap-2">
-            <Label htmlFor="indexer-name">{site ? '名称' : '账号备注'}</Label>
-            <Input
-              id="indexer-name"
-              maxLength={64}
-              value={name}
-              onChange={(e) => {
-                reset()
-                setName(e.target.value)
-              }}
-            />
-          </div>
           <div className="grid gap-2">
             <Label htmlFor="indexer-exit">网络出口</Label>
             <NativeSelect

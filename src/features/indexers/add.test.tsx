@@ -195,7 +195,6 @@ test('[spec: indexers/public-music] activate a public source without opening acc
   })
   expect(JSON.parse(String(fetcher.mock.calls[0][1]?.body))).toEqual({
     platform: 'audius',
-    name: 'Audius',
     exit: 'direct',
   })
   expect(JSON.parse(String(fetcher.mock.calls[1][1]?.body))).toEqual({ token: 'checked' })

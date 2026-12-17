@@ -8,7 +8,7 @@ import { deliver, directOnly, type Release, site } from './cardigann'
 import { type Approval, confirmation, readApproval } from './cardigann/actions'
 import type { Rule } from './cardigann/rules'
 import { music } from './definitions'
-import { assertTrackerExit, connection, instance } from './indexers'
+import { assertTrackerExit, connection, instance, platformName } from './indexers'
 import { adapters } from './native'
 import { mediaFetch, withSource } from './network'
 import type { ResolvedMusicResource, SearchTrack } from './providers'
@@ -115,7 +115,7 @@ export async function download(c: C) {
       async () => {
         let approval: Approval | undefined
         if (rule.action && grant.action) {
-          if (c.req.method !== 'POST') return confirmation(c, rule, row.name, grant.action.title)
+          if (c.req.method !== 'POST') return confirmation(c, rule, platformName(row.platform), grant.action.title)
           approval = await readApproval(c, rule)
           await consume(c, row, grant, grant.action.id)
         } else if (c.req.method === 'POST') throw new HTTPException(400)

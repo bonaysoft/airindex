@@ -9,7 +9,6 @@ import { musicCatalogues } from '../providers'
 
 type Candidate = {
   platform: string
-  name: string
   account: unknown
   verify: () => Promise<Connection['profile'] | null>
 }
@@ -26,7 +25,6 @@ function candidates(cookies: BrowserCookie[]) {
     if (account)
       found.push({
         platform: definition.id,
-        name: definition.name,
         account,
         verify: () => definition.platform.open(account).account(),
       })
@@ -41,7 +39,6 @@ function candidates(cookies: BrowserCookie[]) {
     }
     found.push({
       platform,
-      name: rule.name ?? platform,
       account,
       verify: async () => {
         if (rule.login?.test) await session(rule, account)
@@ -103,7 +100,6 @@ async function settle(c: C, { id: sync, exit }: Sync, candidate: Candidate, all:
     {
       id,
       platform: candidate.platform,
-      name: candidate.name,
       exit,
       credentials: await seal(c, `source:${id}`, value),
     },

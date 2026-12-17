@@ -9,6 +9,7 @@ import type { Rule } from './rules'
 const tracker = vi.hoisted(() => ({
   base: 'https://tracker.invalid/',
   id: 'synthetic',
+  name: '测试站',
   encoding: 'utf-8',
   action: 'comment',
   fields: ['cookie'],
@@ -56,7 +57,13 @@ let url: string
 beforeEach(async () => {
   vi.stubGlobal('fetch', upstream.mockReset())
   db = new DatabaseSync(':memory:')
-  for (const name of ['0001_music', '0002_source_exits', '0003_indexers', '0004_indexer_approvals'])
+  for (const name of [
+    '0001_music',
+    '0002_source_exits',
+    '0003_indexers',
+    '0004_indexer_approvals',
+    '0006_drop_indexer_names',
+  ])
     db.exec(readFileSync(`migrations/${name}.sql`, 'utf8'))
   env = {
     DB: {
@@ -79,7 +86,7 @@ beforeEach(async () => {
     env,
   )
   cookie = login.headers.get('set-cookie')!.split(';')[0]
-  db.prepare("INSERT INTO indexers VALUES ('one','bt:Jackett:0:synthetic','测试站','enabled',?,'g','direct','r',0,0,NULL)").run(
+  db.prepare("INSERT INTO indexers VALUES ('one','bt:Jackett:0:synthetic','enabled',?,'g','direct','r',0,0,NULL)").run(
     await seal(c, 'source:one', { account: 'sid=test', profile: { externalAccountId: await digest(tracker.base) } }),
   )
   url = await issue()
