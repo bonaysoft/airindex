@@ -11,6 +11,7 @@ test('[spec: fork/deploy] first deploy provisions a private installation, upgrad
   expect(rawConfig.d1_databases).toEqual([{ binding: 'DB', database_name: target.database, migrations_dir: 'migrations' }])
   expect(rawConfig.routes).toBeUndefined()
   expect(rawConfig.vars).toBeUndefined()
+  expect(rawConfig.keep_vars).toBe(true)
   expect(rawConfig.workers_dev).not.toBe(false)
   const query = vi.fn().mockReturnValueOnce([]).mockImplementationOnce(() => {
     throw Error('Worker "nabmux" not found.')

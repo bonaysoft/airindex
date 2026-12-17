@@ -51,7 +51,7 @@ Use an account where the Worker and database name `nabmux` are available. The de
 
 ### 2. Set up the administrator
 
-Open **Workers & Pages → nabmux → Settings → Variables and Secrets**. Add the values below as runtime **Secrets** and deploy the changes. For a password-only setup you need just two values, `ADMIN_USERNAME` and `ADMIN_PASSWORD`.
+Open **Workers & Pages → nabmux → Settings → Variables and Secrets**. Add the values below as runtime variables and deploy the changes. Choose **Secret** for the password. The username, issuer, and public client ID can be text or secrets. For a password-only setup you need just two values, `ADMIN_USERNAME` and `ADMIN_PASSWORD`.
 
 | Variable | When to set it | Value |
 | --- | --- | --- |
