@@ -124,6 +124,18 @@ describe('QQ Music search', () => {
     ])
   })
 
+  it('names the QQ Music call that refused a search', async () => {
+    const fetch = vi
+      .fn<typeof globalThis.fetch>()
+      .mockResolvedValueOnce(desktop([{ ...song, file: { media_mid: 'free0000000001', size_128mp3: 1 } }]))
+      .mockResolvedValueOnce(Response.json({ code: 0, req: { code: 104009, data: {} } }))
+    vi.stubGlobal('fetch', fetch)
+    await expect(searchQQ(account, '晴天')).rejects.toMatchObject({
+      message: 'QQ Music refused music.vkey.GetVkey.UrlGetVkey.',
+      availability: { providerCode: '104009', providerDetails: { call: 'music.vkey.GetVkey.UrlGetVkey' } },
+    })
+  })
+
   it('[spec: music/search-retrievable] offers nothing to retrieve without a signed-in account', async () => {
     const fetch = vi
       .fn<typeof globalThis.fetch>()

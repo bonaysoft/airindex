@@ -100,7 +100,10 @@ async function requestQqMusic(
   const { code, req } = decoded.data
   const failure = code || req?.code
   if (failure === 1000 || failure === -10000) throw signedOut(failure)
-  if (failure) throw qqMusicUnavailable('provider_error', 'QQ Music refused the request.', failure)
+  if (failure) {
+    const call = `${module}.${method}`
+    throw qqMusicUnavailable('provider_error', `QQ Music refused ${call}.`, failure, { call })
+  }
   if (!req) throw qqMusicUnavailable('malformed_response', 'QQ Music returned an unexpected answer.')
   return { data: req.data }
 }
