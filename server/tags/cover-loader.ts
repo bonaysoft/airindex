@@ -5,8 +5,9 @@ export const MAX_EMBEDDED_MUSIC_COVER_BYTES = 64 * 1024
 
 const NETEASE_COVER_DIMENSIONS = [600, 500, 400, 300, 200, 130]
 
-export async function fetchNeteaseMusicCover(value: string): Promise<MusicFileCover> {
+export async function fetchNeteaseMusicCover(value: string, directMediaHost?: string): Promise<MusicFileCover> {
   const bytes = await fetchNeteaseCoverBytes(value, {
+    directMediaHost,
     dimensions: NETEASE_COVER_DIMENSIONS,
     maxBytes: MAX_EMBEDDED_MUSIC_COVER_BYTES,
   })
