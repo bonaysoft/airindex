@@ -10,6 +10,7 @@ import { cookieCloud, createSync, listSyncs, removeSync } from './cookiecloud'
 import { directory } from './definitions'
 import { AccountMismatch, assertTrackerExit, create, instance, rows, testIndexer, update, view } from './indexers'
 import { tunnelExits, checkExit, exitInput, exits, setExit, TunnelError, withExit } from './network'
+import { nativeDirectory } from './native'
 import { MusicResourceUnavailableError } from './providers'
 import { connect } from './sources'
 import { download, find, index, resolve } from './tracks'
@@ -135,7 +136,7 @@ app.post('/admin/exits/:source', async (c) => {
 app.get('/admin/sources', async (c) => {
   return c.json({
     sources: await Promise.all((await rows(c)).map((row) => view(c, row))),
-    directory,
+    directory: [...directory, ...nativeDirectory],
     routes: trackerRoutes(c),
     exits: exits(c),
   })

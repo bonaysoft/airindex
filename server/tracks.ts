@@ -9,6 +9,7 @@ import { type Approval, confirmation, readApproval } from './cardigann/actions'
 import type { Rule } from './cardigann/rules'
 import { music } from './definitions'
 import { assertTrackerExit, connection, instance } from './indexers'
+import { adapters } from './native'
 import { mediaFetch, withSource } from './network'
 import type { ResolvedMusicResource, SearchTrack } from './providers'
 import { matches } from './search'
@@ -70,7 +71,9 @@ async function actionGrant(rule: Rule, title: string) {
   return { id, fingerprint: await fingerprint(rule), title }
 }
 function delivery(platform: string, release: Release) {
-  return !release.download || site(platform).download?.infohash ? 'magnet' : 'torrent'
+  return !release.download || adapters.get(platform)?.resolvesMagnet || site(platform).download?.infohash
+    ? 'magnet'
+    : 'torrent'
 }
 async function torrentLink(c: C, id: string, generation: string, revision: string, platform: string, release: Release) {
   const url = release.download ?? release.privateMagnet ?? release.magnet!

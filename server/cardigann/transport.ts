@@ -78,13 +78,16 @@ export async function request(
   vars?: Record<string, string>,
   login = false,
   follow = true,
+  custom?: Record<string, string>,
 ) {
   if (!!rule.login !== !!jar) throw new TrackerLoginError()
   let url = target(rule, href)
   const signal = AbortSignal.timeout(15000)
   for (let i = 0; url && i < 5; i++) {
     const headers = target(rule, url) ? requestHeaders(rule, download, login, jar, vars) : new Headers()
-    if (body !== undefined) headers.set('Content-Type', 'application/x-www-form-urlencoded')
+    for (const [key, value] of Object.entries(custom ?? {})) headers.set(key, value)
+    if (body !== undefined && !headers.has('Content-Type'))
+      headers.set('Content-Type', 'application/x-www-form-urlencoded')
     const options: RequestInit = {
       method: body === undefined ? 'GET' : 'POST',
       body,
@@ -128,9 +131,16 @@ export async function request(
         throw new TrackerLoginError()
       }
     }
-    if (response.ok) return { bytes: await readBoundedBody(response, download ? 4194304 : 2097152), url }
+    if (response.ok)
+      return {
+        bytes: await readBoundedBody(response, download ? 4194304 : 2097152),
+        url,
+        headers: response.headers,
+        status: response.status,
+      }
     await response.body?.cancel()
-    if (!follow && response.status >= 300 && response.status < 400) return { bytes: new Uint8Array(), url }
+    if (!follow && response.status >= 300 && response.status < 400)
+      return { bytes: new Uint8Array(), url, headers: response.headers, status: response.status }
     const location = response.headers.get('Location')
     if (!location || ![301, 302, 303, 307, 308].includes(response.status)) break
     if (response.status !== 307 && response.status !== 308) body = undefined

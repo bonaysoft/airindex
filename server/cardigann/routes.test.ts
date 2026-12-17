@@ -78,7 +78,7 @@ test('[spec: cardigann/routes] session redirects and failures cannot send creden
     .mockRejectedValueOnce(Error('hidden'))
     .mockResolvedValueOnce(new Response(null, { status: 503 }))
   await expect(send()).rejects.toThrow('Tracker request rejected')
-  await expect(send(false)).resolves.toEqual({ bytes: new Uint8Array(), url: `${rule.base}login` })
+  await expect(send(false)).resolves.toMatchObject({ status: 308, bytes: new Uint8Array(), url: `${rule.base}login` })
   for (let i = 0; i < 2; i++) await expect(send()).rejects.toMatchObject({ cause: undefined, status: 502 })
   expect(home).toHaveBeenCalledTimes(4)
   for (const [url, init] of home.mock.calls) {

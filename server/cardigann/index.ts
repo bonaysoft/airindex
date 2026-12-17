@@ -1,3 +1,4 @@
+import { adapters, context, destination } from '../native'
 import { type Approval, performAction } from './actions'
 import { site, sites } from './registry'
 
@@ -108,6 +109,27 @@ function release(rule: Rule, read: Reader, context: Vars, url: string, cat: numb
   }
 }
 export type Release = NonNullable<ReturnType<typeof release>> & { privateMagnet?: string }
+async function protect(rule: Rule, hit: Release, values: string[]) {
+  if (rule.login) {
+    if (!hit.download && rule.privateHash && hit.magnet) hit.privateMagnet = hit.magnet.split('&')[0]
+    const resource = hit.download ?? hit.privateMagnet
+    if (!resource) return false
+    const secrets = [...values]
+    for (const value of [hit.download, hit.details]) {
+      if (!value) continue
+      const url = new URL(value)
+      for (const [key, part] of url.searchParams)
+        if (/key|auth|pass|token|secret|session|cookie/i.test(key)) secrets.push(part)
+      secrets.push(...url.pathname.split('/').filter((v) => v.length >= 24))
+    }
+    if (secrets.some((v) => v.length >= 4 && (hit.title.includes(v) || hit.title.includes(encodeURIComponent(v)))))
+      return false
+    hit.id = await digest(resource)
+    hit.details = undefined
+    hit.magnet = undefined
+  }
+  return true
+}
 export async function searchSite(
   platform: string,
   q: string,
@@ -117,6 +139,40 @@ export async function searchSite(
   query: Vars = {},
 ) {
   const rule = site(platform)
+  const adapter = adapters.get(platform)
+  if (adapter) {
+    const ctx = context(adapter, rule, account, q, cat)
+    const hits = new Map<string, Release>()
+    for (const row of await adapter.search(ctx)) {
+      const title = row.title?.trim()
+      const download = destination(adapter, row.download)
+      const uri = magnet(row.magnet ?? row.download ?? '')
+      if (!title || title.length > 512 || (!uri && !download)) continue
+      const category = row.category?.length ? row.category : adapter.categories.length === 1 ? adapter.categories : []
+      if (cat.length && !category.some((id) => accepts(cat, id))) continue
+      const hit: Release = {
+        id: uri ?? download!,
+        title,
+        category,
+        download,
+        magnet: uri,
+        details: destination(adapter, row.details),
+        published: date(row.published),
+        size: count(String(row.size)),
+        seeders: count(String(row.seeders)),
+        leechers: count(String(row.leechers)),
+        grabs: count(String(row.grabs)),
+        downloadVolumeFactor: factor(String(row.downloadVolumeFactor)),
+        uploadVolumeFactor: factor(String(row.uploadVolumeFactor)),
+        minimumRatio: undefined,
+        minimumSeedTime: undefined,
+      }
+      if (!(await protect(rule, hit, [...ctx.secrets]))) continue
+      hits.set(hit.id, hit)
+      if (probe || hits.size >= 300) break
+    }
+    return [...hits.values()]
+  }
   const jar = await session(rule, account)
   const { search } = rule
   const categories = [...new Set(rule.categories.filter((m) => cat.length && accepts(cat, m.code)).map((m) => m.id))]
@@ -177,24 +233,7 @@ export async function searchSite(
         const matched = terms.filter((s) => hit.title.toLowerCase().includes(s)).length
         if (search.rows.filters.some((f) => matched * 100 < terms.length * (f.args ?? 100))) continue
       }
-      if (jar) {
-        if (!hit.download && rule.privateHash && hit.magnet) hit.privateMagnet = hit.magnet.split('&')[0]
-        const resource = hit.download ?? hit.privateMagnet
-        if (!resource) continue
-        const secrets = [...jar.values(), ...Object.values(jar.vars ?? {})]
-        for (const value of [hit.download, hit.details]) {
-          if (!value) continue
-          const url = new URL(value)
-          for (const [key, part] of url.searchParams)
-            if (/key|auth|pass|token|secret|session|cookie/i.test(key)) secrets.push(part)
-          secrets.push(...url.pathname.split('/').filter((v) => v.length >= 24))
-        }
-        if (secrets.some((v) => v.length >= 4 && (hit.title.includes(v) || hit.title.includes(encodeURIComponent(v)))))
-          continue
-        hit.id = await digest(resource)
-        hit.details = undefined
-        hit.magnet = undefined
-      }
+      if (jar && !(await protect(rule, hit, [...jar.values(), ...Object.values(jar.vars ?? {})]))) continue
       hits.set(hit.id, hit)
       if (probe || hits.size >= 300) return [...hits.values()]
     }
@@ -211,6 +250,17 @@ function redirectMagnet(rule: Rule, value: string) {
 }
 export async function deliver(platform: string, value: string, account?: unknown, approval?: Approval) {
   const rule = site(platform)
+  const adapter = adapters.get(platform)
+  if (adapter) {
+    const ctx = context(adapter, rule, account)
+    const redirect = redirectMagnet(rule, value)
+    if (redirect) return redirect
+    const href = destination(adapter, value)
+    if (!href) throw Error('Invalid tracker download')
+    const result = adapter.resolve ? await adapter.resolve(ctx, href) : href
+    if (typeof result !== 'string') return torrentResponse(result)
+    return redirectMagnet(rule, result) ?? torrentResponse((await ctx.request(result, { download: true })).bytes)
+  }
   const jar = await session(rule, account)
   const immediate = redirectMagnet(rule, value)
   if (immediate) return immediate
@@ -260,6 +310,9 @@ export async function deliver(platform: string, value: string, account?: unknown
   const resolved = redirectMagnet(rule, url)
   if (resolved) return resolved
   const { bytes } = await request(rule, url, method === 'post' ? '' : undefined, true, jar, vars)
+  return torrentResponse(bytes)
+}
+function torrentResponse(bytes: Uint8Array) {
   validateTorrent(bytes)
   return new Response(bytes as Uint8Array<ArrayBuffer>, {
     headers: {
