@@ -208,7 +208,7 @@ async function until(label, test) {
 }
 if (import.meta.main) {
   const { PLAN, PR, HEAD, MERGED } = process.env
-  const config = () => deployment(readFileSync(process.env.NABMUX_CONFIG ?? 'wrangler.toml', 'utf8'), process.env)
+  const config = () => deployment(readFileSync('wrangler.toml', 'utf8'), process.env)
   switch (process.argv[2]) {
     case 'publish': {
       const plan = JSON.parse(PLAN)

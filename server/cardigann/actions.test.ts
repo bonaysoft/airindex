@@ -65,12 +65,20 @@ beforeEach(async () => {
       }),
     } as unknown as D1Database,
     MASTER_KEY: 'a'.repeat(64),
-    ADMIN_SUB: 'admin',
-    OIDC_CLIENT_ID: 'test',
-    OIDC_ISSUER: origin,
+    ADMIN_USERNAME: 'admin',
+    ADMIN_PASSWORD: 'test password',
   }
   const c = { env } as C
-  cookie = `__Host-index=${await seal(c, 'owner', { sub: 'admin', name: 'owner', exp: Date.now() / 1000 + 60 })}`
+  const login = await app.request(
+    origin + '/auth/login',
+    {
+      method: 'POST',
+      headers: { Origin: origin },
+      body: JSON.stringify({ username: 'admin', password: 'test password' }),
+    },
+    env,
+  )
+  cookie = login.headers.get('set-cookie')!.split(';')[0]
   db.prepare("INSERT INTO indexers VALUES ('one','bt:synthetic','测试站','enabled',?,'g','direct','r',0,0,NULL)").run(
     await seal(c, 'source:one', { account: 'sid=test', profile: { externalAccountId: await digest(tracker.base) } }),
   )

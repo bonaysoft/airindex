@@ -14,10 +14,27 @@ export function wrangler(args) {
   return JSON.parse(result.stdout)
 }
 
-export function deployFork({ name, database, run, query, workerName = process.env.WRANGLER_CI_OVERRIDE_NAME }) {
+export function targetConfig(config, workerName) {
+  if (!workerName) return config
+  if (!/^[a-z0-9-]+$/.test(workerName)) throw Error('Invalid Worker name')
+  return config.replace(/^(name|database_name) = "[^"]+"/gm, `$1 = "${workerName}"`)
+}
+
+export function previewConfig(config, name, databases) {
+  const preview = databases.find((db) => db.name === name + '-preview')
+  if (!preview?.uuid || preview.uuid === databases.find((db) => db.name === name)?.uuid)
+    throw Error(`Configure a separate ${name}-preview database before enabling preview builds.`)
+  return config + `
+[[previews.d1_databases]]
+binding = "DB"
+database_name = "${preview.name}"
+database_id = "${preview.uuid}"
+migrations_dir = "migrations"
+`
+}
+
+export function deploy({ name, database, run, query }) {
   if (!name || !database || name !== database) throw Error('Use the same name for the Worker and D1 database.')
-  if (workerName && workerName !== name)
-    throw Error(`Workers Builds targets ${workerName}. Set the Worker name to ${name} before deploying.`)
   const databases = query(['d1', 'list', '--json'])
   if (!databases.some((db) => db.name === database)) run('d1', 'create', database, '--no-update-config')
   run('d1', 'migrations', 'apply', 'DB', '--remote')
@@ -38,7 +55,7 @@ export function deployFork({ name, database, run, query, workerName = process.en
   try {
     const file = join(dir, 'secrets.json')
     writeFileSync(file, JSON.stringify({ MASTER_KEY: randomBytes(32).toString('hex') }), { mode: 0o600 })
-    console.log('Creating MASTER_KEY. Set ADMIN_KEY in Worker secrets to unlock the console.')
+    console.log('Creating MASTER_KEY. Set ADMIN_USERNAME and a sign-in method in Worker secrets to unlock the console.')
     run('deploy', '--secrets-file', file)
   } finally {
     rmSync(dir, { recursive: true, force: true })

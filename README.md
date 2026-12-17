@@ -45,34 +45,26 @@ You need a GitHub account and a Cloudflare account with Workers and D1 enabled. 
 | Production branch | `main` |
 | Root directory | Repository root |
 | Build command | Leave empty |
-| Deploy command | `pnpm run deploy:fork` |
+| Deploy command | `pnpm run deploy` |
 
-Use an account where the Worker and database name `nabmux` are available. The deploy token needs permission to edit Workers scripts and D1 databases. The fork command uses [wrangler.fork.toml](wrangler.fork.toml). The upstream project's `deploy` and `preview` commands target its own infrastructure.
+Use an account where the Worker and database name `nabmux` are available. The deploy token needs permission to edit Workers scripts and D1 databases. Everyone uses the same [wrangler.toml](wrangler.toml). No database IDs or domain edits are needed.
 
-### 2. Unlock the console
+### 2. Set up the administrator
 
-The site starts locked. Only someone with access to your Cloudflare account can configure sign-in.
+Open **Workers & Pages → nabmux → Settings → Variables and Secrets**. Add the values below as runtime **Secrets** and deploy the changes. For a password-only setup you need just two values, `ADMIN_USERNAME` and `ADMIN_PASSWORD`.
 
-1. Generate a random key of at least 32 characters in your password manager. Save it as your administrator key.
-2. In **Workers & Pages → nabmux → Settings → Variables and Secrets**, add a **Secret** named `ADMIN_KEY`. Paste the key and deploy the change. This is a runtime secret, separate from build variables.
-3. Open the Worker's HTTPS address and sign in with that key. The console currently uses Simplified Chinese. Enter your administrator key in the single sign-in field.
+| Variable | When to set it | Value |
+| --- | --- | --- |
+| `ADMIN_USERNAME` | Required | The sole administrator's username. With OIDC, use the exact `sub` claim from the provider's ID token. |
+| `ADMIN_PASSWORD` | Optional | A strong, unique password to enable password sign-in. |
+| `OIDC_ISSUER` | Optional, paired with `OIDC_CLIENT_ID` | Issuer URL matching the provider's discovery document. |
+| `OIDC_CLIENT_ID` | Optional, paired with `OIDC_ISSUER` | Public client ID for this instance. |
 
-Changing `ADMIN_KEY` signs out existing key sessions. Use this to recover access if you lose your key. Leave `MASTER_KEY` unchanged. It encrypts stored credentials and sessions, and Cloudflare cannot show you its value after creation. Neither secret belongs in a media client.
+Open the Worker's HTTPS address. The console shows each configured sign-in method. You can use a password, OIDC, or both. The console stays locked until a username and at least one method are configured. There is no public registration. The console currently uses Simplified Chinese.
 
-<details>
-<summary>Optional single sign-on with OpenID Connect</summary>
+For **OIDC**, register a public client with authorization code flow and PKCE (S256). Set the callback to `https://YOUR-WORKER/auth/callback`. NabMux compares the signed ID token's `sub` with `ADMIN_USERNAME` exactly. If you also enable password login, enter that same subject as the username.
 
-Register a public client with authorization code flow and PKCE (S256). Use the exact callback URL `https://YOUR-WORKER/auth/callback`. Add all three values as Worker **Secrets** so they survive deployments.
-
-| Secret | Value |
-| --- | --- |
-| `OIDC_ISSUER` | Issuer URL matching the provider's discovery document |
-| `OIDC_CLIENT_ID` | Public client ID |
-| `ADMIN_SUB` | The administrator's exact `sub` claim for this client |
-
-Only that subject can sign in. Setting any OIDC field disables key login, even if the other fields are missing. Remove the unused `ADMIN_KEY` after verifying sign-in. To switch back, set a fresh `ADMIN_KEY` and remove all three OIDC fields.
-
-</details>
+To reset a password, replace `ADMIN_PASSWORD` in Cloudflare. This invalidates existing password sessions. Keep the automatically generated `MASTER_KEY` unchanged so stored credentials remain readable. Media clients use separate API keys.
 
 ### 3. Update your instance
 
@@ -191,11 +183,11 @@ The upstream **Tracker sync** workflow checks for changes daily. It opens a revi
 
 ## Contributing
 
-Use Node.js 24 and pnpm 10. Create a local `.dev.vars` with separate random values of at least 32 characters for `MASTER_KEY` and `ADMIN_KEY`. Keep this file private.
+Use Node.js 24 and pnpm 10. Create a local `.dev.vars` with `ADMIN_USERNAME`, `ADMIN_PASSWORD`, and a separate random `MASTER_KEY` of at least 32 characters. Keep this file private.
 
 ```sh
 pnpm install --frozen-lockfile
-pnpm exec wrangler d1 migrations apply DB --local --config wrangler.fork.toml
+pnpm exec wrangler d1 migrations apply DB --local
 pnpm build
 pnpm dev
 ```
