@@ -2,7 +2,7 @@ import { type C, digest, random, seal } from '../auth'
 import { browserCookie, browserSites } from '../cardigann'
 import { session } from '../cardigann/session'
 import { type BrowserCookie, cookieReader } from '../cookies'
-import { type Connection, connection, rows, uuid7 } from '../indexers'
+import { type Connection, connection, insertIndexer, rows, uuid7 } from '../indexers'
 import { withExit } from '../network'
 import { musicCatalogues } from '../providers'
 
@@ -51,11 +51,24 @@ function candidates(cookies: BrowserCookie[]) {
 
 async function settle(c: C, { id: sync, exit }: Sync, candidate: Candidate, all: Row[]) {
   const managed = all.find((r) => r.cookie_sync_id === sync && r.platform === candidate.platform)
-  const row = managed ?? all.find((r) => !r.cookie_sync_id && r.platform === candidate.platform)
-  const saved = row ? await connection(c, row) : null
+  const tracker = candidate.platform.startsWith('bt:')
+  const unmanaged = all.filter((r) => !r.cookie_sync_id && r.platform === candidate.platform)
+  let row = managed ?? unmanaged.find((r) => (tracker ? r.exit_name === exit : !r.credentials_encrypted))
+  let saved = row ? await connection(c, row) : null
   if (managed && saved && JSON.stringify(saved.account) === JSON.stringify(candidate.account)) return false
   const profile = await withExit(c, row?.exit_name ?? exit, candidate.verify, row?.revision)
   if (!profile) throw new Error('Sign-in rejected')
+  if (!row && !tracker) {
+    for (const existing of unmanaged) {
+      if (existing.exit_name !== exit) continue
+      const previous = await connection(c, existing)
+      if (previous?.profile.externalAccountId === profile.externalAccountId) {
+        row = existing
+        saved = previous
+        break
+      }
+    }
+  }
   const value = { account: candidate.account, profile }
   const now = Date.now()
   if (row) {
@@ -80,24 +93,18 @@ async function settle(c: C, { id: sync, exit }: Sync, candidate: Candidate, all:
     return true
   }
   const id = uuid7()
-  const inserted = await c.env.DB.prepare(
-    "INSERT INTO indexers(id,platform,name,status,exit_name,revision,generation,credentials_encrypted,cookie_sync_id,created_at,updated_at) SELECT ?,?,?,'enabled',?,?,?,?,?,?,? WHERE EXISTS(SELECT 1 FROM cookie_syncs WHERE id=? AND deleted_at IS NULL) ON CONFLICT DO NOTHING",
-  )
-    .bind(
+  const inserted = await insertIndexer(
+    c,
+    {
       id,
-      candidate.platform,
-      candidate.name,
+      platform: candidate.platform,
+      name: candidate.name,
       exit,
-      random(),
-      random(),
-      await seal(c, `source:${id}`, value),
-      sync,
-      now,
-      now,
-      sync,
-    )
-    .run()
-  return inserted.meta.changes > 0
+      credentials: await seal(c, `source:${id}`, value),
+    },
+    sync,
+  )
+  return !!inserted
 }
 
 export async function apply(c: C, target: Sync, cookies: BrowserCookie[]) {

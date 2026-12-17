@@ -1745,3 +1745,110 @@ test('[spec: native/delivery] aggregate direct trackers, seal private links and 
     upstream.mockRestore()
   }
 })
+
+test('[spec: indexers/unique] concurrent proofs share a tracker slot across catalogues until removed', async () => {
+  const { cookie, upstream } = await trackers()
+  try {
+    async function proof(platform: string) {
+      const response = await call('/admin/indexer-tests', { name: platform, platform, exit: 'direct' }, '', cookie)
+      expect(response.status).toBe(200)
+      return response.json()
+    }
+    const alternative = 'bt:Prowlarr:11:linuxtracker'
+    const proofs = await Promise.all([proof(linux), proof(alternative)])
+    const saves = await Promise.all(proofs.map((token) => call('/admin/indexers', token, '', cookie)))
+    expect(saves.map((r) => r.status).sort()).toEqual([201, 409])
+    const [one] = await listed(cookie)
+    expect((await change(cookie, one.id, false)).status).toBe(200)
+    const retry = await proof(alternative)
+    expect((await call('/admin/indexers', retry, '', cookie)).status).toBe(409)
+    expect(await listed(cookie)).toMatchObject([{ id: one.id, enabled: false }])
+    expect((await change(cookie, one.id)).status).toBe(204)
+    expect((await call('/admin/indexers', retry, '', cookie)).status).toBe(201)
+  } finally {
+    upstream.mockRestore()
+  }
+})
+
+test('[spec: indexers/unique] alternate showRSS IDs share one site', async () => {
+  const { cookie, upstream, save } = await trackers()
+  try {
+    upstream.mockImplementation(
+      async () =>
+        new Response(
+          '<rss><channel><item><raw_title>Ubuntu</raw_title><link>magnet:?xt=urn:btih:' +
+            hash +
+            '</link></item></channel></rss>',
+        ),
+    )
+    await save('bt:Prowlarr:11:showrss-yml')
+    const other = await call(
+      '/admin/indexer-tests',
+      { platform: 'bt:Jackett:0:showrss', name: 'showRSS', exit: 'direct' },
+      '',
+      cookie,
+    )
+    expect(other.status).toBe(200)
+    expect((await call('/admin/indexers', await other.json(), '', cookie)).status).toBe(409)
+  } finally {
+    upstream.mockRestore()
+  }
+})
+
+test('[spec: indexers/unique] other sync keys and exit changes cannot replace a private tracker', async () => {
+  const { cookie, save, listed } = await privateSetup()
+  const home = await save('home')
+  const work = await save('work')
+  const key = await syncKey(cookie, 'home')
+  expect((await upload(key, { 'proaudiotorrents.org': { sid: 'controlled-home' } })).status).toBe(200)
+  expect(await listed()).toHaveLength(2)
+  expect((await call('/admin/exits/' + work, { exit: 'home' }, '', cookie)).status).toBe(409)
+  expect(await listed()).toEqual(
+    expect.arrayContaining([
+      expect.objectContaining({ id: home, exit: 'home' }),
+      expect.objectContaining({ id: work, exit: 'work' }),
+    ]),
+  )
+  expect((await call('/admin/exits/' + work, { exit: 'work' }, '', cookie)).status).toBe(200)
+})
+
+test('[spec: indexers/accounts] a browser sync cannot claim another manual music account', async () => {
+  const cookie = await owner()
+  const encrypted = await seal({ env } as C, 'source:qqmusic', {
+    account: qqAccount('manual'),
+    profile: { externalAccountId: 'other', displayName: 'Original', avatarUrl: null },
+  })
+  db.prepare("UPDATE indexers SET credentials_encrypted=? WHERE id='qqmusic'").run(encrypted)
+  const first = await syncKey(cookie)
+  await upload(first, qq('browser'))
+  await upload(first, qq('refreshed'))
+  const second = await syncKey(cookie)
+  await upload(second, qq('another'))
+  const accounts = (await listed(cookie)).filter((s) => s.platform === 'qqmusic')
+  expect(accounts).toHaveLength(3)
+  expect(accounts).toEqual(
+    expect.arrayContaining([
+      expect.objectContaining({ id: 'qqmusic', account: 'Original' }),
+      expect.objectContaining({ sync: first.id, account: 'Music' }),
+      expect.objectContaining({ sync: second.id, account: 'Music' }),
+    ]),
+  )
+  expect(db.prepare("SELECT credentials_encrypted FROM indexers WHERE id='qqmusic'").get()).toMatchObject({
+    credentials_encrypted: encrypted,
+  })
+})
+
+test('[spec: indexers/accounts] a matching manual music account keeps its identity and settings', async () => {
+  const cookie = await owner()
+  await change(cookie, 'qqmusic', false)
+  const encrypted = await seal({ env } as C, 'source:qqmusic', {
+    account: qqAccount('manual'),
+    profile: { externalAccountId: '123', displayName: 'Original', avatarUrl: null },
+  })
+  db.prepare("UPDATE indexers SET credentials_encrypted=? WHERE id='qqmusic'").run(encrypted)
+  const sync = await syncKey(cookie)
+  await upload(sync, qq('browser'))
+  expect((await listed(cookie)).filter((s) => s.platform === 'qqmusic')).toMatchObject([
+    { id: 'qqmusic', name: 'Renamed', enabled: false, connected: true, sync: sync.id, account: 'Music' },
+  ])
+})

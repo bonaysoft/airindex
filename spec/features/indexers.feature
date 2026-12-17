@@ -37,3 +37,24 @@ Feature: Manage saved indexers
     When the upgrade runs more than once
     Then all three platforms retain their old query semantics and private settings without revealing secrets
     And removed indexers stay removed
+
+  @indexers/recommendations
+  Scenario: Choose recommended public trackers
+    Given an administrator browsing public trackers
+    When they select recommendations and refine the selection across searches
+    Then only selected sites are tested and enabled
+    And the administrator can retry failed sites without adding successful ones again
+
+  @indexers/unique
+  Scenario: Manage a tracker already in use
+    Given a saved tracker, including one that is turned off
+    When the administrator finds the site in the directory
+    Then they can manage or resume it without adding another copy
+    And simultaneous requests cannot add a second copy on the same exit
+
+  @indexers/accounts
+  Scenario: Choose the sign-in method by music platform
+    Given platforms with and without CookieCloud support
+    When the administrator opens Music
+    Then platforms with CookieCloud receive accounts only by sync and all others offer manual setup
+    And a new account leaves other accounts on the platform independently manageable

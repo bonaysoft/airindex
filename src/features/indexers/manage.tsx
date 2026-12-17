@@ -231,7 +231,7 @@ export function ManageIndexer({ source, done }: { source: Source; done: (closed?
             <span className="flex-1">
               <StatusDot tone={source.connected ? 'ok' : 'warn'}>
                 {source.connected ? (source.account ?? '已登录') : '未登录'}
-                {source.browserSync && ' · 浏览器同步'}
+                {source.browserSync && ' · CookieCloud 同步'}
               </StatusDot>
             </span>
             {source.browserSync && !source.connected && source.signIn && (
@@ -259,7 +259,7 @@ export function ManageIndexer({ source, done }: { source: Source; done: (closed?
             )}
           </div>
           {source.browserSync && (
-            <p className="text-muted-foreground text-xs">登录状态来自浏览器同步，在浏览器里保持登录即可续期。</p>
+            <p className="text-muted-foreground text-xs">登录状态由 CookieCloud 同步，在浏览器里保持登录即可续期。</p>
           )}
         </div>
       )}

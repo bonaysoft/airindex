@@ -1,4 +1,4 @@
-import { accessLabels, type Entry, platformId, reasons } from '../../../shared/catalog'
+import { type Entry, platformId, reasons } from '../../../shared/catalog'
 import type { Definition } from '../../shared/api'
 
 export type Kind = 'music' | Entry['access']
@@ -14,14 +14,7 @@ export type Row = {
   platform?: string
 }
 
-export const filters = [
-  ['', '全部'],
-  ['music', '音乐'],
-  ['public', '公开站'],
-  ['private', '私有站'],
-] as const
-export type Filter = (typeof filters)[number][0]
-export const kindLabels: Record<Kind, string> = { music: '音乐', ...accessLabels }
+export type Filter = '' | 'public' | 'private' | 'music'
 const routeLabels = { http: 'HTTP', local: '内网', i2p: 'I2P' }
 const actionLabels = { thanks: '致谢', comment: '评论', login: '重新登录' }
 
@@ -96,7 +89,7 @@ export function definitionRow(d: Definition): Row {
   }
 }
 
-export function visible(rows: Row[], query: string, filter: Filter) {
+export function visible<T extends Row>(rows: T[], query: string, filter: Filter) {
   const needle = query.trim().toLowerCase()
   return rows
     .filter(
