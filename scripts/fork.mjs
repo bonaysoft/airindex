@@ -24,7 +24,7 @@ export function previewConfig(config, name, databases) {
   const preview = databases.find((db) => db.name === name + '-preview')
   if (!preview?.uuid || preview.uuid === databases.find((db) => db.name === name)?.uuid)
     throw Error(`Configure a separate ${name}-preview database before enabling preview builds.`)
-  return config + `
+  return config.replace('[[d1_databases]]', `[[d1_databases]]\npreview_database_id = "${preview.uuid}"`) + `
 [[previews.d1_databases]]
 binding = "DB"
 database_name = "${preview.name}"

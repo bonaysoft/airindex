@@ -24,7 +24,7 @@ try {
   else if (preview) {
     const isolated = previewConfig(config, name, query(['d1', 'list', '--json']))
     writeFileSync(file, isolated + bindings)
-    run('d1', 'migrations', 'apply', name + '-preview', '--remote')
+    run('d1', 'migrations', 'apply', 'DB', '--remote', '--preview')
     run('preview')
   } else {
     deploy({ name, database: rawConfig.d1_databases[0].database_name, run, query })

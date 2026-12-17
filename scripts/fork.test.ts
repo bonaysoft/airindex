@@ -51,6 +51,7 @@ test('[spec: fork/deploy] the connected Worker and its database move together an
   const production = { name: 'custom', uuid: 'prod' }
   expect(() => previewConfig(config, 'custom', [production])).toThrow('separate')
   const preview = previewConfig(config, 'custom', [production, { name: 'custom-preview', uuid: 'preview' }])
-  expect(preview).toContain('database_id = "preview"')
+  expect(preview).toContain('[[d1_databases]]\npreview_database_id = "preview"')
+  expect(preview).toContain('\ndatabase_id = "preview"')
   expect(preview).not.toContain('"prod"')
 })
