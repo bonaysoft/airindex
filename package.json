@@ -49,6 +49,7 @@
     "@types/react-dom": "^19.3.0",
     "crypto-js": "4.2.0",
     "dependency-cruiser": "^18.9.1",
+    "jsdom": "31.0.0",
     "music-metadata": "11.14.0",
     "tailwindcss": "^4.3.5",
     "tar-stream": "^3.3.0",

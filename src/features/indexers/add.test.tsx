@@ -1,0 +1,171 @@
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { act } from 'react'
+import { createRoot } from 'react-dom/client'
+import { afterEach, expect, test, vi } from 'vitest'
+import type { Definition, Source } from '@/shared/api'
+import { Dialog } from '@/shared/ui/dialog'
+import { AddIndexer } from './add'
+import { choices, enableBatch } from './choices'
+import { MusicDirectory } from './music'
+import { definitionRow } from './rows'
+
+const definition = (id: string, name: string): Definition => ({
+  id: 'bt:NabMux:1:' + id,
+  name,
+  type: 'site',
+  browserSync: false,
+  access: 'public',
+  fields: [],
+  required: false,
+  importable: false,
+  qualities: [],
+})
+const a = definition('knaben', 'Knaben'),
+  b = definition('torrentscsv', 'Torrents.csv'),
+  c = definition('anidex', 'Anidex')
+const source = (d: Definition): Source => ({
+  ...d,
+  id: 'saved-' + d.id,
+  platform: d.id,
+  exit: 'direct',
+  enabled: true,
+  connected: false,
+  search: true,
+})
+const host = document.createElement('div')
+let root: ReturnType<typeof createRoot> | undefined
+function mount(view: React.ReactNode) {
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
+  root = createRoot(host)
+  act(() => root?.render(view))
+}
+afterEach(() => {
+  act(() => root?.unmount())
+  root = undefined
+  vi.unstubAllGlobals()
+  vi.restoreAllMocks()
+})
+function button(text: string) {
+  const element = Array.from(host.querySelectorAll('button')).find((el) => el.textContent.includes(text))
+  if (!element) throw Error('Missing button ' + text)
+  return element
+}
+const click = (text: string) => act(() => button(text).click())
+function search(text: string) {
+  const input = host.querySelector('input[type=search]')!
+  act(() => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, text)
+    input.dispatchEvent(new Event('input', { bubbles: true }))
+  })
+}
+test('[spec: indexers/recommendations] select across searches, keep only failed items for retry', async () => {
+  const cache = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity } } })
+  cache.setQueryData(['cardigann'], { sites: [] })
+  const finish = vi.fn(),
+    lock = vi.fn()
+  const tests: string[] = []
+  const saves: string[] = []
+  const fetcher = vi.spyOn(globalThis, 'fetch').mockImplementation(async (url, options) => {
+    const body = JSON.parse(String(options?.body))
+    if (url === '/admin/indexer-tests') {
+      tests.push(body.platform)
+      if (body.platform === b.id && tests.length < 3) return Response.json({ detail: '测试失败' }, { status: 502 })
+      return Response.json({ token: body.platform })
+    }
+    saves.push(body.token)
+    return Response.json(source(body.token === a.id ? a : b), { status: 201 })
+  })
+  mount(
+    <QueryClientProvider client={cache}>
+      <Dialog open>
+        <AddIndexer
+          directory={[c, b, a]}
+          routes={{}}
+          sources={[]}
+          exits={['direct']}
+          synced={false}
+          initialKind="public"
+          lock={lock}
+          finish={finish}
+          done={() => {}}
+        />
+      </Dialog>
+    </QueryClientProvider>,
+  )
+  expect(host.querySelector('strong')?.textContent).toBe('Knaben')
+  expect(host.querySelectorAll('input:checked')).toHaveLength(0)
+  click('选中推荐')
+  search('Knaben')
+  expect(host.querySelectorAll('input:checked')).toHaveLength(1)
+  click('音乐')
+  click('公开 BT')
+  expect(host.querySelectorAll('input:checked')).toHaveLength(2)
+  expect(fetcher).not.toHaveBeenCalled()
+  await act(async () => {
+    button('启用所选').click()
+    await vi.waitFor(() => expect(lock).toHaveBeenCalledWith(false))
+  })
+  expect(host.textContent).toContain('测试失败')
+  expect(host.querySelectorAll('input:checked')).toHaveLength(1)
+  await act(async () => {
+    button('启用所选').click()
+    await vi.waitFor(() => expect(finish).toHaveBeenCalledWith(1))
+  })
+  expect(saves).toEqual([a.id, b.id])
+  expect(tests.filter((id) => id === a.id)).toHaveLength(1)
+  cache.clear()
+})
+test('[spec: indexers/unique] resume a disabled tracker even when saved from a different catalog', async () => {
+  const old = { ...source(a), platform: 'bt:Jackett:0:knaben', enabled: false, name: 'Saved' }
+  const list = choices([definitionRow(a), definitionRow({ ...a, id: old.platform })], [old])
+  expect(list).toHaveLength(1)
+  const fetcher = vi.spyOn(globalThis, 'fetch').mockResolvedValue(Response.json({ ...old, enabled: true }))
+  const report = vi.fn()
+  await enableBatch(list, report)
+  expect(report).toHaveBeenCalledWith('knaben')
+  expect(fetcher).toHaveBeenCalledTimes(1)
+  expect(fetcher.mock.calls[0][1]?.method).toBe('PUT')
+})
+test('[spec: indexers/accounts] CookieCloud capability alone separates synced platforms from manual setup', () => {
+  const sync: Definition = {
+    ...a,
+    type: 'music',
+    id: 'netease',
+    name: '网易云音乐',
+    browserSync: true,
+    signIn: 'https://music.163.com/',
+    importable: true,
+  }
+  const manual: Definition = {
+    ...sync,
+    id: 'jamendo',
+    name: 'Jamendo',
+    browserSync: false,
+    signIn: undefined,
+    fields: ['clientId'],
+    required: true,
+  }
+  const guest: Definition = { ...manual, id: 'audius', name: 'Audius', fields: [], required: false, importable: false }
+  const add = vi.fn(),
+    manage = vi.fn()
+  const saved = { ...source(sync), account: 'Alice', connected: true }
+  mount(
+    <MusicDirectory
+      platforms={[manual, guest, sync]}
+      sources={[saved, { ...saved, id: 'second', account: 'Bob' }]}
+      query=""
+      synced
+      manage={manage}
+      add={add}
+    />,
+  )
+  expect(host.querySelectorAll('section')).toHaveLength(2)
+  expect(host.querySelector('section')?.textContent).toContain('已同步 2 个账号')
+  expect(host.querySelector('section a[href="https://music.163.com/"]')).toBeTruthy()
+  expect(host.querySelector('[aria-label="手动添加 网易云音乐"]')).toBeNull()
+  click('Alice')
+  expect(manage).toHaveBeenCalledWith(saved)
+  click('添加账号')
+  expect(add).toHaveBeenCalledWith(manual)
+  expect(host.textContent).toContain('无需登录')
+})

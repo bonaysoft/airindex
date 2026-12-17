@@ -1,7 +1,7 @@
 import { AsyncLocalStorage } from 'node:async_hooks'
 import { HTTPException } from 'hono/http-exception'
 import { z } from 'zod'
-import { type C, random } from './auth'
+import type { C } from './auth'
 import { catalogueHosts } from './providers/catalogues/hosts'
 
 const exitAlias = z.string().regex(/^[a-z][a-z0-9_]{0,31}$/)
@@ -67,15 +67,6 @@ export async function assigned(c: C, id: string) {
   return route
 }
 export const exitInput = z.object({ exit: exitAlias }).strict()
-export async function setExit(c: C, id: string, name: string) {
-  binding(c, name)
-  const now = Date.now()
-  await c.env.DB.prepare(
-    'UPDATE indexers SET exit_name=?,revision=?,updated_at=? WHERE id=? AND exit_name<>? AND deleted_at IS NULL',
-  )
-    .bind(name, random(), now, id, name)
-    .run()
-}
 export async function withExit<T>(c: C, name: string, fn: () => Promise<T>, revision = name) {
   const route: Route = { revision, tunnel: binding(c, name) }
   try {

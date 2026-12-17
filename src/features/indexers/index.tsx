@@ -96,13 +96,15 @@ function Row({ source, exits, manage }: { source: Source; exits: string[]; manag
 }
 
 export function Indexers({ initial }: { initial: IndexersState }) {
-  const { data, error, refetch } = useQuery(sourcesQuery)
-  const syncs = useQuery(syncsQuery)
+  const [adding, setAdding] = useState(false)
+  const { data, error, refetch } = useQuery({ ...sourcesQuery, refetchOnWindowFocus: adding && 'always' })
+  const syncs = useQuery({ ...syncsQuery, refetchOnWindowFocus: adding && 'always' })
   const cache = useQueryClient()
   const [kind, setKind] = useState(initial.kind)
   const [q, setQ] = useState(initial.q)
   const [open, setOpen] = useState<string | null>(initial.open)
-  const [adding, setAdding] = useState(false)
+  const [busy, lock] = useState(false)
+  const [notice, setNotice] = useState('')
   const show = (id: string | null) => {
     setOpen(id)
     writeState({ open: id ?? '' })
@@ -116,12 +118,23 @@ export function Indexers({ initial }: { initial: IndexersState }) {
         title="索引器"
         description="音乐平台和 BT 站点都在这里，客户端通过同一个地址搜索所有启用的索引器。"
         action={
-          <Button disabled={!data} onClick={() => setAdding(true)}>
+          <Button
+            disabled={!data}
+            onClick={() => {
+              setNotice('')
+              setAdding(true)
+            }}
+          >
             <Plus aria-hidden />
             添加索引器
           </Button>
         }
       />
+      {notice && (
+        <p role="status" className="text-success text-sm">
+          {notice}
+        </p>
+      )}
       {error ? (
         <Problem error={error} retry={refetch} />
       ) : !data ? (
@@ -129,7 +142,12 @@ export function Indexers({ initial }: { initial: IndexersState }) {
       ) : !data.sources.length ? (
         <Empty title="还没有索引器">
           <p className="text-muted-foreground">添加音乐平台或 BT 站点，或者用浏览器同步自动添加已登录的站点。</p>
-          <Button onClick={() => setAdding(true)}>
+          <Button
+            onClick={() => {
+              setNotice('')
+              setAdding(true)
+            }}
+          >
             <Plus aria-hidden />
             添加索引器
           </Button>
@@ -193,11 +211,28 @@ export function Indexers({ initial }: { initial: IndexersState }) {
           )}
         </DialogContent>
       </Dialog>
-      <Dialog open={adding && !!data} onOpenChange={setAdding}>
-        <DialogContent className="sm:max-w-2xl">
+      <Dialog
+        open={adding && !!data}
+        onOpenChange={(value) => {
+          if (!busy) setAdding(value)
+        }}
+      >
+        <DialogContent
+          showCloseButton={!busy}
+          className="max-h-[calc(100dvh-2rem)] grid-cols-1 grid-rows-[minmax(0,1fr)] sm:max-w-2xl"
+        >
           {data && adding && (
             <AddIndexer
               directory={data.directory}
+              initialKind={kind || 'public'}
+              lock={lock}
+              finish={(count) => {
+                setAdding(false)
+                setNotice('已启用 ' + count + ' 个公开站点')
+                setKind('public')
+                setQ('')
+                writeState({ kind: 'public', q: '' })
+              }}
               routes={data.routes}
               exits={data.exits}
               sources={data.sources}

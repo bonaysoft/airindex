@@ -1,13 +1,14 @@
 import { HTTPException } from 'hono/http-exception'
 import { z } from 'zod'
+import { trackerKey } from '../shared/tracker'
 import { type C, digest, open, random, seal } from './auth'
 import { directOnly, searchSite, site } from './cardigann'
-import { lookupSite } from './cardigann/registry'
+import { lookupSite, sites } from './cardigann/registry'
 import { browserSignIn } from './cardigann/rules'
 import { authenticate } from './cardigann/session'
 import { music } from './definitions'
-import { tunnelExits, checkExit, exitInput, withExit } from './network'
 import { adapters, nativeAccount } from './native'
+import { checkExit, exitInput, tunnelExits, withExit } from './network'
 import type { ConnectedMusicAccount } from './providers'
 export function assertTrackerExit(c: C, platform: string, exit: string) {
   if (!platform.startsWith('bt:')) return
@@ -197,6 +198,69 @@ export async function testIndexer(c: C) {
     return { token: await seal(c, 'tested', { id, platform, exit, name, credentials, exp: Date.now() + 600000 }) }
   })
 }
+export class TrackerConflict extends HTTPException {
+  constructor() {
+    super(409, { message: '这个出口已添加该站点，请管理已有索引器。' })
+  }
+}
+
+const trackerPatterns = new Map<string, Set<string>>()
+for (const [platform, rule] of sites()) {
+  const key = trackerKey(platform)
+  const patterns = trackerPatterns.get(key) ?? new Set<string>()
+  patterns.add(`bt:*:*:${rule.id}`)
+  trackerPatterns.set(key, patterns)
+}
+function aliases(platform: string) {
+  return JSON.stringify(platform.startsWith('bt:') ? [...(trackerPatterns.get(trackerKey(platform)) ?? [])] : [])
+}
+const available = `NOT EXISTS (
+  SELECT 1 FROM indexers i JOIN json_each(?) patterns ON i.platform GLOB patterns.value
+  WHERE i.deleted_at IS NULL AND i.exit_name=?
+)`
+
+export async function insertIndexer(
+  c: C,
+  { id, platform, name, exit, credentials }: Omit<Tested, 'exp'>,
+  sync: string | null = null,
+) {
+  const now = Date.now()
+  return c.env.DB.prepare(
+    `INSERT INTO indexers(id,platform,name,status,exit_name,revision,generation,credentials_encrypted,cookie_sync_id,created_at,updated_at)
+     SELECT ?,?,?,'enabled',?,?,?,?,?,?,?
+     WHERE (? IS NULL OR EXISTS(SELECT 1 FROM cookie_syncs WHERE id=? AND deleted_at IS NULL))
+       AND ${available}
+     ON CONFLICT DO NOTHING RETURNING *`,
+  )
+    .bind(
+      id,
+      platform,
+      name,
+      exit,
+      random(),
+      random(),
+      credentials,
+      sync,
+      now,
+      now,
+      sync,
+      sync,
+      aliases(platform),
+      exit,
+    )
+    .first<Row>()
+}
+
+export async function setExit(c: C, row: Row, exit: string) {
+  if (row.exit_name === exit) return
+  const updated = await c.env.DB.prepare(
+    `UPDATE indexers SET exit_name=?,revision=?,updated_at=? WHERE id=? AND deleted_at IS NULL AND ${available} RETURNING id`,
+  )
+    .bind(exit, random(), Date.now(), row.id, aliases(row.platform), exit)
+    .first()
+  if (!updated) throw new TrackerConflict()
+}
+
 export async function create(c: C) {
   const { token } = z
     .object({ token: z.string() })
@@ -205,15 +269,8 @@ export async function create(c: C) {
   const { id, platform, name, exit, credentials, exp } = await open<Tested>(c, 'tested', token)
   if (exp <= Date.now()) throw new HTTPException(410)
   assertTrackerExit(c, platform, exit)
-  const now = Date.now()
-  const row = await withExit(c, exit, async () =>
-    c.env.DB.prepare(
-      "INSERT INTO indexers(id,platform,name,status,exit_name,revision,generation,credentials_encrypted,created_at,updated_at) VALUES(?,?,?,'enabled',?,?,?,?,?,?) ON CONFLICT(id) DO NOTHING RETURNING *",
-    )
-      .bind(id, platform, name, exit, random(), random(), credentials, now, now)
-      .first<Row>(),
-  )
-  if (!row) throw new HTTPException(409)
+  const row = await withExit(c, exit, () => insertIndexer(c, { id, platform, name, exit, credentials }))
+  if (!row) throw platform.startsWith('bt:') ? new TrackerConflict() : new HTTPException(409)
   return view(c, row)
 }
 export async function update(c: C, id: string) {

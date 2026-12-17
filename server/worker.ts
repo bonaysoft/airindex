@@ -8,9 +8,20 @@ import { lookupSite, trackerRoutes } from './cardigann/registry'
 import { TrackerLoginError } from './cardigann/transport'
 import { cookieCloud, createSync, listSyncs, removeSync } from './cookiecloud'
 import { directory } from './definitions'
-import { AccountMismatch, assertTrackerExit, create, instance, rows, testIndexer, update, view } from './indexers'
-import { tunnelExits, checkExit, exitInput, exits, setExit, TunnelError, withExit } from './network'
+import {
+  AccountMismatch,
+  assertTrackerExit,
+  create,
+  instance,
+  rows,
+  setExit,
+  TrackerConflict,
+  testIndexer,
+  update,
+  view,
+} from './indexers'
 import { nativeDirectory } from './native'
+import { checkExit, exitInput, exits, TunnelError, tunnelExits, withExit } from './network'
 import { MusicResourceUnavailableError } from './providers'
 import { connect } from './sources'
 import { download, find, index, resolve } from './tracks'
@@ -62,7 +73,10 @@ app.onError((e, c) => {
   const detail =
     e instanceof MusicResourceUnavailableError
       ? (problems[e.availability.reason ?? ''] ?? '当前索引器无法提供完整歌曲。')
-      : e instanceof TunnelError || e instanceof AccountMismatch || e instanceof TrackerLoginError
+      : e instanceof TunnelError ||
+          e instanceof AccountMismatch ||
+          e instanceof TrackerConflict ||
+          e instanceof TrackerLoginError
         ? e.message
         : title
   return c.body(
@@ -126,11 +140,11 @@ app.post('/admin/exits/check', async (c) => {
   return c.json(await checkExit(c, exit))
 })
 app.post('/admin/exits/:source', async (c) => {
-  const { id, platform } = await instance(c, c.req.param('source'))
+  const row = await instance(c, c.req.param('source'))
   const { exit } = exitInput.parse(await c.req.json())
-  assertTrackerExit(c, platform, exit)
+  assertTrackerExit(c, row.platform, exit)
   if (!exits(c).includes(exit)) throw new HTTPException(400)
-  await setExit(c, id, exit)
+  await setExit(c, row, exit)
   return c.json({ ok: true })
 })
 app.get('/admin/sources', async (c) => {
