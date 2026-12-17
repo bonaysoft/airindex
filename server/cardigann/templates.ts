@@ -2,10 +2,12 @@ export type Vars = Record<string, string>
 
 export function regex(source: string) {
   const flags = new Set('g')
-  const pattern = source.replace(/\(\?([ims]+)\)/g, (_, modifiers: string) => {
-    for (const flag of modifiers) flags.add(flag)
-    return ''
-  })
+  const pattern = source
+    .replaceAll('\\p{IsCJKUnifiedIdeographs}', '\\u4e00-\\u9fff')
+    .replace(/\(\?([ims]+)\)/g, (_, modifiers: string) => {
+      for (const flag of modifiers) flags.add(flag)
+      return ''
+    })
   return new RegExp(pattern, [...flags].join(''))
 }
 

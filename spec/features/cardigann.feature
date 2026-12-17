@@ -5,6 +5,18 @@ Feature: Execute pinned Cardigann definitions across tracker families
     When a tracker uses nested conditions, categories, defaults and field filters
     Then the rendered request and extracted values match its declared semantics
 
+  @cardigann/keywords
+  Scenario: Search The Pirate Bay without corrupting words
+    Given either pinned definition of The Pirate Bay
+    When a client searches for Linux or Ubuntu
+    Then the upstream query preserves the letters and normalizes case and separators
+
+  @cardigann/empty
+  Scenario: Ignore a zero-result placeholder
+    Given a tracker that returns a placeholder when nothing matches
+    When the response reports zero results
+    Then the feed contains no releases or download links
+
   @cardigann/ratios
   Scenario: Interpret promotions and categories
     Given a NexusPHP style cookie tracker and a JSON API tracker

@@ -145,8 +145,8 @@ function lookup(row: unknown, path: string) {
   let v = row
   if (path === '$' || !path) return v
   for (const key of path
-    .replace(/^\$\./, '')
     .replace(/\[(\d+)\]/g, '.$1')
+    .replace(/^\$\./, '')
     .split('.')) {
     if (!v || typeof v !== 'object' || !Object.hasOwn(v, key)) return
     v = (v as Record<string, unknown>)[key]
@@ -199,11 +199,16 @@ export function readers(
   multiple = false,
   missingAttributeEqualsNoResults = false,
   dateheaders?: Field,
+  countSelector?: string,
 ): Reader[] {
   if (format === 'json') {
     const query = render(selector, vars)
     const root = JSON.parse(body)
     if (errors.some((s) => lookup(root, render(s, vars)))) throw Error('Tracker error')
+    if (countSelector) {
+      const count = lookup(root, render(countSelector, vars))
+      if (count === 0 || count === '0') return []
+    }
     const { path, matches } = jsonSelector(query)
     const rows = lookup(root, path)
     if (rows == null && missingAttributeEqualsNoResults) return []

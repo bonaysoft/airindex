@@ -148,3 +148,25 @@ test('[spec: cardigann/magnets] extract a hash after a same-site detail request'
   expect(fetcher.mock.calls[1][0]).toBe('https://kinozal.me/get_srv_details.php?action=2&id=42')
   expect(response.headers.get('location')).toBe('magnet:?xt=urn:btih:' + hash)
 })
+
+const pirateBay = ['bt:Jackett:0:thepiratebay', 'bt:Prowlarr:11:thepiratebay']
+test.each(pirateBay)('[spec: cardigann/keywords] %s keeps keyword letters and normalizes separators', async (id) => {
+  const upstream = vi
+    .spyOn(globalThis, 'fetch')
+    .mockImplementation(async () => Response.json([{ id: '123', name: 'Ubuntu Linux', info_hash: 'a'.repeat(40) }]))
+  for (const [query, expected] of [
+    ['Linux', 'linux'],
+    ['Ubuntu', 'ubuntu'],
+    ['Ubuntu - Linux 24.04', 'ubuntu.linux.24.04'],
+  ]) {
+    const hits = await searchSite(id, query)
+    expect(new URL(String(upstream.mock.lastCall![0])).searchParams.get('q')).toBe(expected)
+    expect(hits[0]?.magnet).toBe('magnet:?xt=urn:btih:' + 'a'.repeat(40))
+  }
+})
+test.each(pirateBay)('[spec: cardigann/empty] %s ignores the zero ID placeholder', async (id) => {
+  vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
+    Response.json([{ id: '0', name: 'No results returned', info_hash: '0'.repeat(40) }]),
+  )
+  expect(await searchSite(id, 'no match')).toEqual([])
+})
