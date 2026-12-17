@@ -8,7 +8,7 @@ Connect each source once. Search it from Lidarr, Sonarr, Radarr, or Prowlarr.<br
 Run your own indexer on Cloudflare Workers with a GitHub fork.
 
 [![Check](https://github.com/bonaysoft/nabmux/actions/workflows/check.yml/badge.svg?branch=main)](https://github.com/bonaysoft/nabmux/actions/workflows/check.yml)
-[![License](https://img.shields.io/badge/license-AGPL--3.0-blue)](LICENSE)
+[![License](https://img.shields.io/badge/license-GPL--3.0--only-blue)](LICENSE)
 [![Runs on Cloudflare Workers](https://img.shields.io/badge/runs%20on-Cloudflare%20Workers-F38020?logo=cloudflare&logoColor=white)](https://workers.cloudflare.com/)
 
 [Self-hosting](#self-hosting) · [First search](#first-search) · [Torznab API](#torznab-api) · [Advanced setup](#advanced-setup) · [Contributing](#contributing)
@@ -182,4 +182,4 @@ Run `pnpm verify` before submitting changes. Run `pnpm contract` after a Torznab
 
 ## License and credits
 
-NabMux is licensed under [AGPL-3.0](LICENSE). It includes [starter code](LICENSE.starter) and music adapters from [AirTrove](https://github.com/bonaysoft/airtrove). Thanks to [Jackett](https://github.com/Jackett/Jackett) and [Prowlarr](https://github.com/Prowlarr/Indexers) for maintaining the tracker definitions.
+NabMux is licensed under [GPL-3.0-only](LICENSE). It includes code from `saas-web-starter` and music adapters from [AirTrove](https://github.com/bonaysoft/airtrove). Thanks to [Jackett](https://github.com/Jackett/Jackett) and [Prowlarr](https://github.com/Prowlarr/Indexers) for maintaining the tracker definitions.
