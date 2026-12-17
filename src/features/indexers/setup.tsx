@@ -10,6 +10,7 @@ import { Label } from '@/shared/ui/label'
 import { NativeSelect, NativeSelectOption } from '@/shared/ui/native-select'
 import { Credentials } from './credentials'
 import { AboutSite, DetailHeader } from './directory'
+import { messages } from './messages'
 import { accountFrom, complete, credentialFields, directMediaHint, exitLabel } from './model'
 import type { About } from './rows'
 
@@ -44,6 +45,8 @@ export function Setup({
   done: (source: Source) => void
 }) {
   const form = useId()
+  const m = messages()
+  const t = m.setup
   const site = definition.type === 'site'
   const [probe, setProbe] = useState(definition.probe ?? 'Ubuntu')
   const [exit, setExit] = useState(definition.route ? '' : (exits[0] ?? ''))
@@ -66,11 +69,7 @@ export function Setup({
     save.reset()
   }
   const ready = !!exit && (!site || !!probe.trim()) && (!definition.required || complete(fields, values))
-  const note = site
-    ? definition.required
-      ? '私有站点 · 填写凭据并测试搜索后保存'
-      : '公开站点 · 测试搜索后保存'
-    : '音乐平台 · 填写凭据并测试后保存'
+  const note = t.notes[site ? (definition.required ? 'private' : 'public') : 'music']
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       <DetailHeader name={definition.name} note={note} back={back} />
@@ -86,7 +85,7 @@ export function Setup({
         <fieldset disabled={busy} className="grid max-w-lg gap-5 px-5 py-5">
           {about && <AboutSite about={about} />}
           <div className="grid gap-2">
-            <Label htmlFor="indexer-exit">网络出口</Label>
+            <Label htmlFor="indexer-exit">{t.exit}</Label>
             <NativeSelect
               id="indexer-exit"
               className="w-full"
@@ -98,7 +97,7 @@ export function Setup({
             >
               {definition.route && (
                 <NativeSelectOption value="" disabled>
-                  请选择隧道
+                  {t.chooseTunnel}
                 </NativeSelectOption>
               )}
               {exits.map((v) => (
@@ -107,14 +106,12 @@ export function Setup({
                 </NativeSelectOption>
               ))}
             </NativeSelect>
-            {definition.directMedia && <p className="text-muted-foreground text-xs">{directMediaHint}</p>}
-            {definition.route && (
-              <p className="text-muted-foreground text-xs">选择隧道后，测试和后续请求都会通过它访问这个站点。</p>
-            )}
+            {definition.directMedia && <p className="text-muted-foreground text-xs">{directMediaHint()}</p>}
+            {definition.route && <p className="text-muted-foreground text-xs">{t.tunnelHint}</p>}
           </div>
           {definition.required && fields.length > 0 && (
             <div className="grid gap-4 rounded-xl border p-4">
-              <p className="text-sm font-medium">登录凭据</p>
+              <p className="text-sm font-medium">{t.credentials}</p>
               <Credentials
                 fields={fields}
                 values={values}
@@ -127,7 +124,7 @@ export function Setup({
           )}
           {site && (
             <div className="grid gap-2">
-              <Label htmlFor="indexer-probe">测试关键词</Label>
+              <Label htmlFor="indexer-probe">{t.testQuery}</Label>
               <Input
                 id="indexer-probe"
                 maxLength={160}
@@ -137,14 +134,11 @@ export function Setup({
                   setProbe(e.target.value)
                 }}
               />
-              <p className="text-muted-foreground text-xs">填一个这个站点一定能搜到的名称，搜到结果才能保存。</p>
+              <p className="text-muted-foreground text-xs">{t.testQueryHint}</p>
             </div>
           )}
           {definition.action && (
-            <p className="bg-muted text-muted-foreground rounded-lg px-3 py-2 text-xs">
-              每次取种需要先确认{{ thanks: '致谢', comment: '评论', login: '重新登录' }[definition.action]}
-              ，客户端无法自动取种。
-            </p>
+            <p className="bg-muted text-muted-foreground rounded-lg px-3 py-2 text-xs">{t.action(definition.action)}</p>
           )}
           {check.data && (
             <p
@@ -152,7 +146,7 @@ export function Setup({
               className="border-success/30 bg-success/10 text-success flex items-center gap-2 rounded-lg border px-3 py-2"
             >
               <CircleCheck className="size-4" aria-hidden />
-              测试通过，可以保存。
+              {t.passed}
             </p>
           )}
           {(check.error || save.error) && <Problem error={check.error || save.error} />}
@@ -161,19 +155,19 @@ export function Setup({
       <div className="bg-muted/40 flex items-center justify-between gap-3 border-t px-5 py-3">
         <div className="flex items-center gap-2 text-xs">
           <Step n={1} done={!!check.data} active={!check.data}>
-            测试
+            {t.test}
           </Step>
           <span className="bg-border h-px w-4" aria-hidden />
           <Step n={2} done={false} active={!!check.data}>
-            保存
+            {t.save}
           </Step>
         </div>
         <div className="flex gap-2">
           <Button variant="ghost" disabled={busy} onClick={back}>
-            返回
+            {m.back}
           </Button>
           <Button type="submit" form={form} disabled={busy || !ready}>
-            {check.data ? (save.isPending ? '保存中…' : '保存') : check.isPending ? '测试中…' : '测试'}
+            {check.data ? (save.isPending ? t.saving : t.save) : check.isPending ? t.testing : t.test}
           </Button>
         </div>
       </div>

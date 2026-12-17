@@ -5,14 +5,16 @@ import { Button } from '@/shared/ui/button'
 import { Card, CardAction, CardDescription, CardHeader, CardTitle } from '@/shared/ui/card'
 import { Loading, PageHeader, Problem } from '@/shared/ui/feedback'
 import { Exits } from './exits'
+import { messages } from './messages'
 import { BrowserSync } from './sync'
 
 export function Settings({ name }: { name: string }) {
+  const t = messages()
   const sources = useQuery(sourcesQuery)
   const leave = useMutation({ mutationFn: logout, onSuccess: () => location.replace('/') })
   return (
     <div className="grid gap-6">
-      <PageHeader title="设置" />
+      <PageHeader title={t.title} />
       {sources.error ? (
         <Problem error={sources.error} retry={sources.refetch} />
       ) : !sources.data ? (
@@ -23,12 +25,12 @@ export function Settings({ name }: { name: string }) {
       <Exits />
       <Card>
         <CardHeader>
-          <CardTitle>账号</CardTitle>
-          <CardDescription>以 {name} 的身份管理这个索引器。</CardDescription>
+          <CardTitle>{t.account}</CardTitle>
+          <CardDescription>{t.signedInAs(name)}</CardDescription>
           <CardAction>
             <Button variant="outline" size="sm" disabled={leave.isPending} onClick={() => leave.mutate()}>
               <LogOut aria-hidden />
-              退出登录
+              {t.signOut}
             </Button>
           </CardAction>
         </CardHeader>

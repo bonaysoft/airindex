@@ -2,6 +2,7 @@ import { AsyncLocalStorage } from 'node:async_hooks'
 import { HTTPException } from 'hono/http-exception'
 import { z } from 'zod'
 import type { C } from './auth'
+import { Problem } from './i18n'
 import { catalogueHosts } from './providers/catalogues/hosts'
 
 const exitAlias = z.string().regex(/^[a-z][a-z0-9_]{0,31}$/)
@@ -31,9 +32,9 @@ const allowed = [
 ]
 const plainHttpCatalogues = ['search.5sing.kugou.com']
 
-export class TunnelError extends HTTPException {
+export class TunnelError extends Problem {
   constructor(status: 502 | 503 = 502) {
-    super(status, { message: '隧道无法连接目标服务，请检查网络出口。未切换到直连。' })
+    super(status, 'tunnel')
   }
 }
 

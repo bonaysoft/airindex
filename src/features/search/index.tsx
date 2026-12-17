@@ -2,6 +2,7 @@ import { useMutation, useQuery } from '@tanstack/react-query'
 import { AudioLines, Download, LoaderCircle, Magnet, Search as SearchIcon } from 'lucide-react'
 import { useState } from 'react'
 import { type Quality, quality, resolveTrack, type Source, searchQuery, sourcesQuery, type Track } from '@/shared/api'
+import { formatDate, formatNumber, list } from '@/shared/i18n'
 import { instanceLabel } from '@/shared/lib/instance'
 import { Badge } from '@/shared/ui/badge'
 import { Button } from '@/shared/ui/button'
@@ -9,8 +10,7 @@ import { Empty, Loading, PageHeader, Problem } from '@/shared/ui/feedback'
 import { Input } from '@/shared/ui/input'
 import { Label } from '@/shared/ui/label'
 import { NativeSelect, NativeSelectOption } from '@/shared/ui/native-select'
-
-const qualities: Record<Quality, string> = { standard: '标准', exhigh: '极高', lossless: '无损', hires: 'Hi-Res' }
+import { messages } from './messages'
 
 function duration(ms?: number | null) {
   if (!ms || ms <= 0) return null
@@ -19,19 +19,21 @@ function duration(ms?: number | null) {
 }
 
 export function releaseFacts(track: Track) {
+  const t = messages()
   const { downloadVolumeFactor: down, uploadVolumeFactor: up } = track
   return [
-    track.size !== undefined && `${(track.size / 1048576).toLocaleString(undefined, { maximumFractionDigits: 1 })} MiB`,
-    track.seeders !== undefined && `做种 ${track.seeders}`,
-    track.leechers !== undefined && `下载 ${track.leechers}`,
-    down === 0 && '免费',
-    up === 2 && '双倍上传',
+    track.size !== undefined && `${formatNumber(track.size / 1048576, { maximumFractionDigits: 1 })} MiB`,
+    track.seeders !== undefined && t.seeders(track.seeders),
+    track.leechers !== undefined && t.leechers(track.leechers),
+    down === 0 && t.free,
+    up === 2 && t.doubleUpload,
     track.resolution,
-    track.published && new Date(track.published).toLocaleDateString('zh-CN'),
+    track.published && formatDate(track.published),
   ].filter((fact): fact is string => !!fact)
 }
 
 function Release({ track, source }: { track: Track; source: string }) {
+  const t = messages()
   return (
     <li className="flex items-center gap-3 px-4 py-3">
       <Magnet className="text-muted-foreground size-4 shrink-0" aria-hidden />
@@ -59,7 +61,7 @@ function Release({ track, source }: { track: Track; source: string }) {
           nativeButton={false}
           render={
             <a href={track.url}>
-              {track.requiresAction ? '确认后取种' : track.delivery === 'magnet' ? '磁力链接' : '种子'}
+              {track.requiresAction ? t.confirmFirst : track.delivery === 'magnet' ? t.magnet : t.torrent}
             </a>
           }
         />
@@ -69,6 +71,7 @@ function Release({ track, source }: { track: Track; source: string }) {
 }
 
 function Recording({ track, source, selected }: { track: Track; source: string; selected: Quality }) {
+  const t = messages()
   const download = useMutation({
     mutationFn: () => resolveTrack(track, selected),
     gcTime: 0,
@@ -93,11 +96,11 @@ function Recording({ track, source, selected }: { track: Track; source: string; 
       </div>
       {track.url ? (
         <>
-          <Badge variant="secondary">{qualities[selected]}</Badge>
+          <Badge variant="secondary">{t.qualities[selected]}</Badge>
           <Button
             variant="outline"
             size="icon-sm"
-            aria-label={`下载 ${track.title}`}
+            aria-label={t.download(track.title)}
             disabled={download.isPending}
             onClick={() => download.mutate()}
           >
@@ -105,7 +108,7 @@ function Recording({ track, source, selected }: { track: Track; source: string; 
           </Button>
         </>
       ) : (
-        <span className="text-muted-foreground text-xs">暂无可下载的文件</span>
+        <span className="text-muted-foreground text-xs">{t.noFile}</span>
       )}
       {download.error && (
         <div className="basis-full">
@@ -127,32 +130,34 @@ function Results({
   selected: Quality
   filter: string
 }) {
+  const t = messages()
   const { data, error, refetch, isFetching } = useQuery(searchQuery(q, filter))
   const name = (id: string) => {
     const source = sources.find((s) => s.id === id)
     return source ? instanceLabel(source) : id
   }
   if (error) return <Problem error={error} retry={refetch} />
-  if (!data || isFetching) return <Loading label="正在搜索…" />
+  if (!data || isFetching) return <Loading label={t.searching} />
   return (
     <section className="grid gap-3">
-      <p className="text-muted-foreground text-xs">{data.items.length} 条结果</p>
+      <p className="text-muted-foreground text-xs">{t.results(data.items.length)}</p>
       {data.failed.length > 0 && (
         <p role="status" className="text-warning text-xs">
-          {data.failed
-            .map((id) =>
-              data.expired.includes(id)
-                ? `${name(id)}（需要重新登录）`
-                : data.tunnelFailures.includes(id)
-                  ? `${name(id)}（隧道不可用）`
-                  : name(id),
-            )
-            .join('、')}{' '}
-          这次没有返回结果，下面是其他索引器的结果。
+          {t.failed(
+            list(
+              data.failed.map((id) =>
+                data.expired.includes(id)
+                  ? t.expired(name(id))
+                  : data.tunnelFailures.includes(id)
+                    ? t.tunnel(name(id))
+                    : name(id),
+              ),
+            ),
+          )}
         </p>
       )}
       {data.items.length === 0 ? (
-        <p className="text-muted-foreground py-8 text-center">没有找到结果，换个关键词试试。</p>
+        <p className="text-muted-foreground py-8 text-center">{t.none}</p>
       ) : (
         <ul className="bg-card divide-y rounded-xl border">
           {data.items.map((track) =>
@@ -189,6 +194,7 @@ export function SearchPage({
   initialSource: string
   initialQuality: Quality
 }) {
+  const t = messages()
   const [filter, setFilter] = useState(initialSource)
   const [selected, setSelected] = useState<Quality>(initialQuality)
   const { data, error, refetch } = useQuery(sourcesQuery)
@@ -203,14 +209,14 @@ export function SearchPage({
   }
   return (
     <div className="grid gap-6">
-      <PageHeader title="搜索" description="在所有启用的索引器里搜索，结果和客户端看到的一样。" />
+      <PageHeader title={t.title} description={t.description} />
       {error ? (
         <Problem error={error} retry={refetch} />
       ) : !data ? (
         <Loading />
       ) : !searchable.length ? (
-        <Empty title="没有可以搜索的索引器">
-          <Button nativeButton={false} render={<a href="/?page=indexers">去添加索引器</a>} />
+        <Empty title={t.nothing}>
+          <Button nativeButton={false} render={<a href="/?page=indexers">{t.addIndexer}</a>} />
         </Empty>
       ) : (
         <>
@@ -228,8 +234,8 @@ export function SearchPage({
                   type="search"
                   name="q"
                   className="h-10 pl-9"
-                  aria-label="关键词"
-                  placeholder="歌名、歌手、电影或剧集…"
+                  aria-label={t.keywords}
+                  placeholder={t.placeholder}
                   maxLength={160}
                   required
                   autoComplete="off"
@@ -237,13 +243,13 @@ export function SearchPage({
                 />
               </div>
               <Button type="submit" size="lg">
-                搜索
+                {t.search}
               </Button>
             </form>
             <div className="flex flex-wrap gap-4">
               <div className="flex items-center gap-2">
                 <Label htmlFor="search-indexer" className="text-muted-foreground font-normal">
-                  索引器
+                  {t.indexer}
                 </Label>
                 <NativeSelect
                   id="search-indexer"
@@ -254,7 +260,7 @@ export function SearchPage({
                     setFilter(e.currentTarget.value)
                   }}
                 >
-                  <NativeSelectOption value="">全部</NativeSelectOption>
+                  <NativeSelectOption value="">{t.all}</NativeSelectOption>
                   {searchable.map((s) => (
                     <NativeSelectOption key={s.id} value={s.id}>
                       {instanceLabel(s)}
@@ -265,7 +271,7 @@ export function SearchPage({
               {offered.length > 0 && (
                 <div className="flex items-center gap-2">
                   <Label htmlFor="search-quality" className="text-muted-foreground font-normal">
-                    音质
+                    {t.quality}
                   </Label>
                   <NativeSelect
                     id="search-quality"
@@ -275,7 +281,7 @@ export function SearchPage({
                   >
                     {offered.map((v) => (
                       <NativeSelectOption key={v} value={v}>
-                        {qualities[v]}
+                        {t.qualities[v]}
                       </NativeSelectOption>
                     ))}
                   </NativeSelect>

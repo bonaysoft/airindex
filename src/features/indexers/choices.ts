@@ -1,5 +1,6 @@
 import { type Definition, type Source, saveIndexer, testIndexer, updateIndexer } from '@/shared/api'
 import { trackerKey } from '../../../shared/tracker'
+import { messages } from './messages'
 import type { Row } from './rows'
 
 const recommended = new Map([
@@ -51,7 +52,7 @@ export function selectable(item: Choice) {
   return !!item.quick && !item.saved.some((s) => s.enabled) && item.saved.length <= 1
 }
 export async function enable(item: Choice) {
-  if (!selectable(item) || !item.quick) throw Error('站点状态已改变，请刷新。')
+  if (!selectable(item) || !item.quick) throw Error(messages().choices.changed)
   const [existing] = item.saved
   if (existing) return updateIndexer(existing.id, true)
   const { id: platform, probe } = item.quick
@@ -66,7 +67,7 @@ export async function enableBatch(items: Choice[], report: (key: string, error?:
         await enable(item)
         report(item.key)
       } catch (error) {
-        report(item.key, error instanceof Error ? error.message : '启用失败')
+        report(item.key, error instanceof Error ? error.message : messages().choices.failed)
       }
     }
   }

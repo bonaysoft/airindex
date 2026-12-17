@@ -1,5 +1,6 @@
 import { type Health, health } from '@/features/indexers'
 import type { Source } from '@/shared/api'
+import { messages } from './messages'
 
 export type Step = { id: 'indexer' | 'key' | 'client'; title: string; done: boolean; href: string }
 
@@ -7,10 +8,11 @@ export function steps(sources: Source[], keys: number): Step[] | null {
   const indexer = sources.some((s) => s.enabled)
   const key = keys > 0
   if (indexer && key) return null
+  const t = messages().steps
   return [
-    { id: 'indexer', title: '添加并启用一个索引器', done: indexer, href: '/?page=indexers' },
-    { id: 'key', title: '为媒体客户端创建访问密钥', done: key, href: '/?page=clients' },
-    { id: 'client', title: '把地址和密钥填进客户端', done: false, href: '/?page=clients' },
+    { id: 'indexer', title: t.indexer, done: indexer, href: '/?page=indexers' },
+    { id: 'key', title: t.key, done: key, href: '/?page=clients' },
+    { id: 'client', title: t.client, done: false, href: '/?page=clients' },
   ]
 }
 

@@ -3,10 +3,10 @@ import { z } from 'zod'
 import type { C } from './auth'
 import { groups, site } from './cardigann'
 import { lookupSite } from './cardigann/registry'
-import { directory } from './definitions'
+import { musicIds } from './definitions'
 import { rows } from './indexers'
 
-export const sourceId = z.enum(directory.filter((d) => d.type === 'music').map((d) => d.id))
+export const sourceId = z.enum(musicIds)
 const selector = z.union([sourceId, z.uuidv7()]).optional()
 
 export async function enabled(c: C) {

@@ -38,8 +38,8 @@ test('[spec: overview/attention] list enabled indexers that need sign-in, an acc
     source({ id: 'exit', exit: 'gone' }),
   ]
   expect(attention(sources, ['direct']).map(({ source, health }) => [source.id, health.label, health.fix])).toEqual([
-    ['session', '浏览器登录已失效', { label: '去登录', href: 'https://music.163.com/' }],
-    ['account', '需要连接账号', { label: '连接账号' }],
-    ['exit', '网络出口不可用', { label: '更换出口' }],
+    ['session', 'Browser sign-in expired', { label: 'Sign in', href: 'https://music.163.com/' }],
+    ['account', 'Account needed', { label: 'Connect account' }],
+    ['exit', 'Network exit unavailable', { label: 'Change exit' }],
   ])
 })

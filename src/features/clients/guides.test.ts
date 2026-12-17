@@ -7,6 +7,6 @@ test('[spec: clients/setup-guide] give each media client the address, API path a
     ['Lidarr', 'https://index.example.org', '/api', '3000'],
     ['Sonarr', 'https://index.example.org', '/api', '5000'],
     ['Radarr', 'https://index.example.org', '/api', '2000'],
-    ['Prowlarr', 'https://index.example.org', '/api', '全部'],
+    ['Prowlarr', 'https://index.example.org', '/api', 'All'],
   ])
 })

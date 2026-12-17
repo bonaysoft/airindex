@@ -43,7 +43,7 @@ function candidates(cookies: BrowserCookie[]) {
       verify: async () => {
         if (rule.login?.test) await session(rule, account)
         else if (!(await searchSite(platform, rule.probe ?? 'Ubuntu', [], true, account)).length) return null
-        return { displayName: '站点已登录', externalAccountId: await digest(rule.base), avatarUrl: null }
+        return { displayName: 'Signed in', externalAccountId: await digest(rule.base), avatarUrl: null }
       },
     })
   }

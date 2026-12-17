@@ -5,16 +5,12 @@ import { Overview } from '@/features/overview'
 import { SearchPage } from '@/features/search'
 import { Settings } from '@/features/settings'
 import { quality } from '@/shared/api'
+import { messages } from './messages'
 
-export const pages = [
-  ['overview', '概览'],
-  ['indexers', '索引器'],
-  ['search', '搜索'],
-  ['clients', '客户端'],
-  ['settings', '设置'],
-] as const
-export type Page = (typeof pages)[number][0]
-const page = z.enum(pages.map(([id]) => id) as [Page, ...Page[]])
+export const pages = ['overview', 'indexers', 'search', 'clients', 'settings'] as const
+export type Page = (typeof pages)[number]
+const page = z.enum(pages)
+export const pageLabel = (id: Page) => messages().pages[id]
 
 export function readRoute(search: string) {
   const params = new URLSearchParams(search)
@@ -53,9 +49,9 @@ export function ConsoleRoute({
     default:
       return (
         <div className="grid justify-items-start gap-4">
-          <h1 className="text-2xl font-semibold">找不到这个页面</h1>
+          <h1 className="text-2xl font-semibold">{messages().notFound}</h1>
           <a className="text-primary hover:underline" href="/">
-            回到概览
+            {messages().home}
           </a>
         </div>
       )

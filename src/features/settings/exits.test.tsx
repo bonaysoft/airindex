@@ -14,7 +14,7 @@ test('[spec: music/egress] check the selected exit without revealing addresses o
     expect.objectContaining({ method: 'POST', body: '{"exit":"home"}' }),
   )
   network.mockResolvedValueOnce(Response.json({ region: '192.0.2.1', colo: 'YYZ' }))
-  await expect(checkExit('home')).rejects.toThrow('无法读取服务器响应')
+  await expect(checkExit('home')).rejects.toThrow('Could not read the server response')
 })
 
 test('[spec: music/egress] save one explicit selection and surface a rejected change', async () => {

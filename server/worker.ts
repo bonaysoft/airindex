@@ -5,39 +5,17 @@ import { z } from 'zod'
 import { admin, auth, client, digest, type Env, random } from './auth'
 import { directOnly } from './cardigann'
 import { lookupSite, trackerRoutes } from './cardigann/registry'
-import { TrackerLoginError } from './cardigann/transport'
 import { cookieCloud, createSync, listSyncs, removeSync } from './cookiecloud'
 import { directory } from './definitions'
-import {
-  AccountMismatch,
-  assertTrackerExit,
-  create,
-  instance,
-  platformName,
-  rows,
-  setExit,
-  TrackerConflict,
-  testIndexer,
-  update,
-  view,
-} from './indexers'
+import { localeOf, messagesFor, Problem, problemText } from './i18n'
+import { assertTrackerExit, create, instance, platformName, rows, setExit, testIndexer, update, view } from './indexers'
 import { nativeDirectory } from './native'
-import { checkExit, exitInput, exits, TunnelError, tunnelExits, withExit } from './network'
+import { checkExit, exitInput, exits, tunnelExits, withExit } from './network'
 import { MusicResourceUnavailableError } from './providers'
 import { connect } from './sources'
 import { download, find, index, resolve } from './tracks'
 
 const app = new Hono<Env>()
-const problems: Record<string, string> = {
-  membership_required: '此曲需要有效会员。',
-  purchase_required: '此曲需要单独购买。',
-  trial_only: '当前账号只能试听，无法下载完整文件。',
-  region_restricted: '此曲在当前地区不可用。',
-  authentication_required: '请先连接索引器或重新登录。',
-  removed_or_unlicensed: '此曲已下架或暂未获授权。',
-  risk_control: '平台暂时限制了访问，请稍后重试。',
-  rate_limited: '请求过于频繁，请稍后再试。',
-}
 const temporaryRefusals = new Set(['risk_control', 'rate_limited'])
 app.onError((e, c) => {
   const temporary = e instanceof MusicResourceUnavailableError && temporaryRefusals.has(e.availability.reason)
@@ -58,27 +36,13 @@ app.onError((e, c) => {
     console.warn(JSON.stringify({ event: 'music_failed', status, error: String(e), cause: String(e.cause ?? '') }))
   if (status === 401) c.header('WWW-Authenticate', 'Bearer')
   if (temporary) c.header('Retry-After', '60')
-  const title =
-    (
-      {
-        400: '请求参数有误',
-        401: '请先登录或检查访问密钥',
-        403: '无权访问',
-        404: '未找到索引器',
-        409: '索引器无法提供该资源',
-        410: '链接已失效',
-        413: '请求过大',
-        416: '音频范围无效',
-      } as Record<number, string>
-    )[status] ?? '索引器暂时无法响应'
+  const t = messagesFor(c)
+  const title = t.titles[status] ?? t.unavailable
   const detail =
     e instanceof MusicResourceUnavailableError
-      ? (problems[e.availability.reason ?? ''] ?? '当前索引器无法提供完整歌曲。')
-      : e instanceof TunnelError ||
-          e instanceof AccountMismatch ||
-          e instanceof TrackerConflict ||
-          e instanceof TrackerLoginError
-        ? e.message
+      ? (problemText(c, e.availability.reason ?? '') ?? t.problems.incomplete)
+      : e instanceof Problem
+        ? t.problems[e.code]
         : title
   return c.body(
     JSON.stringify({ type: 'about:blank', title, status, detail, instance: `urn:request:${c.get('requestId')}` }),
@@ -129,7 +93,7 @@ app.get('/admin/exits', async (c) =>
     exits: exits(c),
     sources: (await rows(c)).map(({ id, exit_name: exit, platform }) => ({
       id,
-      name: platformName(platform),
+      name: platformName(platform, localeOf(c)),
       exit,
       allowedExits: lookupSite(platform)?.route ? tunnelExits(c) : undefined,
       directOnly: directOnly(platform) || undefined,
@@ -151,7 +115,7 @@ app.post('/admin/exits/:source', async (c) => {
 app.get('/admin/sources', async (c) => {
   return c.json({
     sources: await Promise.all((await rows(c)).map((row) => view(c, row))),
-    directory: [...directory, ...nativeDirectory],
+    directory: [...directory(localeOf(c)), ...nativeDirectory],
     routes: trackerRoutes(c),
     exits: exits(c),
   })

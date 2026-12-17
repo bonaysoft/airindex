@@ -122,8 +122,18 @@ test('[spec: cardigann/actions] automatic clients and cross-origin forms cannot 
   const body = await page.text()
   expect(body).toContain('测试站')
   expect(body).toContain('tracker.invalid')
-  expect(body).toContain('确认发表评论')
+  expect(body).toContain('Confirm: post a comment')
   expect(body).not.toMatch(/<script>|default-comment|sid=test/)
+  // [spec: language/server-messages]
+  const english = await (await app.request(url, { headers: { 'Accept-Language': 'en-US,en;q=0.9' } }, env)).text()
+  expect(english).toContain('<html lang="en">')
+  const chosen = await (
+    await app.request(url, { headers: { Cookie: 'locale=zh', 'Accept-Language': 'en-US' } }, env)
+  ).text()
+  expect(chosen).toContain('<html lang="zh-CN">')
+  expect(chosen).toContain('确认发表评论')
+  const browser = await (await app.request(url, { headers: { 'Accept-Language': 'zh-CN,zh;q=0.9' } }, env)).text()
+  expect(browser).toContain('确认发表评论')
   expect((await submit(undefined, origin, '')).status).toBe(401)
   expect((await submit(undefined, 'https://other.invalid')).status).toBe(403)
   expect((await submit('action=thanks')).status).toBe(403)
@@ -168,7 +178,7 @@ test('[spec: cardigann/actions] a fresh download requires its own confirmation',
   expect(next).not.toBe(url)
   url = next
   const page = await app.request(url, {}, env)
-  expect(await page.text()).toContain('确认发表评论')
+  expect(await page.text()).toContain('Confirm: post a comment')
   expect(upstream).toHaveBeenCalledTimes(2)
   expect((await submit()).status).toBe(200)
   expect(upstream).toHaveBeenCalledTimes(4)
@@ -229,7 +239,7 @@ test.each<{
 }>([
   {
     action: 'thanks',
-    label: '发送致谢',
+    label: 'Confirm: send thanks',
     path: 'thanks.php',
     inputs: { torrentid: '{{ .DownloadUri.Query.id }}' },
     body: 'action=thanks',
@@ -237,7 +247,7 @@ test.each<{
   },
   {
     action: 'login',
-    label: '重新登录',
+    label: 'Confirm: sign in again',
     path: 'login.php',
     inputs: { username: '{{ .Config.username }}', password: '{{ .Config.password }}' },
     body: 'action=login&username=tester&password=one-time',

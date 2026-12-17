@@ -5,10 +5,12 @@ import { repository } from '@/shared/config'
 import { Button } from '@/shared/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/shared/ui/card'
 import { Loading, Problem } from '@/shared/ui/feedback'
+import { messages } from './messages'
 
-export const exitName = (id: string) => (id === 'direct' ? '直连' : `隧道 ${id}`)
+export const exitName = (id: string) => (id === 'direct' ? messages().direct : messages().tunnel(id))
 
 function Exit({ id, used }: { id: string; used: number }) {
+  const t = messages()
   const check = useMutation({ mutationFn: checkExit })
   const Icon = id === 'direct' ? Cloud : Network
   return (
@@ -18,8 +20,8 @@ function Exit({ id, used }: { id: string; used: number }) {
         <strong className="font-medium">{exitName(id)}</strong>
         <p className="text-muted-foreground text-xs" role="status">
           {check.data
-            ? `连接正常 · 地区 ${check.data.region} · 节点 ${check.data.colo}`
-            : `${id === 'direct' ? '从 Cloudflare 直接访问' : '从隧道所在的网络访问'} · ${used} 个索引器在用`}
+            ? t.healthy(check.data.region, check.data.colo)
+            : `${id === 'direct' ? t.directRoute : t.tunnelRoute} · ${t.inUse(used)}`}
         </p>
         {check.error && <Problem error={check.error} />}
       </div>
@@ -27,25 +29,24 @@ function Exit({ id, used }: { id: string; used: number }) {
         variant="outline"
         size="sm"
         disabled={check.isPending}
-        aria-label={`测试${exitName(id)}`}
+        aria-label={t.testExit(exitName(id))}
         onClick={() => check.mutate(id)}
       >
         <Activity aria-hidden />
-        {check.isPending ? '测试中…' : '测试'}
+        {check.isPending ? t.testing : t.test}
       </Button>
     </li>
   )
 }
 
 export function Exits() {
+  const t = messages()
   const { data, error, refetch } = useQuery(exitsQuery)
   return (
     <Card>
       <CardHeader>
-        <CardTitle>网络出口</CardTitle>
-        <CardDescription>
-          给 Worker 添加名为 EXIT_HOME 的 VPC Network 绑定，刷新后就能看到隧道 home。每个索引器可单独选择出口。
-        </CardDescription>
+        <CardTitle>{t.exits}</CardTitle>
+        <CardDescription>{t.exitsHint}</CardDescription>
       </CardHeader>
       <CardContent className="grid gap-3">
         {error ? (
@@ -65,7 +66,7 @@ export function Exits() {
           target="_blank"
           rel="noreferrer"
         >
-          如何添加隧道
+          {t.addTunnel}
           <ExternalLink className="size-3.5" aria-hidden />
         </a>
       </CardContent>

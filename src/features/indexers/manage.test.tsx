@@ -15,8 +15,8 @@ test('[spec: music/egress] retain an unbound exit and warn without silently sele
       />
     </QueryClientProvider>,
   )
-  expect(html).toContain('office（不可用）')
-  expect(html).toContain('不会改用直连')
+  expect(html).toContain('office (unavailable)')
+  expect(html).toContain('will not switch to direct')
   expect(html).toMatch(/<option[^>]*value="office"[^>]*selected/)
   expect(html).not.toMatch(/<option[^>]*value="direct"[^>]*selected/)
 })
@@ -33,6 +33,6 @@ test('[spec: music/egress] a source whose recordings bypass the exit says so bes
         />
       </QueryClientProvider>,
     )
-  expect(render(true)).toContain(directMediaHint)
-  expect(render()).not.toContain(directMediaHint)
+  expect(render(true)).toContain(directMediaHint())
+  expect(render()).not.toContain(directMediaHint())
 })
