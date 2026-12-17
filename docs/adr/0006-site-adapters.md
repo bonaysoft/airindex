@@ -12,7 +12,7 @@ An upstream selector can drift for one version of one site. Adding site names to
 
 Load corrections by site ID during the catalogue build. Pin the original origin, optionally select the upstream source and version, and apply each change to a separate copy before compilation. Fail the build on unmatched or invalid corrections. The Worker consumes compiled rules and the UI consumes their capability metadata.
 
-Keep route authorization in the deployment. HTTP, local services and I2P require an explicit per-site tunnel binding. Account actions require same-origin administrator approval and a single-use grant. Hash-only private releases use signed delivery. NabMux executes bundled tracker definitions directly. Torznab is the client-facing protocol. External Torznab endpoints cannot be registered as sources.
+For HTTP, local services and I2P, the administrator selects a bound tunnel on each indexer before testing. Limit requests to the origin in the bundled definition. Account actions require same-origin administrator approval and a single-use grant. Hash-only private releases use signed delivery. NabMux executes bundled tracker definitions directly. Torznab is the client-facing protocol. External Torznab endpoints cannot be registered as sources.
 
 ## Consequences
 

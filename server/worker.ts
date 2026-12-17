@@ -9,7 +9,7 @@ import { TrackerLoginError } from './cardigann/transport'
 import { cookieCloud, createSync, listSyncs, removeSync } from './cookiecloud'
 import { directory } from './definitions'
 import { AccountMismatch, assertTrackerExit, create, instance, rows, testIndexer, update, view } from './indexers'
-import { allowedTrackerExits, checkExit, exitInput, exits, setExit, TunnelError, withExit } from './network'
+import { tunnelExits, checkExit, exitInput, exits, setExit, TunnelError, withExit } from './network'
 import { MusicResourceUnavailableError } from './providers'
 import { connect } from './sources'
 import { download, find, index, resolve } from './tracks'
@@ -115,7 +115,7 @@ app.get('/admin/exits', async (c) =>
       id,
       name,
       exit,
-      allowedExits: lookupSite(platform)?.route ? allowedTrackerExits(c, lookupSite(platform)!.id) : undefined,
+      allowedExits: lookupSite(platform)?.route ? tunnelExits(c) : undefined,
       directOnly: directOnly(platform) || undefined,
     })),
   }),

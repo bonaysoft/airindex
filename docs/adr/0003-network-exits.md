@@ -8,7 +8,7 @@ The original QQ connection sent only its RPCs through a proxy. The file probe, f
 
 ## Decision
 
-Bind explicitly configured Cloudflare Tunnels through Workers VPC Networks at deployment. Store each provider's selected alias and revision separately from its encrypted credentials. Scope all provider HTTP traffic to the selected network during each operation. Allow only HTTPS requests to supported platform hosts through the binding. Never take a destination URL from a client. Keep identity-provider traffic independent.
+Discover Workers VPC Network bindings named `EXIT_*` at runtime. Production upgrades inherit these bindings from the active deployment. Previews do not inherit them. Store each provider's selected alias and revision separately from its encrypted credentials. Scope all provider HTTP traffic to the selected network during each operation. Allow only HTTPS requests to supported platform hosts through the binding. Never take a destination URL from a client. Keep identity-provider traffic independent.
 
 ## Consequences
 

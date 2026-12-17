@@ -96,7 +96,7 @@ export async function request(
     let response: Response
     try {
       response = rule.route
-        ? await routedTrackerFetch(rule.id, rule.base, url, options)
+        ? await routedTrackerFetch(rule.base, url, options)
         : jar
           ? await privateTrackerFetch(rule.base, url, options)
           : await fetch(url, options)

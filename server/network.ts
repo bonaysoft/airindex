@@ -3,18 +3,17 @@ import { HTTPException } from 'hono/http-exception'
 import { z } from 'zod'
 import { type C, random } from './auth'
 import { catalogueHosts } from './providers/catalogues/hosts'
-import { exitAlias, parseTrackerRoutes } from './tracker-routes'
+
+const exitAlias = z.string().regex(/^[a-z][a-z0-9_]{0,31}$/)
 
 type Tunnel = { fetch(url: string, init?: RequestInit): Promise<Response> }
 type Route = {
-  name: string
   revision: string
   tunnel?: Tunnel
-  routes?: Record<string, string[]>
   failure?: TunnelError
 }
 const active = new AsyncLocalStorage<Route>()
-const direct: Route = { name: 'direct', revision: 'direct' }
+const direct: Route = { revision: 'direct' }
 const prefix = 'EXIT_'
 const trace = 'https://www.cloudflare.com/cdn-cgi/trace'
 const allowed = [
@@ -44,35 +43,19 @@ function binding(c: C, name: string) {
   if (typeof tunnel?.fetch !== 'function') throw new TunnelError(503)
   return tunnel
 }
-const policies = new WeakMap<C, Record<string, string[]>>()
-function trackerRoutes(c: C) {
-  let routes = policies.get(c)
-  if (!routes) {
-    try {
-      routes = parseTrackerRoutes((c.env as Record<string, unknown>).TRACKER_ROUTES ?? {})
-    } catch {
-      routes = {}
-    }
-    policies.set(c, routes)
-  }
-  return routes
-}
-export function allowedTrackerExits(c: C, id: string): string[] {
-  const routes = trackerRoutes(c)
-  if (!Object.hasOwn(routes, id)) return []
-  return [...new Set(routes[id])].filter((name) => {
-    const tunnel = (c.env as Record<string, unknown>)[prefix + name.toUpperCase()] as Tunnel | undefined
-    return typeof tunnel?.fetch === 'function'
-  })
+export function tunnelExits(c: C) {
+  return Object.entries(c.env as Record<string, unknown>)
+    .filter(
+      ([key, value]) =>
+        /^EXIT_[A-Z][A-Z0-9_]{0,31}$/.test(key) &&
+        key !== 'EXIT_DIRECT' &&
+        typeof (value as Tunnel | undefined)?.fetch === 'function',
+    )
+    .map(([key]) => key.slice(prefix.length).toLowerCase())
+    .sort()
 }
 export function exits(c: C) {
-  return [
-    'direct',
-    ...Object.keys(c.env)
-      .filter((k) => /^EXIT_[A-Z][A-Z0-9_]{0,31}$/.test(k) && k !== 'EXIT_DIRECT')
-      .map((k) => k.slice(prefix.length).toLowerCase())
-      .sort(),
-  ]
+  return ['direct', ...tunnelExits(c)]
 }
 export async function assigned(c: C, id: string) {
   const route = await c.env.DB.prepare(
@@ -94,7 +77,7 @@ export async function setExit(c: C, id: string, name: string) {
     .run()
 }
 export async function withExit<T>(c: C, name: string, fn: () => Promise<T>, revision = name) {
-  const route: Route = { name, revision, tunnel: binding(c, name), routes: trackerRoutes(c) }
+  const route: Route = { revision, tunnel: binding(c, name) }
   try {
     return await active.run(route, fn)
   } catch (error) {
@@ -109,10 +92,9 @@ export async function withSource<T>(c: C, id: string, fn: () => Promise<T>, revi
 export function currentRevision() {
   return (active.getStore() ?? direct).revision
 }
-export function routedTrackerFetch(id: string, base: string, href: string, init: RequestInit) {
+export function routedTrackerFetch(base: string, href: string, init: RequestInit) {
   const route = active.getStore()
-  if (!route?.tunnel || !route.routes || !Object.hasOwn(route.routes, id) || !route.routes[id].includes(route.name))
-    throw new HTTPException(403)
+  if (!route?.tunnel) throw new HTTPException(403)
   const url = new URL(href, base)
   if (
     !['http:', 'https:'].includes(url.protocol) ||

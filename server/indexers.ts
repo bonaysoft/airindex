@@ -6,15 +6,12 @@ import { lookupSite } from './cardigann/registry'
 import { browserSignIn } from './cardigann/rules'
 import { authenticate } from './cardigann/session'
 import { music } from './definitions'
-import { allowedTrackerExits, checkExit, exitInput, withExit } from './network'
+import { tunnelExits, checkExit, exitInput, withExit } from './network'
 import type { ConnectedMusicAccount } from './providers'
 export function assertTrackerExit(c: C, platform: string, exit: string) {
   if (!platform.startsWith('bt:')) return
   const rule = lookupSite(platform)
-  if (
-    !rule ||
-    (rule.route ? !allowedTrackerExits(c, rule.id).includes(exit) : directOnly(platform) && exit !== 'direct')
-  )
+  if (!rule || (rule.route ? !tunnelExits(c).includes(exit) : directOnly(platform) && exit !== 'direct'))
     throw new HTTPException(400)
 }
 export class AccountMismatch extends HTTPException {
