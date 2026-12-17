@@ -32,6 +32,9 @@ export async function enabled(c: C) {
 export function categories(platform: string) {
   return platform.startsWith('bt:') ? site(platform).categories : [{ code: 3000, cat: 'Audio' }]
 }
+export function musicCategory(code: number) {
+  return [3000, 3010, 3040, 3050, 3060].includes(code)
+}
 export async function capabilities(c: C) {
   const { instances } = await enabled(c)
   const audio = instances.some((row) => !row.platform.startsWith('bt:'))
@@ -57,10 +60,12 @@ export async function capabilities(c: C) {
       ? { '@_available': 'yes', '@_supportedParams': 'q,source,indexer,cat,limit,offset' + extra }
       : { '@_available': 'no' }
   return {
+    routing: { '@_version': '1', '@_batchSize': 3 },
     limits: { '@_max': 300, '@_default': 100 },
     searching: {
       search: mode(!!instances.length, audio ? ',quality' : ''),
-      'music-search': mode(audio, ',artist,album,track,quality'),
+      'book-search': mode(codes.has(7000) || codes.has(7020)),
+      'music-search': mode(audio || [...codes.keys()].some(musicCategory), ',artist,album,track,quality'),
       'movie-search': mode(has(2000)),
       'tv-search': mode(has(5000), ',season,ep'),
     },

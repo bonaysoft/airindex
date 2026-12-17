@@ -12,7 +12,14 @@ import app from './worker'
 
 vi.mock('../artifacts/rules.json', async (original) => {
   const { default: rules } = await original<{ default: Record<string, unknown> }>()
-  return { default: { ...rules, 'bt:Torznab:0:sample': { id: 'sample', base: 'https://proxy.invalid/' } } }
+  const books = rules['bt:Jackett:0:ebookbay'] as { search: { paths: unknown[] } }
+  return {
+    default: {
+      ...rules,
+      'bt:Torznab:0:sample': { id: 'sample', base: 'https://proxy.invalid/' },
+      'bt:Jackett:0:ebookbay': { ...books, search: { ...books.search, paths: books.search.paths.slice(0, 1) } },
+    },
+  }
 })
 
 const provider = vi.hoisted(() => ({
@@ -1911,4 +1918,70 @@ test('[spec: cookiecloud/native-session] native PT uses the session from CookieC
   expect(await listed(cookie)).toMatchObject([
     { platform: 'bt:NabMux:1:alpharatio', browserSync: true, connected: true, importable: false },
   ])
+})
+
+test('[spec: torznab/intent] ask only trackers or recording providers compatible with the request', async () => {
+  const { cookie, key, upstream, save } = await trackers()
+  try {
+    await save(linux)
+    await save(archive)
+    await add(cookie)
+    upstream.mockImplementation(async (input) => {
+      if (new URL(String(input)).hostname !== 'ebb.la') return Response.json(docs)
+      return new Response(
+        '<div id="content"><div class="poststuff"><div class="postname"><a>Ubuntu</a></div></div>' +
+          '<div class="entry"><a class="detail download" href="/ubuntu">Ubuntu</a></div></div>',
+      )
+    })
+    await save('bt:Jackett:0:ebookbay')
+    const request = async (query: string, domains: string[], recordings = 0) => {
+      upstream.mockClear()
+      provider.qq.mockClear()
+      const response = await call('/api?t=' + query, undefined, key)
+      expect(response.status, query).toBe(200)
+      expect(upstream.mock.calls.map(([url]) => new URL(String(url)).hostname).sort(), query).toEqual(domains)
+      expect(provider.qq, query).toHaveBeenCalledTimes(recordings)
+      return response.text()
+    }
+    expect(await request('caps', [])).toMatch(/<routing\b[^>]*version="1"/)
+    await request('movie&q=Bunny', ['archive.org'])
+    await request('tvsearch&q=Show&season=2&ep=3', ['archive.org'])
+    await request('music&album=Live', ['archive.org'])
+    expect(await request('music&artist=Artist&track=Song', [], 1)).toContain('QQ Song')
+    await request('book&q=Ubuntu&cat=7020', ['ebb.la'])
+    await request('search&q=Story&cat=3030', ['ebb.la'])
+    for (const query of ['music&album=Album&cat=3030', 'movie&q=Film&cat=5000', 'book&q=Book&cat=2000']) {
+      expect(await request(query, [])).not.toContain('<item>')
+    }
+  } finally {
+    upstream.mockRestore()
+  }
+})
+
+test('[spec: torznab/batches] a continuation contacts only remaining compatible instances', async () => {
+  const { cookie, key, save, upstream } = await trackers()
+  try {
+    await save(linux)
+    const instances = []
+    for (const credential of ['first', 'second', 'third', 'fourth']) {
+      instances.push(await add(cookie, 'direct', credential))
+    }
+    provider.qq.mockClear()
+    upstream.mockClear()
+    const batch = (n: number) => call('/api?t=music&track=Song&quality=standard&batch=' + n, undefined, key)
+    const first = await batch(0)
+    expect(first.headers.get('X-Next-Batch')).toBe('1')
+    expect(provider.qq).toHaveBeenCalledTimes(3)
+    expect((await batch(0)).status).toBe(200)
+    expect(provider.qq).toHaveBeenCalledTimes(3)
+    const next = await batch(1)
+    expect(next.headers.has('X-Next-Batch')).toBe(false)
+    expect(provider.qq).toHaveBeenCalledTimes(4)
+    expect(upstream).not.toHaveBeenCalled()
+    const feeds = (await first.text()) + (await next.text())
+    expect(feeds.match(/<item>/g)).toHaveLength(4)
+    for (const id of instances) expect(feeds).toContain(id + ':track:42:standard')
+  } finally {
+    upstream.mockRestore()
+  }
 })

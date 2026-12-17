@@ -24,3 +24,22 @@ Feature: Search enabled indexers from one client endpoint
     When one source times out
     Then the other results retain source, known quality, size, seeders and action alongside a failure report
     And failure of every source returns an error and a revoked key is refused
+
+  @torznab/intent
+  Scenario: Search only sources able to supply the requested release
+    Given film, series, music tracker, recording, ebook and audiobook sources
+    When a client asks for one kind or incompatible categories
+    Then only compatible sources are contacted and an impossible search returns no items
+
+  @torznab/reuse
+  Scenario: Avoid repeated work on the same source
+    Given repeated identical searches under unchanged credentials
+    When searches overlap, return empty or repeatedly fail
+    Then shared work and short-lived results reduce calls and a failing source gets a rest
+    And changed credentials and other accounts never share results
+
+  @torznab/batches
+  Scenario: A client chooses when to ask more sources
+    Given several compatible sources
+    When a client requests one batch at a time
+    Then it can stop before contacting later sources or continue to the end

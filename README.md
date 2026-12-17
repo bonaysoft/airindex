@@ -101,6 +101,8 @@ curl -fsS -G -H "Authorization: Bearer $NABMUX_KEY" "$NABMUX_URL/api" \
 Clients can also send `apikey` in the query string. Redact it from logs. Never forward a client key to a download URL.
 
 - Use `t=music`, `t=movie`, or `t=tvsearch` for a specific media type. TV searches accept `season` and `ep`. Music searches accept `source` and `quality`.
+- With `<routing version="1" .../>` in capabilities, use `t=music&artist=Radiohead&album=OK+Computer` for whole releases on music trackers or `t=music&artist=Radiohead&track=Airbag` for recordings. Use `t=book` for ebooks and `t=search&cat=3030` for audiobooks.
+- For automatic selection start at `batch=0` and follow `X-Next-Batch` only while more results are needed. Each batch searches up to three compatible instances in creation order. Within a Worker isolate, batched searches reuse results for 15 seconds and pause a source for 30 seconds after two consecutive failures. Omit `batch` for a fresh search of all matching instances.
 - Filter by `indexer` or comma-separated `cat` IDs. Pagination uses `offset` and `limit` (100 by default, up to 300). Results alternate between sources while preserving each source's order.
 - Check `X-Failed-Sources` for partial failures. If every source fails, the request fails.
 - Follow the enclosure URL for audio or torrents. Signed links expire after 15 minutes and can be revoked sooner. Search again for a new link. Public results may also include `magneturl`.

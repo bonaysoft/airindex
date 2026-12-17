@@ -260,7 +260,7 @@ export async function index(c: C) {
   const t = c.req.query('t')
   if (t === 'caps')
     return c.body(xml.build({ caps: await capabilities(c) }), 200, { 'Content-Type': 'application/xml' })
-  if (t !== 'music' && t !== 'search' && t !== 'movie' && t !== 'tvsearch') throw new HTTPException(400)
+  if (t !== 'book' && t !== 'music' && t !== 'search' && t !== 'movie' && t !== 'tvsearch') throw new HTTPException(400)
   const asked = c.req.query('quality')
   const qualities: Offered[] = asked
     ? [z.enum(['lossless', 'exhigh', 'standard']).parse(asked)]
