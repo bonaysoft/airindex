@@ -147,6 +147,8 @@ function normalizeResolvedQuality(
   return requested
 }
 
+const mainlandMediaNode = /^m([78])\d{2}\./
+
 function normalizeMediaUrl(value: string): URL {
   const url = new URL(value)
   const hostname = url.hostname.toLowerCase()
@@ -160,6 +162,7 @@ function normalizeMediaUrl(value: string): URL {
   }
   if (url.port && url.port !== '80' && url.port !== '443') throw new Error('Netease returned an untrusted media URL.')
   url.protocol = 'https:'
+  url.hostname = hostname.replace(mainlandMediaNode, 'm$101.')
   url.port = ''
   url.username = ''
   url.password = ''

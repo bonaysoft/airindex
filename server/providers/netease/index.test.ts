@@ -120,6 +120,24 @@ describe('Netease music resource resolver', () => {
     })
   })
 
+  it.each([
+    ['m704', 'm701'],
+    ['m804', 'm801'],
+    ['m701', 'm701'],
+  ])('[spec: music/egress] fetches a recording on %s from the overseas edge %s', async (node, edge) => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockResolvedValue(
+        Response.json({
+          code: 200,
+          data: [{ id: 123, code: 200, url: `http://${node}.music.126.net/a/b.flac`, type: 'flac' }],
+        }),
+      ),
+    )
+    const resource = await neteaseMusicPlatform.open(['MUSIC_U=v']).resolve({ trackId: '123', quality: 'lossless' })
+    expect(resource.url).toBe(`https://${edge}.music.126.net/a/b.flac`)
+  })
+
   it('resolves an entitled track through the authenticated WEAPI', async () => {
     const fetchMock = vi.fn().mockResolvedValue(
       new Response(
