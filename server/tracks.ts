@@ -158,7 +158,9 @@ export async function download(c: C) {
           mime === 'application/xml'
         ) {
           await audio.body?.cancel()
-          throw new HTTPException(audio.status === 416 ? 416 : 502)
+          throw new HTTPException(audio.status === 416 ? 416 : 502, {
+            message: `${new URL(r.url).hostname} answered ${audio.status} ${mime ?? ''}`,
+          })
         }
         return audio
       }
