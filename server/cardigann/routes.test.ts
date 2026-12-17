@@ -1,6 +1,6 @@
 import { afterEach, expect, test, vi } from 'vitest'
 import type { C } from '../auth'
-import { allowedTrackerExits, routedTrackerFetch, withExit } from '../network'
+import { allowedTrackerExits, withExit } from '../network'
 import { site } from './index'
 import { request } from './transport'
 
@@ -93,19 +93,6 @@ test('[spec: cardigann/routes] session redirects and failures cannot send creden
     expect(new Headers(init?.headers).get('Cookie')).toBe('sid=secret')
   }
   expect(other).not.toHaveBeenCalled()
-  expect(direct).not.toHaveBeenCalled()
-})
-
-test('[spec: cardigann/routes] native endpoints keep the deployment origin and path base', async () => {
-  const id = 'upstream-home'
-  const { c, home, direct } = fixture({ [id]: ['home'] })
-  const base = 'http://jackett:9117/api/'
-  expect(allowedTrackerExits(c, id)).toEqual(['home'])
-  const run = (url: string) => withExit(c, 'home', () => routedTrackerFetch(id, base, url, { redirect: 'follow' }))
-  await expect(run('http://prowlarr:9696/')).rejects.toThrow()
-  home.mockResolvedValueOnce(new Response('ok'))
-  await run('test')
-  expect(home).toHaveBeenCalledExactlyOnceWith(`${base}test`, expect.objectContaining({ redirect: 'manual' }))
   expect(direct).not.toHaveBeenCalled()
 })
 

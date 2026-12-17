@@ -51,11 +51,12 @@ Feature: Execute pinned Cardigann definitions across tracker families
     When a client redeems its signed ticket
     Then only the validated info hash is returned and revoked tickets fail
 
-  @cardigann/upstream
-  Scenario: Search a native upstream indexer
-    Given a deployment-configured Jackett or Prowlarr Torznab endpoint
-    When the operator tests an authenticated instance and searches
-    Then valid results use signed delivery without exposing the upstream URL or its key
+  @cardigann/standalone
+  Scenario: Search trackers directly
+    Given a deployment with the compiled tracker catalogue
+    When an administrator adds a tracker
+    Then only a bundled definition can be selected
+    And an external Torznab endpoint cannot receive credentials or searches
 
   @cardigann/sync
   Scenario: Discover changed definitions on a schedule or on demand

@@ -4,7 +4,7 @@ import { HTTPException } from 'hono/http-exception'
 import { z } from 'zod'
 import { admin, auth, client, digest, type Env, random } from './auth'
 import { directOnly } from './cardigann'
-import { lookupSite, trackerDirectory } from './cardigann/registry'
+import { lookupSite, trackerRoutes } from './cardigann/registry'
 import { TrackerLoginError } from './cardigann/transport'
 import { cookieCloud, createSync, listSyncs, removeSync } from './cookiecloud'
 import { directory } from './definitions'
@@ -133,11 +133,10 @@ app.post('/admin/exits/:source', async (c) => {
   return c.json({ ok: true })
 })
 app.get('/admin/sources', async (c) => {
-  const { routes, upstreams } = trackerDirectory(c)
   return c.json({
     sources: await Promise.all((await rows(c)).map((row) => view(c, row))),
-    directory: [...directory, ...upstreams],
-    routes,
+    directory,
+    routes: trackerRoutes(c),
     exits: exits(c),
   })
 })
