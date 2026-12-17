@@ -19,7 +19,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   discover:
-    if: github.ref == 'refs/heads/main' && !inputs.verify_only
+    if: github.repository == 'bonaysoft/nabmux' && github.ref == 'refs/heads/main' && !inputs.verify_only
     runs-on: ubuntu-latest
     timeout-minutes: 10
     outputs:
@@ -96,7 +96,7 @@ jobs:
           PRODUCTION: ${{ vars.TRACKER_PRODUCTION_URL }}
   production:
     needs: merge
-    if: ${{ !cancelled() && github.ref == 'refs/heads/main' && (inputs.verify_only || needs.merge.result == 'success') }}
+    if: ${{ !cancelled() && github.repository == 'bonaysoft/nabmux' && github.ref == 'refs/heads/main' && (inputs.verify_only || needs.merge.result == 'success') }}
     permissions:
       contents: read
       checks: read

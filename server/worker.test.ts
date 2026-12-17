@@ -1641,3 +1641,50 @@ test('[spec: music-1/download-only] offer only sources that deliver recordings a
       .get(),
   ).toEqual({ n: 2 })
 })
+
+test('[spec: sign-in/owner-key] only a valid key creates a bounded session and rotation revokes it', async () => {
+  const key = 'b'.repeat(48)
+  env = { DB: env.DB, MASTER_KEY: env.MASTER_KEY, ADMIN_KEY: key }
+  expect(await (await call('/auth/mode')).json()).toEqual({ mode: 'key' })
+  expect((await call('/auth/login', { key: 'wrong' })).status).toBe(401)
+  expect(
+    (await app.request(origin + '/auth/login', { method: 'POST', body: JSON.stringify({ key }) }, env)).status,
+  ).toBe(403)
+  const response = await call('/auth/login', { key })
+  const header = response.headers.get('set-cookie') ?? ''
+  expect(header).toContain('Max-Age=43200')
+  expect(header).toContain('HttpOnly')
+  expect(header).toContain('Secure')
+  const cookie = header.split(';')[0]
+  const me = () => call('/admin/me', undefined, '', cookie)
+  expect((await me()).status).toBe(200)
+  expect((await call('/api?t=caps', undefined, '', cookie)).status).toBe(401)
+  expect((await call('/auth/logout', {}, '', cookie)).headers.get('set-cookie')).toContain('Max-Age=0')
+  env.ADMIN_KEY = 'c'.repeat(48)
+  expect((await me()).status).toBe(401)
+  expect((await call('/api?t=caps')).status).toBe(200)
+})
+
+test('[spec: sign-in/locked] absent, weak or ambiguous setup never enables a visitor to claim the site', async () => {
+  const base = { DB: env.DB, MASTER_KEY: env.MASTER_KEY }
+  const key = 'x'.repeat(48)
+  for (const config of [
+    {},
+    { ADMIN_KEY: 'short' },
+    { ADMIN_KEY: base.MASTER_KEY },
+    { ADMIN_KEY: key, OIDC_ISSUER: origin },
+    { ADMIN_KEY: key, MASTER_KEY: '' },
+  ]) {
+    env = { ...base, ...config }
+    expect(await (await call('/auth/mode')).json()).toEqual({ mode: 'locked' })
+    expect((await call('/auth/login', { key })).status).toBe(403)
+    expect((await call('/auth/callback')).status).toBe(403)
+    expect((await call('/admin/me')).status).toBe(401)
+  }
+})
+
+test('[spec: sign-in/oidc-only] an admin key cannot bypass configured OIDC', async () => {
+  env.ADMIN_KEY = 'x'.repeat(48)
+  expect(await (await call('/auth/mode')).json()).toEqual({ mode: 'oidc' })
+  expect((await call('/auth/login', { key: env.ADMIN_KEY })).status).toBe(403)
+})

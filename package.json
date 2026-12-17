@@ -5,9 +5,10 @@
   "type": "module",
   "packageManager": "pnpm@10.30.2",
   "scripts": {
-    "dev": "node scripts/catalog.mjs ensure && wrangler dev --infer-origin-from-routes=false",
+    "dev": "node scripts/catalog.mjs ensure && wrangler dev --config wrangler.fork.toml --infer-origin-from-routes=false",
     "build": "node scripts/catalog.mjs && vite build && cp artifacts/cardigann.json dist/",
-    "deploy": "node scripts/publish.mjs",
+    "deploy": "node scripts/publish.mjs hosted",
+    "deploy:fork": "pnpm build && node scripts/publish.mjs fork",
     "preview": "node scripts/publish.mjs preview",
     "test": "node scripts/catalog.mjs ensure && vitest run",
     "typecheck": "node scripts/catalog.mjs ensure && tsc --noEmit -p server/tsconfig.json && tsc --noEmit -p src/tsconfig.json",

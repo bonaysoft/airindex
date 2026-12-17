@@ -1,3 +1,4 @@
+import { timingSafeEqual } from 'node:crypto'
 import { type Context, Hono } from 'hono'
 import { deleteCookie, getCookie, setCookie } from 'hono/cookie'
 import { HTTPException } from 'hono/http-exception'
@@ -6,9 +7,10 @@ export type Env = {
   Bindings: {
     DB: D1Database
     MASTER_KEY: string
-    ADMIN_SUB: string
-    OIDC_ISSUER: string
-    OIDC_CLIENT_ID: string
+    ADMIN_KEY?: string
+    ADMIN_SUB?: string
+    OIDC_ISSUER?: string
+    OIDC_CLIENT_ID?: string
   }
   Variables: { name: string; requestId: string }
 }
@@ -63,6 +65,13 @@ export async function client(c: C) {
 const cookie = { httpOnly: true, secure: true, path: '/', sameSite: 'Lax' as const }
 const session = '__Host-index'
 const pending = '__Host-pkce'
+function mode({ MASTER_KEY, ADMIN_KEY, ADMIN_SUB, OIDC_ISSUER, OIDC_CLIENT_ID }: Env['Bindings']) {
+  if (!MASTER_KEY || MASTER_KEY.length < 32) return 'locked'
+  if ([ADMIN_SUB, OIDC_ISSUER, OIDC_CLIENT_ID].some((value) => value !== undefined))
+    return ADMIN_SUB && OIDC_ISSUER && OIDC_CLIENT_ID ? 'oidc' : 'locked'
+  return ADMIN_KEY && ADMIN_KEY.length >= 32 && ADMIN_KEY !== MASTER_KEY ? 'key' : 'locked'
+}
+
 async function discovery(c: C) {
   const issuer = c.env.OIDC_ISSUER
   const response = await fetch(`${issuer}/.well-known/openid-configuration`, { redirect: 'manual' })
@@ -77,7 +86,23 @@ async function discovery(c: C) {
   return meta
 }
 export const auth = new Hono<Env>()
+auth.get('/mode', (c) => c.json({ mode: mode(c.env) }))
+auth.post('/login', async (c) => {
+  const key = c.env.ADMIN_KEY
+  if (mode(c.env) !== 'key' || !key) throw new HTTPException(403)
+  const input = await c.req.json<{ key?: unknown }>()
+  if (
+    typeof input?.key !== 'string' ||
+    !timingSafeEqual(bytes.encode(await digest(input.key)), bytes.encode(await digest(key)))
+  )
+    throw new HTTPException(401)
+  const maxAge = 12 * 3600
+  const exp = Math.floor(Date.now() / 1000) + maxAge
+  setCookie(c, session, await seal(c, 'owner-key', { sub: await digest(key), exp }), { ...cookie, maxAge })
+  return c.json({ ok: true })
+})
 auth.get('/login', async (c) => {
+  if (mode(c.env) !== 'oidc' || !c.env.OIDC_CLIENT_ID) return c.redirect('/')
   const meta = await discovery(c)
   const url = new URL(meta.authorization_endpoint)
   const proof = { nonce: random(), state: random(), verifier: random(), exp: Date.now() + 300000 }
@@ -96,6 +121,7 @@ auth.get('/login', async (c) => {
   return c.redirect(url.href)
 })
 auth.get('/callback', async (c) => {
+  if (mode(c.env) !== 'oidc' || !c.env.OIDC_CLIENT_ID) throw new HTTPException(403)
   const proof = await open<{ nonce: string; state: string; verifier: string; exp: number }>(
     c,
     'login',
@@ -138,6 +164,14 @@ auth.post('/logout', (c) => {
   return c.json({ ok: true })
 })
 export async function admin(c: C) {
+  const method = mode(c.env)
+  if (method === 'locked') throw new HTTPException(401)
+  if (method === 'key' && c.env.ADMIN_KEY) {
+    const user = await open<{ sub: string; exp: number }>(c, 'owner-key', getCookie(c, session) ?? '')
+    if (user.sub !== (await digest(c.env.ADMIN_KEY)) || !(user.exp * 1000 > Date.now())) throw new HTTPException(401)
+    c.set('name', 'Admin')
+    return
+  }
   const user = await open<{ sub: string; name: string; exp: number }>(c, 'owner', getCookie(c, session) ?? '')
   if (!user.sub || user.sub !== c.env.ADMIN_SUB || user.exp * 1000 <= Date.now()) throw new HTTPException(401)
   c.set('name', user.name)

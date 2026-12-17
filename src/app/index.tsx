@@ -1,7 +1,7 @@
 import { useMutation, useQuery } from '@tanstack/react-query'
 import { ArrowRight, LogOut, Radar } from 'lucide-react'
 import { ConsoleRoute, href, pages, readRoute } from '@/routes'
-import { accountQuery, logout, RequestError } from '@/shared/api'
+import { accountQuery, authModeQuery, login, logout, RequestError } from '@/shared/api'
 import { brand, repository } from '@/shared/config'
 import { cn } from '@/shared/lib/utils'
 import { Button } from '@/shared/ui/button'
@@ -13,6 +13,7 @@ import {
   DropdownMenuTrigger,
 } from '@/shared/ui/dropdown-menu'
 import { Loading, Problem } from '@/shared/ui/feedback'
+import { Input } from '@/shared/ui/input'
 
 function Mark() {
   return (
@@ -22,6 +23,61 @@ function Mark() {
       </span>
       {brand}
     </a>
+  )
+}
+
+function SignIn() {
+  const { data, error, refetch } = useQuery(authModeQuery)
+  const submit = useMutation({ mutationFn: login, onSuccess: () => location.replace('/') })
+  if (error) return <Problem error={error} retry={refetch} />
+  if (!data) return <Loading />
+  if (data.mode === 'locked')
+    return (
+      <div className="grid gap-2 text-sm">
+        <p>
+          控制台尚未开放。请站长在 Cloudflare 的 Worker 密钥中设置至少 32 位的随机 ADMIN_KEY，或检查 OIDC 和 MASTER_KEY
+          配置。
+        </p>
+        <a className="underline" href={repository + '#self-hosting'}>
+          查看部署说明
+        </a>
+      </div>
+    )
+  if (data.mode === 'oidc')
+    return (
+      <Button
+        size="lg"
+        nativeButton={false}
+        render={
+          <a href="/auth/login">
+            使用站长账号登录 <ArrowRight aria-hidden />
+          </a>
+        }
+      />
+    )
+  return (
+    <form
+      className="grid gap-3"
+      onSubmit={(event) => {
+        event.preventDefault()
+        submit.mutate(String(new FormData(event.currentTarget).get('key')))
+      }}
+    >
+      <label htmlFor="admin-key" className="text-sm font-medium">
+        站长密钥
+      </label>
+      <Input id="admin-key" name="key" type="password" autoComplete="current-password" required />
+      {submit.isError && (
+        <p role="alert" className="text-destructive text-sm">
+          {submit.error instanceof RequestError && submit.error.status === 401
+            ? '站长密钥不正确。'
+            : '无法登录，请检查配置后重试。'}
+        </p>
+      )}
+      <Button size="lg" type="submit" disabled={submit.isPending}>
+        {submit.isPending ? '正在登录…' : '登录'} <ArrowRight aria-hidden />
+      </Button>
+    </form>
   )
 }
 
@@ -46,16 +102,7 @@ export function Gate({
                 把音乐平台和 BT 站点接到一个 Torznab 地址，供 Lidarr、Sonarr、Radarr 等媒体客户端搜索和下载。
               </p>
             </div>
-            <Button
-              size="lg"
-              nativeButton={false}
-              render={
-                <a href="/auth/login">
-                  通过 Realmroot 登录
-                  <ArrowRight aria-hidden />
-                </a>
-              }
-            />
+            <SignIn />
           </>
         ) : state === 'denied' ? (
           <>

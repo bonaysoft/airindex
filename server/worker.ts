@@ -77,7 +77,7 @@ app.use('*', async (c, next) => {
   c.header('Cache-Control', 'private, no-store')
   c.header('Referrer-Policy', 'no-referrer')
   c.header('X-Content-Type-Options', 'nosniff')
-  if (path.startsWith('/admin/') || path === '/auth/logout') {
+  if (path.startsWith('/admin/') || path.startsWith('/auth/')) {
     if (c.req.method !== 'GET' && c.req.header('Origin') !== new URL(c.req.url).origin) throw new HTTPException(403)
     if (path.startsWith('/admin/')) await admin(c)
   } else if (path === '/api') await client(c)

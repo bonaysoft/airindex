@@ -16,6 +16,6 @@ Music platforms and trackers are the same thing to the administrator: an indexer
 - It does not download. Transfers and queues belong to the client's downloader.
 - It does not manage a library or match metadata.
 - It does not keep sessions alive on its own. A site signed in through browser sync stays signed in only while the browser keeps syncing.
-- It serves one administrator. Other accounts cannot manage it, and clients can only search and collect.
+- It serves one administrator. A self-hosted operator signs in with a private administrator key or selects one OIDC subject instead. Until configured, the console is locked. Other accounts cannot manage it, and clients can only search and collect.
 
 See the [release checks](delivery.md) for versions, migration behavior, client evidence and reproduction steps.

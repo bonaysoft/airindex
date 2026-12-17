@@ -35,6 +35,13 @@ export async function request<T>(
   return result.data
 }
 
+export const authModeQuery = queryOptions({
+  queryKey: ['auth-mode'],
+  queryFn: ({ signal }) =>
+    request('/auth/mode', z.object({ mode: z.enum(['locked', 'key', 'oidc']) }), 'GET', undefined, signal),
+})
+export const login = (key: string) => request('/auth/login', z.object({ ok: z.literal(true) }), 'POST', { key })
+
 const me = z.object({ name: z.string(), endpoint: z.string() })
 export const accountQuery = queryOptions({
   queryKey: ['me'],
