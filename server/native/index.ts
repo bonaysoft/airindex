@@ -1,3 +1,4 @@
+import { categoriesOf } from '../../shared/catalog'
 import { browserSignIn, type Rule } from '../cardigann/rules'
 import { addCookies, credentialSchema } from '../cardigann/session'
 import { type Cookies, decode, request } from '../cardigann/transport'
@@ -48,6 +49,8 @@ export const nativeDirectory = [...nativeRules].map(([id, r]) => ({
   name: r.name,
   type: 'site',
   access: adapters.get(id)!.access,
+  home: adapters.get(id)!.base,
+  categories: categoriesOf(adapters.get(id)!.categories),
   fields: r.fields,
   auth: r.login?.method,
   required: !!r.login,

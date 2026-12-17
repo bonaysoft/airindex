@@ -1,7 +1,9 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query'
-import { ArrowUpRight, ChevronRight, Plus } from 'lucide-react'
+import { ArrowUpRight, Check, ChevronRight, Plus, Search, UserRound } from 'lucide-react'
 import { type Definition, type Source, saveIndexer, sourcesQuery, testIndexer, updateIndexer } from '@/shared/api'
+import { cn } from '@/shared/lib/utils'
 import { Button } from '@/shared/ui/button'
+import { Monogram, RowText, Section, SyncNotice } from './directory'
 import { credentialFields, exitLabel } from './model'
 
 function PublicMusic({
@@ -26,33 +28,64 @@ function PublicMusic({
       void cache.invalidateQueries({ queryKey: ['tracks'] })
     },
   })
+  const on = !!existing?.enabled
   return (
-    <li className="grid gap-1 py-2.5">
-      <div className="flex items-center justify-between gap-2">
-        <span className="truncate font-medium">{platform.name}</span>
-        <Button
-          variant={existing?.enabled ? 'ghost' : 'outline'}
-          size="sm"
-          disabled={activate.isPending}
-          onClick={() => (existing?.enabled ? manage(existing) : activate.mutate())}
-        >
-          {activate.isPending ? '启用中…' : existing?.enabled ? '已启用' : existing ? '重新启用' : '启用'}
-          {existing?.enabled && <ChevronRight aria-hidden />}
+    <li className="flex min-h-14 min-w-0 items-center gap-3 rounded-lg px-3 py-2">
+      <Monogram name={platform.name} enabled={on} />
+      <RowText
+        name={platform.name}
+        note={activate.error ? activate.error.message : existing && !on ? '已停用' : undefined}
+        tone={activate.error ? 'error' : undefined}
+      />
+      {on ? (
+        <Button variant="ghost" size="sm" className="text-success" onClick={() => manage(existing)}>
+          <Check aria-hidden />
+          已启用
+          <ChevronRight className="text-muted-foreground" aria-hidden />
         </Button>
-      </div>
-      {activate.error && (
-        <p role="alert" className="text-destructive text-xs">
-          {activate.error.message}
-        </p>
+      ) : (
+        <Button variant="outline" size="sm" disabled={activate.isPending} onClick={() => activate.mutate()}>
+          {activate.isPending ? '启用中…' : existing ? '重新启用' : '启用'}
+        </Button>
       )}
     </li>
   )
 }
 
+function AccountRow({ source, browser, manage }: { source: Source; browser: boolean; manage: () => void }) {
+  const state = !source.enabled ? '已停用' : browser && !source.connected ? '待登录' : '已启用'
+  return (
+    <li>
+      <button
+        type="button"
+        onClick={manage}
+        className="hover:bg-muted flex w-full min-w-0 items-center gap-2 rounded-md py-1.5 pr-2 pl-3 text-left text-xs transition-colors"
+      >
+        <UserRound className="text-muted-foreground size-3.5 shrink-0" aria-hidden />
+        <span className="min-w-0 flex-1 truncate">
+          {source.account && source.account !== source.name ? source.name + ' · ' + source.account : source.name}
+        </span>
+        <span className="text-muted-foreground flex shrink-0 items-center gap-1.5">
+          {exitLabel(source.exit)}
+          <i
+            className={cn(
+              'size-1.5 rounded-full',
+              state === '已启用' ? 'bg-success' : state === '待登录' ? 'bg-warning' : 'bg-muted-foreground/50',
+            )}
+            aria-hidden
+          />
+          {state}
+        </span>
+        <ChevronRight className="text-muted-foreground size-3.5" aria-hidden />
+      </button>
+    </li>
+  )
+}
+
 const groups = [
-  { kind: 'public', title: '公开音乐源' },
-  { kind: 'sync', title: 'CookieCloud 同步' },
-  { kind: 'manual', title: '手动添加账号' },
+  { kind: 'public', title: '公开音乐源', hint: '无需登录，每个平台只需启用一次。可下载内容以曲目实际权限为准。' },
+  { kind: 'sync', title: '浏览器同步', hint: undefined },
+  { kind: 'manual', title: '开发者凭据', hint: '填写平台提供的密钥后测试保存，一个平台可以添加多个。' },
 ] as const
 
 type Props = {
@@ -76,42 +109,22 @@ export function MusicDirectory({ platforms, sources, query, synced, manage, add 
         name?.toLowerCase().includes(needle),
       ),
     )
-  if (!rows.length) return <p className="text-muted-foreground py-6 text-center">没有匹配的平台或账号</p>
+  if (!rows.length)
+    return (
+      <div className="text-muted-foreground grid place-items-center gap-1 py-16 text-center">
+        <Search className="size-5 opacity-60" aria-hidden />
+        <p>没有匹配的平台或账号</p>
+      </div>
+    )
   return (
-    <div className="grid gap-5">
-      {groups.map(({ kind, title }) => {
+    <div>
+      {groups.map(({ kind, title, hint }) => {
         const browser = kind === 'sync'
         const group = rows.filter((row) => row.kind === kind)
         if (!group.length) return null
         return (
-          <section key={title} className="grid gap-1">
-            <div className="flex items-center justify-between gap-2">
-              <h3 className="font-medium">{title}</h3>
-              {browser && (
-                <Button
-                  variant="link"
-                  size="sm"
-                  nativeButton={false}
-                  render={<a href="/?page=settings" target="_blank" rel="noreferrer" />}
-                >
-                  {synced ? '同步设置' : '配置 CookieCloud'}
-                  <ArrowUpRight aria-hidden />
-                </Button>
-              )}
-            </div>
-            {browser && (
-              <p className="text-muted-foreground text-xs">
-                {synced
-                  ? '在已配置扩展的浏览器登录，账号同步后会自动出现。'
-                  : '先在设置中配置 CookieCloud，浏览器中已登录的账号会自动同步。'}
-              </p>
-            )}
-            {kind === 'public' && (
-              <p className="text-muted-foreground text-xs">
-                无需登录，每个平台只需启用一次。可下载内容以曲目实际权限为准。
-              </p>
-            )}
-            <ul className="divide-y">
+          <Section key={kind} title={title} count={group.length} hint={browser ? <SyncNotice synced={synced} /> : hint}>
+            <ul className="grid gap-0.5">
               {group.map(({ d, accounts }) => {
                 if (kind === 'public') return <PublicMusic key={d.id} platform={d} saved={accounts} manage={manage} />
                 const labels = credentialFields(d.fields)
@@ -119,21 +132,20 @@ export function MusicDirectory({ platforms, sources, query, synced, manage, add 
                   .join('、')
                 const count = accounts.filter((s) => s.connected).length
                 return (
-                  <li key={d.id} className="grid gap-1 py-2.5">
-                    <div className="flex min-h-7 items-center justify-between gap-2">
-                      <div className="min-w-0">
-                        <p className="truncate font-medium">{d.name}</p>
-                        <p className="text-muted-foreground text-xs">
-                          {browser ? (count ? '已同步 ' + count + ' 个账号' : '等待同步') : labels || '无需登录'}
-                        </p>
-                      </div>
+                  <li key={d.id} className="min-w-0 rounded-lg">
+                    <div className="flex min-h-14 min-w-0 items-center gap-3 px-3 py-2">
+                      <Monogram name={d.name} enabled={accounts.some((s) => s.enabled)} />
+                      <RowText
+                        name={d.name}
+                        note={browser ? (count ? '已同步 ' + count + ' 个账号' : '等待同步') : labels || '无需登录'}
+                      />
                       {browser ? (
                         d.signIn && (
                           <Button
                             nativeButton={false}
                             render={<a href={d.signIn} target="_blank" rel="noreferrer" />}
                             size="sm"
-                            variant="ghost"
+                            variant="outline"
                           >
                             去登录
                             <ArrowUpRight aria-hidden />
@@ -146,27 +158,18 @@ export function MusicDirectory({ platforms, sources, query, synced, manage, add 
                         </Button>
                       )}
                     </div>
-                    {accounts.map((s) => (
-                      <button
-                        type="button"
-                        key={s.id}
-                        onClick={() => manage(s)}
-                        className="bg-muted/50 hover:bg-muted flex min-w-0 items-center gap-2 rounded-lg px-2.5 py-2 text-left text-xs"
-                      >
-                        <span className="min-w-0 flex-1 truncate">
-                          {s.account && s.account !== s.name ? s.name + ' · ' + s.account : s.name}
-                        </span>
-                        <span className="text-muted-foreground">
-                          {exitLabel(s.exit)} · {!s.enabled ? '已停用' : browser && !s.connected ? '待登录' : '已启用'}
-                        </span>
-                        <ChevronRight className="text-muted-foreground size-4" aria-hidden />
-                      </button>
-                    ))}
+                    {accounts.length > 0 && (
+                      <ul className="mb-2 ml-[1.375rem] grid gap-0.5 border-l pl-3.5">
+                        {accounts.map((s) => (
+                          <AccountRow key={s.id} source={s} browser={browser} manage={() => manage(s)} />
+                        ))}
+                      </ul>
+                    )}
                   </li>
                 )
               })}
             </ul>
-          </section>
+          </Section>
         )
       })}
     </div>

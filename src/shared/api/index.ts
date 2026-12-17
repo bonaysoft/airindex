@@ -1,5 +1,6 @@
 import { queryOptions } from '@tanstack/react-query'
 import { z } from 'zod'
+import { category } from '../../../shared/catalog'
 
 export class RequestError extends Error {
   constructor(
@@ -84,6 +85,8 @@ const definition = z.object({
   name: z.string(),
   type: z.enum(['music', 'site']),
   access: z.enum(['private', 'public', 'semi-private']).optional(),
+  home: z.string().url().optional(),
+  categories: z.array(category).optional(),
   browserSync: z.boolean(),
   signIn: z.string().url().optional(),
 })

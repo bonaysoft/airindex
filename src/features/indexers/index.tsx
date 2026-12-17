@@ -11,34 +11,12 @@ import { Switch } from '@/shared/ui/switch'
 import { AddIndexer } from './add'
 import { ManageIndexer } from './manage'
 import { accountLabel, exitLabel, health, type Kind, kindNames, kindOf } from './model'
+import { type AddState, type IndexersState, type KindFilter, kinds, writeState } from './state'
 
 export { accountLabel, type Health, health, kindOf } from './model'
+export { type IndexersState, readIndexersState } from './state'
 
 const icons: Record<Kind, typeof AudioLines> = { music: AudioLines, public: Globe, private: Lock }
-const kinds = ['', 'music', 'public', 'private'] as const
-type KindFilter = (typeof kinds)[number]
-
-export type IndexersState = { kind: KindFilter; q: string; open: string | null }
-
-export function readIndexersState(params: URLSearchParams): IndexersState {
-  const kind = params.get('kind')
-  return {
-    kind: kinds.find((k) => k === kind) ?? '',
-    q: params.get('q')?.slice(0, 80) ?? '',
-    open: params.get('id'),
-  }
-}
-
-function writeState(next: Partial<IndexersState>) {
-  const url = new URL(location.href)
-  for (const [key, value] of Object.entries({ kind: next.kind, q: next.q, id: next.open })) {
-    if (value === undefined) continue
-    if (value) url.searchParams.set(key, value)
-    else url.searchParams.delete(key)
-  }
-  history.replaceState(history.state, '', url)
-}
-
 export function matches(source: Source, kind: KindFilter, q: string) {
   const needle = q.trim().toLowerCase()
   return (
@@ -96,9 +74,9 @@ function Row({ source, exits, manage }: { source: Source; exits: string[]; manag
 }
 
 export function Indexers({ initial }: { initial: IndexersState }) {
-  const [adding, setAdding] = useState(false)
-  const { data, error, refetch } = useQuery({ ...sourcesQuery, refetchOnWindowFocus: adding && 'always' })
-  const syncs = useQuery({ ...syncsQuery, refetchOnWindowFocus: adding && 'always' })
+  const [adding, setAdding] = useState<AddState | null>(initial.add)
+  const { data, error, refetch } = useQuery({ ...sourcesQuery, refetchOnWindowFocus: !!adding && 'always' })
+  const syncs = useQuery({ ...syncsQuery, refetchOnWindowFocus: !!adding && 'always' })
   const cache = useQueryClient()
   const [kind, setKind] = useState(initial.kind)
   const [q, setQ] = useState(initial.q)
@@ -110,6 +88,15 @@ export function Indexers({ initial }: { initial: IndexersState }) {
     writeState({ open: id ?? '' })
   }
   const refresh = () => cache.invalidateQueries()
+  function startAdding() {
+    const next: AddState = { kind: kind || 'public', category: '', query: '' }
+    setAdding(next)
+    writeState({ add: next })
+  }
+  function stopAdding() {
+    setAdding(null)
+    writeState({ add: null })
+  }
   const selected = data?.sources.find((s) => s.id === open)
   const list = data?.sources.filter((s) => matches(s, kind, q)) ?? []
   return (
@@ -122,7 +109,7 @@ export function Indexers({ initial }: { initial: IndexersState }) {
             disabled={!data}
             onClick={() => {
               setNotice('')
-              setAdding(true)
+              startAdding()
             }}
           >
             <Plus aria-hidden />
@@ -145,7 +132,7 @@ export function Indexers({ initial }: { initial: IndexersState }) {
           <Button
             onClick={() => {
               setNotice('')
-              setAdding(true)
+              startAdding()
             }}
           >
             <Plus aria-hidden />
@@ -212,22 +199,22 @@ export function Indexers({ initial }: { initial: IndexersState }) {
         </DialogContent>
       </Dialog>
       <Dialog
-        open={adding && !!data}
+        open={!!adding && !!data}
         onOpenChange={(value) => {
-          if (!busy) setAdding(value)
+          if (!busy && !value) stopAdding()
         }}
       >
         <DialogContent
           showCloseButton={!busy}
-          className="max-h-[calc(100dvh-2rem)] grid-cols-1 grid-rows-[minmax(0,1fr)] sm:max-w-2xl"
+          className="max-h-[calc(100dvh-2rem)] grid-cols-1 grid-rows-[minmax(0,1fr)] gap-0 overflow-hidden p-0 sm:max-w-4xl"
         >
           {data && adding && (
             <AddIndexer
               directory={data.directory}
-              initialKind={kind || 'public'}
+              initial={adding}
               lock={lock}
               finish={(count) => {
-                setAdding(false)
+                stopAdding()
                 setNotice('已启用 ' + count + ' 个公开站点')
                 setKind('public')
                 setQ('')
@@ -238,7 +225,7 @@ export function Indexers({ initial }: { initial: IndexersState }) {
               sources={data.sources}
               synced={!!syncs.data?.syncs.length}
               done={(created) => {
-                setAdding(false)
+                stopAdding()
                 void refresh()
                 show(created.id)
               }}

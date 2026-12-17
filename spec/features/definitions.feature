@@ -18,3 +18,11 @@ Feature: Browse Cardigann site definitions
     Given definitions with unknown instructions, excessive input, recursive aliases or executable content
     When an administrator browses the directory
     Then the unsafe inputs are rejected and unsupported sites cannot be added
+
+  @definitions/facts
+  Scenario: Every site says what it carries
+    Given the pinned upstream definitions and the built-in sites
+    When an administrator browses public or private trackers
+    Then every site shows the kinds of content it carries, and its language where its definition states one
+    And the administrator can narrow the list to one kind of content
+    And a site's details show its home page and the upstream description where there is one

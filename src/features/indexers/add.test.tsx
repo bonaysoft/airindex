@@ -84,7 +84,7 @@ test('[spec: indexers/recommendations] select across searches, keep only failed 
           sources={[]}
           exits={['direct']}
           synced={false}
-          initialKind="public"
+          initial={{ kind: 'public', category: '', query: '' }}
           lock={lock}
           finish={finish}
           done={() => {}}

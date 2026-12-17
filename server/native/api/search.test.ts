@@ -168,3 +168,10 @@ test('[spec: native/search] retain all categories for a shared FileList label', 
   })
   expect(hit.category).toEqual([2000, 5000])
 })
+test('[spec: definitions/facts] every built-in site states its content and home page', () => {
+  for (const site of nativeDirectory) {
+    expect(site.categories.length, site.name).toBeGreaterThan(0)
+    expect(new URL(site.home).protocol).toBe('https:')
+  }
+  expect(nativeDirectory.find((d) => d.name === 'SubsPlease')?.categories).toEqual(['Movies', 'TV'])
+})
