@@ -32,7 +32,7 @@ test('[spec: cookiecloud/sign-in-link] offer sign-in for synced sites and a form
     ...base,
     source: 'Prowlarr/Indexers' as const,
     version: 11,
-    auth: 'cookie' as const,
+    auth: 'get' as const,
     fields: ['apikey'],
   }
   expect(siteRow([synced, manual], {}).action).toEqual({ type: 'signin', href: 'https://example.org/' })

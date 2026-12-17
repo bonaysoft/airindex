@@ -186,6 +186,7 @@ export async function testIndexer(c: C) {
   return withExit(c, exit, async () => {
     let value: Connection | null = null
     if (account !== undefined) {
+      if (!definition.importable) throw new HTTPException(400)
       if (!account) throw new HTTPException(400)
       const profile = await definition.platform.open(account).account()
       if (!profile) throw new HTTPException(409)
@@ -224,11 +225,13 @@ export async function insertIndexer(
   { id, platform, name, exit, credentials }: Omit<Tested, 'exp'>,
   sync: string | null = null,
 ) {
+  const singleton = !platform.startsWith('bt:') && !music(platform).importable ? platform : null
   const now = Date.now()
   return c.env.DB.prepare(
     `INSERT INTO indexers(id,platform,name,status,exit_name,revision,generation,credentials_encrypted,cookie_sync_id,created_at,updated_at)
      SELECT ?,?,?,'enabled',?,?,?,?,?,?,?
      WHERE (? IS NULL OR EXISTS(SELECT 1 FROM cookie_syncs WHERE id=? AND deleted_at IS NULL))
+       AND (? IS NULL OR NOT EXISTS (SELECT 1 FROM indexers WHERE platform=? AND deleted_at IS NULL))
        AND ${available}
      ON CONFLICT DO NOTHING RETURNING *`,
   )
@@ -245,6 +248,8 @@ export async function insertIndexer(
       now,
       sync,
       sync,
+      singleton,
+      singleton,
       aliases(platform),
       exit,
     )

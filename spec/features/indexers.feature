@@ -56,5 +56,12 @@ Feature: Manage saved indexers
   Scenario: Choose the sign-in method by music platform
     Given platforms with and without CookieCloud support
     When the administrator opens Music
-    Then platforms with CookieCloud receive accounts only by sync and all others offer manual setup
+    Then platforms with CookieCloud receive accounts only by sync and key-based platforms offer manual setup
     And a new account leaves other accounts on the platform independently manageable
+
+  @indexers/public-music
+  Scenario: Enable an anonymous music source once
+    Given a music source that accepts no account
+    When the administrator enables it
+    Then it has a single entry with no account form
+    And disabling it keeps that entry available for reactivation

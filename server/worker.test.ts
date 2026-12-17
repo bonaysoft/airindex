@@ -1514,11 +1514,19 @@ test('[spec: cookiecloud/refresh] refresh, replace, sign out and adopt existing 
 test('[spec: cookiecloud/manual-only] browser sync sites cannot be added or connected by hand', async () => {
   const cookie = await owner()
   const { directory } = (await (await call('/admin/sources', undefined, '', cookie)).json()) as {
-    directory: { id: string; browserSync: boolean }[]
+    directory: { id: string; browserSync: boolean; fields: string[]; signIn?: string }[]
   }
-  expect(directory.filter((d) => d.browserSync).map((d) => d.id)).toEqual(['netease', 'qqmusic', 'kuwo', 'fma'])
+  expect(directory.filter((d) => d.browserSync && !d.id.startsWith('bt:')).map((d) => d.id)).toEqual([
+    'netease',
+    'qqmusic',
+    'kuwo',
+    'fma',
+  ])
   expect((await call('/admin/sources/netease/import', { account: ['manual'] }, '', cookie)).status).toBe(409)
-  for (const platform of ['qqmusic', 'bt:Jackett:0:ourbits'])
+  const native = directory.filter((d) => d.id.startsWith('bt:') && d.fields.includes('cookie'))
+  expect(native.length).toBeGreaterThan(0)
+  for (const d of native) expect(d).toMatchObject({ browserSync: true, signIn: expect.stringMatching(/^https:/) })
+  for (const platform of ['qqmusic', 'bt:Jackett:0:ourbits', ...native.map((d) => d.id)])
     expect(
       (await call('/admin/indexer-tests', { platform, name: 'x', exit: 'direct', account: {} }, '', cookie)).status,
     ).toBe(400)
@@ -1850,5 +1858,55 @@ test('[spec: indexers/accounts] a matching manual music account keeps its identi
   await upload(sync, qq('browser'))
   expect((await listed(cookie)).filter((s) => s.platform === 'qqmusic')).toMatchObject([
     { id: 'qqmusic', name: 'Renamed', enabled: false, connected: true, sync: sync.id, account: 'Music' },
+  ])
+})
+
+test('[spec: indexers/public-music] anonymous music has one entry even after disabling it', async () => {
+  const { cookie } = await fresh()
+  const input = { name: 'Public', platform: 'audius', exit: 'direct' }
+  const proof = async () => (await call('/admin/indexer-tests', input, '', cookie)).json()
+  const first = await proof(),
+    second = await proof()
+  const saved = await call('/admin/indexers', first, '', cookie)
+  expect(saved.status).toBe(201)
+  const { id } = (await saved.json()) as { id: string }
+  await change(cookie, id, false)
+  expect((await call('/admin/indexers', second, '', cookie)).status).toBe(409)
+  expect((await call('/admin/indexer-tests', { ...input, account: { token: 'test' } }, '', cookie)).status).toBe(400)
+  await change(cookie, id)
+  expect((await call('/admin/indexers', second, '', cookie)).status).toBe(201)
+})
+test('[spec: cookiecloud/native-session] native PT uses the session from CookieCloud for a real search probe', async () => {
+  const { cookie } = await fresh()
+  const sync = await syncKey(cookie)
+  const fetcher = vi
+    .spyOn(globalThis, 'fetch')
+    .mockResolvedValueOnce(Response.json({ status: 'success', response: { results: [] } }))
+    .mockResolvedValueOnce(
+      Response.json({
+        status: 'success',
+        response: {
+          results: [
+            {
+              groupName: 'Ubuntu',
+              torrentId: 41,
+              category: 'TvHD',
+              size: '10000',
+              seeders: 4,
+              leechers: 1,
+              snatches: 20,
+              time: '2024-05-06 09:10:11',
+            },
+          ],
+        },
+      }),
+    )
+  const send = (sid: string) => upload(sync, { 'alpharatio.cc': { sid } })
+  await send('expired-session')
+  expect(await listed(cookie)).toHaveLength(0)
+  await send('verified-session')
+  expect(new Headers(fetcher.mock.calls.at(-1)?.[1]?.headers).get('cookie')).toContain('sid=verified-session')
+  expect(await listed(cookie)).toMatchObject([
+    { platform: 'bt:NabMux:1:alpharatio', browserSync: true, connected: true, importable: false },
   ])
 })

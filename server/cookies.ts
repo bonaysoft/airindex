@@ -5,6 +5,7 @@ export const cookieRecord = z.object({
   value: z.string(),
   domain: z.string(),
   path: z.string().optional(),
+  secure: z.boolean().optional(),
   hostOnly: z.boolean().optional(),
   expirationDate: z.number().optional(),
 })

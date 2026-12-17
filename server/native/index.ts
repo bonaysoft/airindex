@@ -1,4 +1,4 @@
-import type { Rule } from '../cardigann/rules'
+import { browserSignIn, type Rule } from '../cardigann/rules'
 import { addCookies, credentialSchema } from '../cardigann/session'
 import { type Cookies, decode, request } from '../cardigann/transport'
 import { apiSites } from './api'
@@ -54,7 +54,8 @@ export const nativeDirectory = [...nativeRules].map(([id, r]) => ({
   probe: r.probe,
   qualities: [],
   importable: false,
-  browserSync: false,
+  browserSync: browserSignIn(r),
+  signIn: browserSignIn(r) ? r.base : undefined,
 }))
 export function nativeAccount(rule: Rule, input: unknown) {
   return Object.fromEntries(Object.entries(credentialSchema(rule.fields).parse(input)).map(([k, v]) => [k, v ?? '']))

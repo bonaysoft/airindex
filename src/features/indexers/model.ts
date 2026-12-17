@@ -1,4 +1,4 @@
-import type { Definition, Source } from '@/shared/api'
+import type { Source } from '@/shared/api'
 import type { Tone } from '@/shared/ui/feedback'
 
 export type Kind = 'music' | 'public' | 'private'
@@ -21,7 +21,8 @@ export function health(source: Source, exits: string[]): Health {
 }
 
 export function accountLabel(source: Source) {
-  if (source.browserSync) return source.connected ? `${source.account ?? '已登录'} · 浏览器同步` : '浏览器同步 · 未登录'
+  if (source.browserSync)
+    return source.connected ? `${source.account ?? '已登录'} · CookieCloud 同步` : 'CookieCloud 同步 · 未登录'
   if (source.importable || source.required) return source.connected ? (source.account ?? '已连接') : '未连接账号'
   return '无需登录'
 }
@@ -36,7 +37,6 @@ const labels = new Map(
     pass: '密码',
     apikey: 'API Key',
     passkey: 'Passkey',
-    cookie: 'Cookie',
     csrf_token: 'CSRF Token',
     useragent: 'User-Agent',
     pin: 'PIN',
@@ -50,28 +50,17 @@ const labels = new Map(
 const plain = new Set(['username', 'user', 'useragent', 'clientid'])
 const optional = /^(useragent|2fa_?code|alt2fatoken)$/i
 
-export type Field = { key: string; label: string; secret: boolean; optional: boolean; long: boolean }
+export type Field = { key: string; label: string; secret: boolean; optional: boolean }
 
 export function credentialFields(keys: string[]): Field[] {
-  return keys.map((key) => ({
-    key,
-    label: labels.get(key.toLowerCase()) ?? key,
-    secret: !plain.has(key.toLowerCase()),
-    optional: optional.test(key),
-    long: key.toLowerCase() === 'cookie',
-  }))
-}
-
-export function cookieSignIn(definition: Pick<Definition, 'auth' | 'fields'>) {
-  return (definition.auth === 'form' || definition.auth === 'post') && !definition.fields.includes('cookie')
-}
-
-export function signInFields(definition: Pick<Definition, 'auth' | 'fields'>, byCookie: boolean) {
-  if (!byCookie) return credentialFields(definition.fields)
-  return credentialFields([
-    'cookie',
-    ...definition.fields.filter((key) => ['apikey', 'passkey', 'useragent', 'csrf_token'].includes(key)),
-  ])
+  return keys
+    .filter((key) => key.toLowerCase() !== 'cookie')
+    .map((key) => ({
+      key,
+      label: labels.get(key.toLowerCase()) ?? key,
+      secret: !plain.has(key.toLowerCase()),
+      optional: optional.test(key),
+    }))
 }
 
 export function accountFrom(fields: Field[], values: Record<string, string>) {

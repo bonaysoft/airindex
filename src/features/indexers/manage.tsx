@@ -17,8 +17,8 @@ import { Problem, StatusDot } from '@/shared/ui/feedback'
 import { Input } from '@/shared/ui/input'
 import { Label } from '@/shared/ui/label'
 import { NativeSelect, NativeSelectOption } from '@/shared/ui/native-select'
-import { Credentials, SignInMethod } from './credentials'
-import { accountFrom, complete, directMediaHint, exitLabel, signInFields } from './model'
+import { Credentials } from './credentials'
+import { accountFrom, complete, credentialFields, directMediaHint, exitLabel } from './model'
 
 export function ExitChoice({
   source,
@@ -76,10 +76,9 @@ export function ExitChoice({
 }
 
 function Connect({ source, done, cancel }: { source: Source; done: () => void; cancel: () => void }) {
-  const [byCookie, setByCookie] = useState(false)
   const [values, setValues] = useState<Record<string, string>>({})
   const [probe, setProbe] = useState(source.probe ?? 'Ubuntu')
-  const fields = signInFields(source, byCookie)
+  const fields = credentialFields(source.fields)
   const connect = useMutation({
     gcTime: 0,
     mutationFn: () => importSource(source.id, accountFrom(fields, values), source.probeOnConnect ? probe : undefined),
@@ -106,14 +105,6 @@ function Connect({ source, done, cancel }: { source: Source; done: () => void; c
             <Input id="connect-probe" maxLength={160} value={probe} onChange={(e) => setProbe(e.target.value)} />
           </div>
         )}
-        <SignInMethod
-          definition={source}
-          byCookie={byCookie}
-          change={(value) => {
-            setValues({})
-            setByCookie(value)
-          }}
-        />
         <Credentials
           fields={fields}
           values={values}
