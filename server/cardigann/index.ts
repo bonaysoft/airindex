@@ -224,6 +224,7 @@ export async function searchSite(
       search.rows.multiple,
       search.rows.missingAttributeEqualsNoResults,
       search.rows.dateheaders,
+      search.rows.count?.selector,
     )
     for (const read of rows) {
       const hit: Release | undefined = release(rule, read, vars, page.url, cat)
