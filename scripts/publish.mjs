@@ -12,7 +12,7 @@ function run(...args) {
 try {
   writeFileSync(file, readFileSync('wrangler.toml', 'utf8') + bindings, { flag: 'wx' })
   if (!process.argv.includes('--dry-run'))
-    run('d1', 'migrations', 'apply', 'airindex', '--remote', ...(preview ? ['--preview'] : []))
+    run('d1', 'migrations', 'apply', 'DB', '--remote', ...(preview ? ['--preview'] : []))
   run(preview ? 'preview' : 'deploy', '--config', file, ...(process.argv.includes('--dry-run') ? ['--dry-run'] : []))
   if (
     !preview &&

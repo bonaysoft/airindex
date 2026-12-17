@@ -1,6 +1,6 @@
 import { musicFetch } from '../../network'
 import type { ResolvedMusicResource } from '../ports'
-import type { Catalogue, Keys } from './request'
+import { type Catalogue, type Keys, catalogueUserAgent } from './request'
 
 function format(bytes: Uint8Array) {
   const magic = new TextDecoder('latin1').decode(bytes.subarray(0, 12))
@@ -22,7 +22,7 @@ export async function verifyAudio(c: Catalogue, file: string, keys: Keys): Promi
       /preview|sample|\/stream\//i.test(url.pathname)
     )
       return
-    const headers: Keys = { 'User-Agent': 'AirIndex/1.0 (https://github.com/bonaysoft/airindex)' }
+    const headers: Keys = { 'User-Agent': catalogueUserAgent }
     if (url.hostname === c.host) Object.assign(headers, c.fileHeaders?.(keys))
     const response = await musicFetch(url, {
       headers: { ...headers, Range: 'bytes=0-4095' },

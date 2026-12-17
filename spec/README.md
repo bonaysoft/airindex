@@ -1,6 +1,6 @@
 # Product scope
 
-Air Index is a self-hosted, unified Torznab indexer for people who run their own media services. One endpoint lets every media client, such as Lidarr, Sonarr, Radarr or Prowlarr, search music platforms, public BitTorrent trackers and private trackers together, and collect the recordings, torrents and magnets the administrator's accounts may retrieve. It runs on Cloudflare Workers and works independently of AirTrove and AirMeta.
+NabMux is a self-hosted, unified Torznab indexer for people who run their own media services. One endpoint lets every media client, such as Lidarr, Sonarr, Radarr or Prowlarr, search music platforms, public BitTorrent trackers and private trackers together, and collect the recordings, torrents and magnets the administrator's accounts may retrieve. It runs on Cloudflare Workers and works independently of AirTrove and AirMeta.
 
 Music platforms and trackers are the same thing to the administrator: an indexer. Each indexer has a name, an on/off switch, a network exit and, where its site needs one, an account. The administrator adds indexers, signs in to sites through browser sync or by entering the credentials a site names, turns indexers on and off, chooses exits and issues one key per client. The console opens on an overview of what is left to set up and which enabled indexers cannot search right now.
 

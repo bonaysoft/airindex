@@ -67,7 +67,7 @@ NetEase also refuses most licensed recordings to networks outside mainland China
 
 Kugou and Bodian are not offered. Kugou releases mainstream songs only to VIP accounts. Bodian finds nothing without its app's account. Neither path could be verified.
 
-Preview through a mainland China tunnel, 2026-12-17. Each source was added on that exit, searched for 晴天, and the first result downloaded in full through its signed link. Sizes include the tags Air Index writes.
+Preview through a mainland China tunnel, 2026-12-17. Each source was added on that exit, searched for 晴天, and the first result downloaded in full through its signed link. Sizes include the tags NabMux writes.
 
 | Platform | Search | Download evidence |
 | --- | --- | --- |
