@@ -13,6 +13,7 @@ import {
   assertTrackerExit,
   create,
   instance,
+  platformName,
   rows,
   setExit,
   TrackerConflict,
@@ -126,9 +127,9 @@ app.delete('/admin/keys/:id', async (c) => {
 app.get('/admin/exits', async (c) =>
   c.json({
     exits: exits(c),
-    sources: (await rows(c)).map(({ id, name, exit_name: exit, platform }) => ({
+    sources: (await rows(c)).map(({ id, exit_name: exit, platform }) => ({
       id,
-      name,
+      name: platformName(platform),
       exit,
       allowedExits: lookupSite(platform)?.route ? tunnelExits(c) : undefined,
       directOnly: directOnly(platform) || undefined,

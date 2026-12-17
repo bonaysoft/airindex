@@ -9,7 +9,6 @@ import {
   removeIndexer,
   type Source,
   setSourceExit,
-  updateIndexer,
 } from '@/shared/api'
 import { Button } from '@/shared/ui/button'
 import { DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/shared/ui/dialog'
@@ -18,7 +17,7 @@ import { Input } from '@/shared/ui/input'
 import { Label } from '@/shared/ui/label'
 import { NativeSelect, NativeSelectOption } from '@/shared/ui/native-select'
 import { Credentials } from './credentials'
-import { accountFrom, complete, credentialFields, directMediaHint, exitLabel } from './model'
+import { accountFrom, complete, credentialFields, directMediaHint, exitLabel, instanceLabel } from './model'
 
 export function ExitChoice({
   source,
@@ -128,15 +127,10 @@ type Mode = 'edit' | 'connect' | 'disconnect' | 'delete'
 
 export function ManageIndexer({ source, done }: { source: Source; done: (closed?: boolean) => void }) {
   const [mode, setMode] = useState<Mode>('edit')
-  const [name, setName] = useState(source.name)
   const [probe, setProbe] = useState(source.probe ?? 'Ubuntu')
   const network = useQuery(exitsQuery)
   const site = source.platform.startsWith('bt:')
   const check = useMutation({ mutationFn: () => diagnoseIndexer(source.id, site ? probe : undefined) })
-  const rename = useMutation({
-    mutationFn: () => updateIndexer(source.id, name.trim(), source.enabled),
-    onSuccess: () => done(),
-  })
   const remove = useMutation({ mutationFn: () => removeIndexer(source.id), onSuccess: () => done(true) })
   const signOut = useMutation({
     mutationFn: () => disconnect(source.id),
@@ -163,7 +157,7 @@ export function ManageIndexer({ source, done }: { source: Source; done: (closed?
       <div className="grid gap-4">
         <DialogHeader>
           <DialogTitle>
-            {deleting ? '删除' : '断开'}「{source.name}」{deleting ? '' : '的账号'}？
+            {deleting ? '删除' : '断开'}「{instanceLabel(source)}」{deleting ? '' : '的账号'}？
           </DialogTitle>
           <DialogDescription>
             {deleting
@@ -190,29 +184,9 @@ export function ManageIndexer({ source, done }: { source: Source; done: (closed?
   return (
     <div className="grid gap-5">
       <DialogHeader>
-        <DialogTitle>{source.name}</DialogTitle>
+        <DialogTitle>{instanceLabel(source)}</DialogTitle>
         <DialogDescription className="font-mono text-xs">{source.id}</DialogDescription>
       </DialogHeader>
-      <form
-        className="grid gap-2"
-        onSubmit={(event) => {
-          event.preventDefault()
-          rename.mutate()
-        }}
-      >
-        <Label htmlFor="manage-name">名称</Label>
-        <div className="flex gap-2">
-          <Input id="manage-name" maxLength={64} value={name} onChange={(e) => setName(e.target.value)} />
-          <Button
-            type="submit"
-            variant="outline"
-            disabled={rename.isPending || !name.trim() || name.trim() === source.name}
-          >
-            {rename.isPending ? '保存中…' : '改名'}
-          </Button>
-        </div>
-        {rename.error && <Problem error={rename.error} />}
-      </form>
       {network.data && <ExitChoice source={source} exits={exits} allowed={allowed} done={() => done()} />}
       {network.error && <Problem error={network.error} retry={network.refetch} />}
       {(source.browserSync || source.importable) && (

@@ -97,13 +97,8 @@ const sources = z.object({
   directory: z.array(definition),
   exits: z.array(z.string()),
 })
-export const testIndexer = (input: {
-  platform: string
-  name: string
-  exit: string
-  account?: unknown
-  probe?: string
-}) => request('/admin/indexer-tests', z.object({ token: z.string() }), 'POST', input)
+export const testIndexer = (input: { platform: string; exit: string; account?: unknown; probe?: string }) =>
+  request('/admin/indexer-tests', z.object({ token: z.string() }), 'POST', input)
 export const diagnoseIndexer = (id: string, probe?: string) =>
   request(
     '/admin/indexer-tests',
@@ -112,8 +107,8 @@ export const diagnoseIndexer = (id: string, probe?: string) =>
     { id, probe },
   )
 export const saveIndexer = (token: string) => request('/admin/indexers', source, 'POST', { token })
-export const updateIndexer = (id: string, name: string, enabled: boolean) =>
-  request(`/admin/indexers/${encodeURIComponent(id)}`, source, 'PUT', { name, enabled })
+export const updateIndexer = (id: string, enabled: boolean) =>
+  request(`/admin/indexers/${encodeURIComponent(id)}`, source, 'PUT', { enabled })
 export const removeIndexer = (id: string) => request(`/admin/indexers/${encodeURIComponent(id)}`, z.unknown(), 'DELETE')
 export const sourcesQuery = queryOptions({
   queryKey: ['sources'],

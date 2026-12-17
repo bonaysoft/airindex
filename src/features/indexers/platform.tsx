@@ -20,10 +20,9 @@ export function Accounts({ saved, manage }: { saved: Source[]; manage: (s: Sourc
           >
             <UserRound className="text-muted-foreground size-4" aria-hidden />
             <span className="min-w-0 flex-1">
-              <span className="block truncate font-medium">{s.name}</span>
+              <span className="block truncate font-medium">{s.account ?? (s.browserSync ? '待登录' : '无需登录')}</span>
               <span className="text-muted-foreground block truncate text-xs">
-                {s.account ?? (s.browserSync ? '待登录' : '无需登录')} · {exitLabel(s.exit)} ·{' '}
-                {s.enabled ? '已启用' : '已停用'}
+                出口 {exitLabel(s.exit)} · {s.enabled ? '已启用' : '已停用'}
               </span>
             </span>
             <ChevronRight className="text-muted-foreground size-4" aria-hidden />

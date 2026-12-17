@@ -19,8 +19,8 @@ function PublicMusic({
   const existing = saved.find((s) => s.enabled) ?? saved[0]
   const activate = useMutation({
     mutationFn: async () => {
-      if (existing) return updateIndexer(existing.id, existing.name, true)
-      const { token } = await testIndexer({ platform: platform.id, name: platform.name, exit: 'direct' })
+      if (existing) return updateIndexer(existing.id, true)
+      const { token } = await testIndexer({ platform: platform.id, exit: 'direct' })
       return saveIndexer(token)
     },
     onSuccess: async () => {
@@ -62,9 +62,7 @@ function AccountRow({ source, browser, manage }: { source: Source; browser: bool
         className="hover:bg-muted flex w-full min-w-0 items-center gap-2 rounded-md py-1.5 pr-2 pl-3 text-left text-xs transition-colors"
       >
         <UserRound className="text-muted-foreground size-3.5 shrink-0" aria-hidden />
-        <span className="min-w-0 flex-1 truncate">
-          {source.account && source.account !== source.name ? source.name + ' · ' + source.account : source.name}
-        </span>
+        <span className="min-w-0 flex-1 truncate">{source.account ?? (browser ? '等待同步' : '未连接账号')}</span>
         <span className="text-muted-foreground flex shrink-0 items-center gap-1.5">
           {exitLabel(source.exit)}
           <i
@@ -105,9 +103,7 @@ export function MusicDirectory({ platforms, sources, query, synced, manage, add 
       accounts: sources.filter((s) => s.platform === d.id),
     }))
     .filter(({ d, accounts }) =>
-      [d.name, d.id, ...accounts.flatMap((s) => [s.name, s.account])].some((name) =>
-        name?.toLowerCase().includes(needle),
-      ),
+      [d.name, d.id, ...accounts.flatMap((s) => s.account ?? [])].some((name) => name?.toLowerCase().includes(needle)),
     )
   if (!rows.length)
     return (

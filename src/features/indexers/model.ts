@@ -29,6 +29,8 @@ export function accountLabel(source: Source) {
 
 export const exitLabel = (exit: string) => (exit === 'direct' ? '直连' : exit)
 
+export { instanceLabel } from '@/shared/lib/instance'
+
 const labels = new Map(
   Object.entries({
     username: '用户名',

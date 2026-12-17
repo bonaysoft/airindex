@@ -25,7 +25,6 @@ export type Connection = { account: unknown; profile: ConnectedMusicAccount }
 type Row = {
   id: string
   platform: string
-  name: string
   status: 'enabled' | 'disabled'
   exit_name: string
   generation: string
@@ -70,6 +69,10 @@ export function browserSync(platform: string) {
   const rule = lookupSite(platform)
   return !!rule && browserSignIn(rule)
 }
+export function platformName(platform: string) {
+  if (!platform.startsWith('bt:')) return music(platform).name
+  return lookupSite(platform)?.name ?? platform
+}
 export async function view(c: C, row: Row) {
   const profile = (await connection(c, row))?.profile
   const definition = row.platform.startsWith('bt:') ? undefined : music(row.platform)
@@ -85,7 +88,7 @@ export async function view(c: C, row: Row) {
   return {
     id: row.id,
     platform: row.platform,
-    name: row.name,
+    name: platformName(row.platform),
     exit: row.exit_name,
     enabled: row.status === 'enabled',
     connected: !!profile,
@@ -104,16 +107,14 @@ export async function view(c: C, row: Row) {
     qualities,
   }
 }
-const name = z.string().trim().min(1).max(64)
-export const settings = z.object({ name, enabled: z.boolean() }).strict()
+export const settings = z.object({ enabled: z.boolean() }).strict()
 export const probeInput = z.string().trim().min(1).max(160).optional()
 const draft = exitInput.extend({
   platform: z.string(),
-  name,
   account: z.unknown().optional(),
   probe: probeInput,
 })
-type Tested = { id: string; platform: string; exit: string; name: string; credentials: string | null; exp: number }
+type Tested = { id: string; platform: string; exit: string; credentials: string | null; exp: number }
 export function uuid7() {
   const time = Date.now().toString(16).padStart(12, '0')
   const uuid = crypto.randomUUID()
@@ -160,7 +161,7 @@ export async function testIndexer(c: C) {
       row.revision,
     )
   }
-  const { platform, exit, name, account, probe } = input
+  const { platform, exit, account, probe } = input
   if (browserSync(platform)) throw new HTTPException(400)
   if (platform.startsWith('bt:')) {
     assertTrackerExit(c, platform, exit)
@@ -175,7 +176,6 @@ export async function testIndexer(c: C) {
           id,
           platform,
           exit,
-          name,
           credentials: value ? await seal(c, 'source:' + id, value) : null,
           exp: Date.now() + 600000,
         }),
@@ -196,7 +196,7 @@ export async function testIndexer(c: C) {
     if (!hits.length) throw new HTTPException(502)
     const id = uuid7()
     const credentials = value ? await seal(c, `source:${id}`, value) : null
-    return { token: await seal(c, 'tested', { id, platform, exit, name, credentials, exp: Date.now() + 600000 }) }
+    return { token: await seal(c, 'tested', { id, platform, exit, credentials, exp: Date.now() + 600000 }) }
   })
 }
 export class TrackerConflict extends HTTPException {
@@ -222,14 +222,14 @@ const available = `NOT EXISTS (
 
 export async function insertIndexer(
   c: C,
-  { id, platform, name, exit, credentials }: Omit<Tested, 'exp'>,
+  { id, platform, exit, credentials }: Omit<Tested, 'exp'>,
   sync: string | null = null,
 ) {
   const singleton = !platform.startsWith('bt:') && !music(platform).importable ? platform : null
   const now = Date.now()
   return c.env.DB.prepare(
-    `INSERT INTO indexers(id,platform,name,status,exit_name,revision,generation,credentials_encrypted,cookie_sync_id,created_at,updated_at)
-     SELECT ?,?,?,'enabled',?,?,?,?,?,?,?
+    `INSERT INTO indexers(id,platform,status,exit_name,revision,generation,credentials_encrypted,cookie_sync_id,created_at,updated_at)
+     SELECT ?,?,'enabled',?,?,?,?,?,?,?
      WHERE (? IS NULL OR EXISTS(SELECT 1 FROM cookie_syncs WHERE id=? AND deleted_at IS NULL))
        AND (? IS NULL OR NOT EXISTS (SELECT 1 FROM indexers WHERE platform=? AND deleted_at IS NULL))
        AND ${available}
@@ -238,7 +238,6 @@ export async function insertIndexer(
     .bind(
       id,
       platform,
-      name,
       exit,
       random(),
       random(),
@@ -271,20 +270,20 @@ export async function create(c: C) {
     .object({ token: z.string() })
     .strict()
     .parse(await c.req.json())
-  const { id, platform, name, exit, credentials, exp } = await open<Tested>(c, 'tested', token)
+  const { id, platform, exit, credentials, exp } = await open<Tested>(c, 'tested', token)
   if (exp <= Date.now()) throw new HTTPException(410)
   assertTrackerExit(c, platform, exit)
-  const row = await withExit(c, exit, () => insertIndexer(c, { id, platform, name, exit, credentials }))
+  const row = await withExit(c, exit, () => insertIndexer(c, { id, platform, exit, credentials }))
   if (!row) throw platform.startsWith('bt:') ? new TrackerConflict() : new HTTPException(409)
   return view(c, row)
 }
 export async function update(c: C, id: string) {
-  const { name, enabled } = settings.parse(await c.req.json())
+  const { enabled } = settings.parse(await c.req.json())
   const status = enabled ? 'enabled' : 'disabled'
   const row = await c.env.DB.prepare(
-    'UPDATE indexers SET name=?,status=?,generation=CASE WHEN status=? THEN generation ELSE ? END,updated_at=? WHERE id=? AND deleted_at IS NULL RETURNING *',
+    'UPDATE indexers SET status=?,generation=CASE WHEN status=? THEN generation ELSE ? END,updated_at=? WHERE id=? AND deleted_at IS NULL RETURNING *',
   )
-    .bind(name, status, status, random(), Date.now(), id)
+    .bind(status, status, random(), Date.now(), id)
     .first<Row>()
   if (!row) throw new HTTPException(404)
   return view(c, row)

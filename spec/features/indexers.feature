@@ -3,7 +3,7 @@ Feature: Manage saved indexers
   Scenario: Start with an empty catalogue
     Given a new installation with no indexers
     When an administrator filters the directory by name or type and chooses a platform that cannot sign in through browser sync
-    Then they can name it, select an exit, optionally supply its key or token, test and save it across reloads
+    Then they can select an exit, optionally supply its key or token, test and save it across reloads
     And no search runs before configuration and neither cancellation nor a failed test creates an indexer
 
   @indexers/search
@@ -15,7 +15,7 @@ Feature: Manage saved indexers
   @indexers/manage
   Scenario: Manage an independent instance
     Given two indexers on one platform
-    When an administrator renames, disables, enables or confirms removal of one
+    When an administrator disables, enables or confirms removal of one
     Then disabling or removing it stops its searches and revokes old links without affecting the other
 
   @indexers/toggle
@@ -65,3 +65,17 @@ Feature: Manage saved indexers
     When the administrator enables it
     Then it has a single entry with no account form
     And disabling it keeps that entry available for reactivation
+
+  @indexers/named-by-platform
+  Scenario: An indexer is known by its platform
+    Given indexers added by hand and by browser sync
+    When an administrator adds, lists, searches or manages one
+    Then it is labelled by its platform's name, with its account and exit where they tell instances apart
+    And nothing asks for a name or offers to change one
+
+  @indexers/by-platform
+  Scenario: Instances of one platform are listed together
+    Given two accounts or two exits on one platform
+    When the administrator opens the indexer list
+    Then the platform appears once with each instance under it
+    And each instance keeps its own state, account, exit, switch and settings

@@ -2,6 +2,7 @@ import { useMutation, useQuery } from '@tanstack/react-query'
 import { AudioLines, Download, LoaderCircle, Magnet, Search as SearchIcon } from 'lucide-react'
 import { useState } from 'react'
 import { type Quality, quality, resolveTrack, type Source, searchQuery, sourcesQuery, type Track } from '@/shared/api'
+import { instanceLabel } from '@/shared/lib/instance'
 import { Badge } from '@/shared/ui/badge'
 import { Button } from '@/shared/ui/button'
 import { Empty, Loading, PageHeader, Problem } from '@/shared/ui/feedback'
@@ -127,7 +128,10 @@ function Results({
   filter: string
 }) {
   const { data, error, refetch, isFetching } = useQuery(searchQuery(q, filter))
-  const name = (id: string) => sources.find((s) => s.id === id)?.name ?? id
+  const name = (id: string) => {
+    const source = sources.find((s) => s.id === id)
+    return source ? instanceLabel(source) : id
+  }
   if (error) return <Problem error={error} retry={refetch} />
   if (!data || isFetching) return <Loading label="正在搜索…" />
   return (
@@ -253,7 +257,7 @@ export function SearchPage({
                   <NativeSelectOption value="">全部</NativeSelectOption>
                   {searchable.map((s) => (
                     <NativeSelectOption key={s.id} value={s.id}>
-                      {s.name}
+                      {instanceLabel(s)}
                     </NativeSelectOption>
                   ))}
                 </NativeSelect>

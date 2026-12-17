@@ -41,7 +41,7 @@ export function choices(rows: Row[], sources: Source[]): Choice[] {
       saved: existing,
       rank,
       recommended: !!rec,
-      search: [row.search, ...existing.flatMap((s) => [s.name, s.account])].join(' '),
+      search: [row.search, ...existing.flatMap((s) => s.account ?? [])].join(' '),
       quick: quick && { ...quick, probe: quick.probe ?? rec ?? 'Ubuntu' },
     })
   }
@@ -53,9 +53,9 @@ export function selectable(item: Choice) {
 export async function enable(item: Choice) {
   if (!selectable(item) || !item.quick) throw Error('站点状态已改变，请刷新。')
   const [existing] = item.saved
-  if (existing) return updateIndexer(existing.id, existing.name, true)
-  const { id: platform, name, probe } = item.quick
-  const { token } = await testIndexer({ platform, name, exit: 'direct', probe })
+  if (existing) return updateIndexer(existing.id, true)
+  const { id: platform, probe } = item.quick
+  const { token } = await testIndexer({ platform, exit: 'direct', probe })
   return saveIndexer(token)
 }
 export async function enableBatch(items: Choice[], report: (key: string, error?: string) => void) {
