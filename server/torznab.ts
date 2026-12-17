@@ -5,6 +5,7 @@ import { groups, site } from './cardigann'
 import { lookupSite } from './cardigann/registry'
 import { musicIds } from './definitions'
 import { rows } from './indexers'
+import { batchSize, musicCategory } from './source-order'
 
 export const sourceId = z.enum(musicIds)
 const selector = z.union([sourceId, z.uuidv7()]).optional()
@@ -32,9 +33,7 @@ export async function enabled(c: C) {
 export function categories(platform: string) {
   return platform.startsWith('bt:') ? site(platform).categories : [{ code: 3000, cat: 'Audio' }]
 }
-export function musicCategory(code: number) {
-  return [3000, 3010, 3040, 3050, 3060].includes(code)
-}
+
 export async function capabilities(c: C) {
   const { instances } = await enabled(c)
   const audio = instances.some((row) => !row.platform.startsWith('bt:'))
@@ -55,17 +54,34 @@ export async function capabilities(c: C) {
     ]
   })
   const has = (id: number) => category.some((v) => v['@_id'] === id)
+  const album = instances.some(
+    (row) => row.platform.startsWith('bt:') && categories(row.platform).some(({ code }) => musicCategory(code)),
+  )
+  const ebook = codes.has(7000) || codes.has(7020)
+  const kinds = [
+    has(2000) && 'movie',
+    has(5000) && 'tv',
+    (audio || album) && 'song',
+    album && 'album',
+    ebook && 'ebook',
+    codes.has(3030) && 'audiobook',
+  ].filter(Boolean)
   const mode = (available: boolean, extra = '') =>
     available
       ? { '@_available': 'yes', '@_supportedParams': 'q,source,indexer,cat,limit,offset' + extra }
       : { '@_available': 'no' }
   return {
-    routing: { '@_version': '1', '@_batchSize': 3 },
+    routing: {
+      '@_version': '1',
+      '@_batchSize': batchSize,
+      '@_kinds': kinds.join(','),
+      '@_direct': audio ? 'yes' : 'no',
+    },
     limits: { '@_max': 300, '@_default': 100 },
     searching: {
       search: mode(!!instances.length, audio ? ',quality' : ''),
-      'book-search': mode(codes.has(7000) || codes.has(7020)),
-      'music-search': mode(audio || [...codes.keys()].some(musicCategory), ',artist,album,track,quality'),
+      'book-search': mode(ebook),
+      'music-search': mode(audio || album, ',artist,album,track,quality'),
       'movie-search': mode(has(2000)),
       'tv-search': mode(has(5000), ',season,ep'),
     },

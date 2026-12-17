@@ -8,7 +8,9 @@ import { connection, type rows } from './indexers'
 import { currentRevision, TunnelError, withExit } from './network'
 import { MusicResourceUnavailableError, type SearchTrack } from './providers'
 import { searchCache } from './search-cache'
-import { categories, enabled, musicCategory, videoFilter } from './torznab'
+import { musicCategory, sourceBatches } from './source-order'
+import { withRecovery } from './source-recovery'
+import { categories, enabled, videoFilter } from './torznab'
 
 type Match = { source: string; platform: string; generation: string; revision: string; track: SearchTrack | Release }
 const cached = searchCache<Match[]>()
@@ -73,28 +75,33 @@ export async function matches(c: C) {
       ? requested.filter((id) => Math.floor(id / 1000) * 1000 === group)
       : [group]
     : requested
+  const batch = z.coerce.number().int().min(0).max(10000).optional().parse(c.req.query('batch'))
+  const musicTracker = album || (mode === 'music' && batch !== undefined && !!c.req.query('track'))
   const eligible = instances.filter((r) => {
     if (group && !cat.length) return false
     if (!r.platform.startsWith('bt:')) return !album && accepts(cat, 3000) && (!selected || r.platform === selected)
-    if (prefix || (mode === 'music' && !album)) return false
+    if (prefix || (mode === 'music' && !musicTracker)) return false
     return (
       !cat.length ||
       categories(r.platform).some(
         ({ code }) =>
-          accepts(cat, code) && (!album || musicCategory(code)) && (mode !== 'book' || code === 7000 || code === 7020),
+          accepts(cat, code) &&
+          (!musicTracker || musicCategory(code)) &&
+          (mode !== 'book' || code === 7000 || code === 7020),
       )
     )
   })
-  const batch = z.coerce.number().int().min(0).max(10000).optional().parse(c.req.query('batch'))
-  const active = batch === undefined ? eligible : eligible.slice(batch * 3, batch * 3 + 3)
-  const more = batch !== undefined && (batch + 1) * 3 < eligible.length
+  const batches = batch === undefined ? [eligible] : sourceBatches(eligible, cat)
+  const active = batches[batch ?? 0] ?? []
+  const more = batch !== undefined && batch + 1 < batches.length
   if (more) c.header('X-Next-Batch', String(batch + 1))
   const expired: string[] = []
   if (!active.length) return { hits: [], failed: [], tunnelFailures: [], expired }
   const pages = await Promise.allSettled(
     active.map(async (row) => {
-      const load = () => catalogue(c, row, q, cat)
-      if (batch === undefined) return withExit(c, row.exit_name, load, row.revision)
+      const load = () =>
+        withRecovery(c, row, () => withExit(c, row.exit_name, () => catalogue(c, row, q, cat), row.revision))
+      if (batch === undefined || row.search_failures) return load()
       const source = await digest(
         JSON.stringify([
           row.id,
@@ -113,7 +120,7 @@ export async function matches(c: C) {
         cat,
         ...['season', 'ep', 'artist', 'album', 'track'].map((k) => c.req.query(k)),
       ])
-      return withExit(c, row.exit_name, () => cached(source, query, load), row.revision)
+      return cached(source, query, load)
     }),
   )
   const failed: string[] = []
@@ -121,7 +128,7 @@ export async function matches(c: C) {
   const lists = pages.map((page, i) => {
     if (page.status === 'fulfilled')
       return page.value.filter(({ track }) => {
-        if ('category' in track && album) return track.category.some(musicCategory)
+        if ('category' in track && musicTracker) return track.category.some(musicCategory)
         if ('category' in track && mode === 'book') return track.category.some((code) => code === 7000 || code === 7020)
         return video.matches(track.title)
       })
