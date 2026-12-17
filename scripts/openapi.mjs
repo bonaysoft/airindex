@@ -15,18 +15,18 @@ const downloadHeaders={'Content-Disposition':header,'Content-Length':{schema:{ty
 const paths={
   '/api':{get:{
     operationId:'getFeed',summary:'Discover capabilities or search for music and torrents',tags:['Torznab'],
-    description:'t=caps advertises enabled capabilities by instance. t=movie and t=tvsearch filter titles with q within the requested categories. Only tvsearch accepts season and ep. Use t=music or t=search with q or a combination of artist, album and track (1–160 characters). source filters by platform or UUID. indexer selects an exact saved ID. t=search includes public, semi-private and private trackers. Authenticated tracker results omit upstream URLs and magnets. Sign in again on the indexer if its session expires. cat accepts comma-separated Torznab category IDs. Torrent items carry available details, date, byte size, categories, seeders, leechers and magneturl. Optional downloadvolumefactor and uploadvolumefactor attributes give traffic multipliers. A download factor of 0 means freeleech and an upload factor of 2 means double upload credit. t=music returns recordings at the requested quality. Follow enclosure.url to download. A requiresaction attribute (thanks, comment, login) indicates interactive administrator confirmation. A partial response names failed catalogues in X-Failed-Sources.',
+    description:'t=caps advertises enabled capabilities by instance. t=movie and t=tvsearch filter titles with q within the requested categories. Only tvsearch accepts season and ep. Use t=music or t=search with q or a combination of artist, album and track (1–160 characters). source filters by platform or UUID. indexer selects an exact saved ID. t=search includes public, semi-private and private trackers. Authenticated tracker results omit upstream URLs and magnets. Sign in again on the indexer if its session expires. cat accepts comma-separated Torznab category IDs. Torrent items carry available details, date, byte size, categories, seeders, leechers and magneturl. Optional downloadvolumefactor and uploadvolumefactor attributes give traffic multipliers. A download factor of 0 means freeleech and an upload factor of 2 means double upload credit. t=music with album and no track requests whole releases from music trackers, otherwise it requests recordings. Use t=book for ebooks and t=search with cat=3030 for audiobooks. With routing version 1, batch=0 starts groups of three compatible sources in creation order. Follow X-Next-Batch until absent. Omit batch to query all compatible sources. Follow enclosure.url to download. A requiresaction attribute (thanks, comment, login) indicates interactive administrator confirmation. A partial response names failed catalogues in X-Failed-Sources.',
     security:[{clientKey:[]},{queryKey:[]}],
     parameters:[
-      param('t',{type:'string',enum:['caps','music','search','movie','tvsearch']},true),
+      param('t',{type:'string',enum:['caps','music','search','movie','tvsearch','book']},true),
       ...['q','artist','album','track'].map(k=>param(k)),
       param('source',{oneOf:[{type:'string',enum:sourceId.options},{type:'string',format:'uuid'}]}),
       ...['season','ep'].map(k=>param(k,{type:'string',pattern:'^[0-9]{1,4}$'})),
       param('indexer',{oneOf:[{type:'string',enum:sourceId.options},{type:'string',format:'uuid'}]}),param('cat',{type:'string',pattern:'^[0-9]{4}(,[0-9]{4}){0,30}$'}),
       param('quality',{type:'string',enum:['standard','exhigh','lossless']}),
-      param('offset',{type:'integer',minimum:0,default:0}),param('limit',{type:'integer',minimum:1,maximum:300,default:100})
+      param('batch',{type:'integer',minimum:0,maximum:10000}),param('offset',{type:'integer',minimum:0,default:0}),param('limit',{type:'integer',minimum:1,maximum:300,default:100})
     ],
-    responses:{200:reply('Capabilities or releases',{'application/xml':{schema:string},'application/rss+xml':{schema:string}},{'X-Failed-Sources':header}),...errors(400,401,409,502,503)}
+    responses:{200:reply('Capabilities or releases',{'application/xml':{schema:string},'application/rss+xml':{schema:string}},{'X-Next-Batch':header,'X-Failed-Sources':header}),...errors(400,401,409,502,503)}
   }},
   '/dl/{token}':{get:{
     security:[],operationId:'getAudio',summary:'Fetch an authorized recording, torrent or magnet redirect',tags:['Delivery'],

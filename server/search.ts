@@ -1,15 +1,17 @@
 import { HTTPException } from 'hono/http-exception'
 import { z } from 'zod'
-import type { C } from './auth'
+import { type C, digest } from './auth'
 import { accepts, directOnly, type Release, searchSite } from './cardigann'
 import { TrackerLoginError } from './cardigann/transport'
 import { music } from './definitions'
 import { connection, type rows } from './indexers'
 import { currentRevision, TunnelError, withExit } from './network'
 import { MusicResourceUnavailableError, type SearchTrack } from './providers'
-import { categories, enabled, videoFilter } from './torznab'
+import { searchCache } from './search-cache'
+import { categories, enabled, musicCategory, videoFilter } from './torznab'
 
 type Match = { source: string; platform: string; generation: string; revision: string; track: SearchTrack | Release }
+const cached = searchCache<Match[]>()
 async function catalogue(
   c: C,
   row: Awaited<ReturnType<typeof rows>>[number],
@@ -63,30 +65,66 @@ export async function matches(c: C) {
       .parse(c.req.query('cat'))
       ?.split(',')
       .map(Number) ?? []
-  const cat = video.group
+  const mode = c.req.query('t')
+  const album = mode === 'music' && !!c.req.query('album') && !c.req.query('track')
+  const group = video.group || (mode === 'book' ? 7000 : mode === 'music' ? 3000 : 0)
+  const cat = group
     ? requested.length
-      ? requested.filter((id) => Math.floor(id / 1000) * 1000 === video.group)
-      : [video.group]
+      ? requested.filter((id) => Math.floor(id / 1000) * 1000 === group)
+      : [group]
     : requested
-  const active = instances.filter((r) => {
-    if (video.group && !cat.length) return false
-    if (!r.platform.startsWith('bt:'))
-      return !video.group && accepts(cat, 3000) && (!selected || r.platform === selected)
+  const eligible = instances.filter((r) => {
+    if (group && !cat.length) return false
+    if (!r.platform.startsWith('bt:')) return !album && accepts(cat, 3000) && (!selected || r.platform === selected)
+    if (prefix || (mode === 'music' && !album)) return false
     return (
-      c.req.query('t') !== 'music' &&
-      !prefix &&
-      (!cat.length || categories(r.platform).some((m) => accepts(cat, m.code)))
+      !cat.length ||
+      categories(r.platform).some(
+        ({ code }) =>
+          accepts(cat, code) && (!album || musicCategory(code)) && (mode !== 'book' || code === 7000 || code === 7020),
+      )
     )
   })
+  const batch = z.coerce.number().int().min(0).max(10000).optional().parse(c.req.query('batch'))
+  const active = batch === undefined ? eligible : eligible.slice(batch * 3, batch * 3 + 3)
+  const more = batch !== undefined && (batch + 1) * 3 < eligible.length
+  if (more) c.header('X-Next-Batch', String(batch + 1))
   const expired: string[] = []
   if (!active.length) return { hits: [], failed: [], tunnelFailures: [], expired }
   const pages = await Promise.allSettled(
-    active.map((row) => withExit(c, row.exit_name, () => catalogue(c, row, q, cat), row.revision)),
+    active.map(async (row) => {
+      const load = () => catalogue(c, row, q, cat)
+      if (batch === undefined) return withExit(c, row.exit_name, load, row.revision)
+      const source = await digest(
+        JSON.stringify([
+          row.id,
+          row.platform,
+          row.generation,
+          row.revision,
+          row.exit_name,
+          row.credentials_encrypted,
+          c.req.header('Authorization'),
+          c.req.query('apikey'),
+        ]),
+      )
+      const query = JSON.stringify([
+        mode,
+        q,
+        cat,
+        ...['season', 'ep', 'artist', 'album', 'track'].map((k) => c.req.query(k)),
+      ])
+      return withExit(c, row.exit_name, () => cached(source, query, load), row.revision)
+    }),
   )
   const failed: string[] = []
   const tunnelFailures: string[] = []
   const lists = pages.map((page, i) => {
-    if (page.status === 'fulfilled') return page.value.filter((hit) => video.matches(hit.track.title))
+    if (page.status === 'fulfilled')
+      return page.value.filter(({ track }) => {
+        if ('category' in track && album) return track.category.some(musicCategory)
+        if ('category' in track && mode === 'book') return track.category.some((code) => code === 7000 || code === 7020)
+        return video.matches(track.title)
+      })
     if (!active[i].platform.startsWith('bt:'))
       console.warn(
         JSON.stringify({
@@ -101,9 +139,9 @@ export async function matches(c: C) {
     failed.push(active[i].id)
     return []
   })
-  if (tunnelFailures.length === active.length) throw new TunnelError()
-  if (expired.length && failed.length === active.length) throw new TrackerLoginError()
-  if (failed.length === active.length) throw new HTTPException(502)
+  if (!more && tunnelFailures.length === active.length) throw new TunnelError()
+  if (!more && expired.length && failed.length === active.length) throw new TrackerLoginError()
+  if (!more && failed.length === active.length) throw new HTTPException(502)
   const hits: Match[] = []
   for (let i = 0; i < Math.max(...lists.map((list) => list.length)); i++) {
     for (const list of lists) if (list[i]) hits.push(list[i])
