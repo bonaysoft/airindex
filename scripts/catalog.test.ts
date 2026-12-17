@@ -77,8 +77,20 @@ test('[spec: definitions/reject] reject unsafe YAML and never expose an executab
     id: 'example',
     name: 'Example',
     access: 'public',
+    description: 'Example',
+    language: 'en-US',
+    home: 'https://example.org/',
+    categories: [],
     reason: 'search',
   })
+})
+
+test('[spec: definitions/facts] keep what each upstream definition says about its site', () => {
+  const caps = 'caps: {categorymappings: [{id: 1, cat: TV/Anime}, {id: 2, cat: Movies/HD}, {id: 3, cat: TV}]}'
+  expect(parse(fixture.replace('caps: {}', caps)).categories).toEqual(['Movies', 'TV'])
+  expect(parse(fixture.replace('caps: {}', 'caps: {categories: {a: Audio/MP3}}')).categories).toEqual(['Audio'])
+  expect(() => parse(fixture.replace('caps: {}', 'caps: {categories: {a: Comics}}'))).toThrow()
+  expect(parse(fixture.replace('description: Example', 'description: ""')).description).toBeUndefined()
 })
 
 test('[spec: cardigann/isolation] a site correction can target one upstream version without mutating its siblings', async () => {

@@ -3,18 +3,18 @@ import { trackerKey } from '../../../shared/tracker'
 import type { Row } from './rows'
 
 const recommended = new Map([
-  ['knaben', ['综合', 'Ubuntu']],
-  ['torrentscsv', ['综合', 'Ubuntu']],
-  ['internetarchive', ['公共档案', 'Big Buck Bunny']],
-  ['linuxtracker', ['系统镜像', 'Ubuntu']],
-  ['nyaasi', ['动漫', 'One Piece']],
-  ['dmhy', ['动漫 · 动漫花园', '柯南']],
-  ['subsplease', ['动漫', 'One Piece']],
-  ['yts', ['电影', 'Matrix']],
-  ['therarbg', ['综合', 'Matrix']],
-  ['0magnet', ['综合', 'Matrix']],
-  ['nekobt', ['动漫', 'One Piece']],
-  ['aniRena', ['动漫', 'One Piece']],
+  ['knaben', 'Ubuntu'],
+  ['torrentscsv', 'Ubuntu'],
+  ['internetarchive', 'Big Buck Bunny'],
+  ['linuxtracker', 'Ubuntu'],
+  ['nyaasi', 'One Piece'],
+  ['dmhy', '柯南'],
+  ['subsplease', 'One Piece'],
+  ['yts', 'Matrix'],
+  ['therarbg', 'Matrix'],
+  ['0magnet', 'Matrix'],
+  ['nekobt', 'One Piece'],
+  ['aniRena', 'One Piece'],
 ])
 const order = [...recommended.keys()]
 export type Choice = Row & { saved: Source[]; rank: number; recommended: boolean; quick?: Definition }
@@ -34,17 +34,15 @@ export function choices(rows: Row[], sources: Source[]): Choice[] {
     const d = row.action.type === 'add' ? row.action.definition : undefined
     const quick = row.kind === 'public' && d && !d.required && !d.route && !d.action ? d : undefined
     const rec = quick && recommended.get(key)
-    const note = rec?.[0] ?? row.note
     const rank = rec ? order.indexOf(key) : order.length + row.rank
     result.push({
       ...row,
       key,
-      note,
       saved: existing,
       rank,
       recommended: !!rec,
-      search: [row.search, note, ...existing.flatMap((s) => [s.name, s.account])].join(' '),
-      quick: quick && { ...quick, probe: quick.probe ?? rec?.[1] ?? 'Ubuntu' },
+      search: [row.search, ...existing.flatMap((s) => [s.name, s.account])].join(' '),
+      quick: quick && { ...quick, probe: quick.probe ?? rec ?? 'Ubuntu' },
     })
   }
   return result

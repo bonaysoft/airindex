@@ -1,5 +1,6 @@
 import { isAlias, isNode, parseDocument, visit } from 'yaml'
 import { z } from 'zod'
+import { category } from '../../shared/catalog.ts'
 
 function directives(keys: string) {
   return z.strictObject(Object.fromEntries(keys.split(' ').map((key) => [key, z.unknown().optional()])))
@@ -65,6 +66,17 @@ const definition = z.strictObject({
   search: directives('allowEmptyInputs error fields headers inputs keywordsfilters path paths rows'),
 })
 
+const mappings = z.object({
+  categories: z.record(z.string(), z.string()).optional(),
+  categorymappings: z.array(z.object({ cat: z.string() })).optional(),
+})
+function topCategories(caps: unknown) {
+  const { categories, categorymappings } = mappings.parse(caps)
+  const cats = [...Object.values(categories ?? {}), ...(categorymappings ?? []).map((m) => m.cat)]
+  const tops = new Set(cats.map((cat) => category.parse(cat.split('/')[0])))
+  return category.options.filter((c) => tops.has(c))
+}
+
 export const maxBytes = 128 * 1024
 export function inspect(bytes: Uint8Array, accept?: (definition: unknown) => boolean) {
   if (bytes.length > maxBytes) throw Error('Definition too large')
@@ -85,12 +97,16 @@ export function inspect(bytes: Uint8Array, accept?: (definition: unknown) => boo
         result.error.issues.map((i) => `${i.path.join('.')} ${i.code}${'keys' in i ? i.keys : ''}`).join(','),
     )
   checkFilters(result.data)
-  const { id, name, type, login, download } = result.data
+  const { id, name, type, login, download, description, language, links, caps } = result.data
   const supported = accept?.(result.data)
   return {
     id,
     name,
     access: type,
+    description: description.trim() || undefined,
+    language,
+    home: links[0],
+    categories: topCategories(caps),
     reason: supported ? 'supported' : login ? 'login' : download ? 'download' : 'search',
   } as const
 }

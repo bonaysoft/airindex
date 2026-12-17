@@ -1,12 +1,15 @@
 import { expect, test } from 'vitest'
 import type { Entry } from '../../../shared/catalog'
 import type { Definition } from '../../shared/api'
-import { definitionRow, siteRow, visible } from './rows'
+import { definitionRow, facts, siteRow, visible } from './rows'
 
 const base: Entry = {
   id: 'example',
   name: 'Example',
   access: 'private',
+  language: 'en-US',
+  home: 'https://example.org/',
+  categories: ['Movies'],
   source: 'Jackett/Jackett',
   revision: 'a'.repeat(40),
   version: 0,
@@ -69,4 +72,14 @@ test('[spec: definitions/catalog] search by name and filter by access, usable si
   expect(visible(rows, '', 'public').map((r) => r.key)).toEqual(['open'])
   expect(visible(rows, '网易', 'music').map((r) => r.key)).toEqual(['netease'])
   expect(visible(rows, 'missing', '')).toEqual([])
+})
+
+test('[spec: definitions/facts] every site shows its categories and language and can be narrowed by category', () => {
+  const anime = siteRow([{ ...base, id: 'anime', categories: ['TV', 'Other'], language: 'zh-CN' }], {})
+  const general = siteRow([{ ...base, categories: ['Movies', 'TV', 'Audio', 'Books'] }], {})
+  expect(facts(anime.about!)).toBe('剧集、其他 · 中文')
+  expect(facts(general.about!)).toBe('电影、剧集、音乐等 4 类 · 英语')
+  expect(anime.about?.home).toBe('https://example.org/')
+  expect(visible([anime, general], '', 'private', 'TV').map((r) => r.key)).toEqual(['anime', 'example'])
+  expect(visible([anime, general], '', 'private', 'Audio').map((r) => r.key)).toEqual(['example'])
 })
