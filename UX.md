@@ -16,4 +16,4 @@ Settings holds browser sync keys, the available network exits and the signed-in 
 
 A destructive action, deleting an indexer, disconnecting an account, revoking a client key or removing a sync key, asks for confirmation in a dialog that names the item and says what clients lose. Errors appear where the action was taken. An account that is not the administrator sees a page that says so and offers to sign in with another account.
 
-User-facing text is Simplified Chinese and names no internal identifier other than an indexer's ID in its dialog.
+User-facing text is English by default and Simplified Chinese when the browser prefers Chinese or the administrator chooses it. The language choice sits in the account menu under the avatar, beside sign-out, and applies to the whole console at once. Brand, protocol and platform-native names stay untranslated, except music platforms that have an official English name. Text names no internal identifier other than an indexer's ID in its dialog.

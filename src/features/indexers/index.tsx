@@ -11,7 +11,8 @@ import { Switch } from '@/shared/ui/switch'
 import { trackerKey } from '../../../shared/tracker'
 import { AddIndexer } from './add'
 import { ManageIndexer } from './manage'
-import { accountLabel, exitLabel, health, instanceLabel, type Kind, kindNames, kindOf } from './model'
+import { messages } from './messages'
+import { accountLabel, exitLabel, health, instanceLabel, type Kind, kindName, kindOf } from './model'
 import { type AddState, type IndexersState, type KindFilter, kinds, writeState } from './state'
 
 export { accountLabel, type Health, health, instanceLabel, kindOf } from './model'
@@ -42,13 +43,14 @@ function Toggle({ source }: { source: Source }) {
     onSuccess: () => cache.invalidateQueries({ queryKey: sourcesQuery.queryKey }),
   })
   const enabled = toggle.isPending ? !!toggle.variables : source.enabled
+  const t = messages().list
   return (
     <div className="flex items-center gap-2">
-      {toggle.error && <span className="text-destructive text-xs">没有保存</span>}
+      {toggle.error && <span className="text-destructive text-xs">{t.notSaved}</span>}
       <Switch
         checked={enabled}
         disabled={toggle.isPending}
-        aria-label={`${instanceLabel(source)}：${enabled ? '已启用' : '已停用'}`}
+        aria-label={t.toggle(instanceLabel(source), enabled)}
         onCheckedChange={(checked) => toggle.mutate(checked)}
       />
     </div>
@@ -59,7 +61,7 @@ function Controls({ source, manage }: { source: Source; manage: () => void }) {
   return (
     <>
       <Toggle source={source} />
-      <Button variant="ghost" size="icon" aria-label={`设置${instanceLabel(source)}`} onClick={manage}>
+      <Button variant="ghost" size="icon" aria-label={messages().list.settings(instanceLabel(source))} onClick={manage}>
         <Settings2 aria-hidden />
       </Button>
     </>
@@ -72,7 +74,7 @@ function Facts({ source, exits }: { source: Source; exits: string[] }) {
     <p className="text-muted-foreground flex flex-wrap gap-x-3 text-xs">
       <StatusDot tone={state.tone}>{state.label}</StatusDot>
       <span>{accountLabel(source)}</span>
-      <span>出口 {exitLabel(source.exit)}</span>
+      <span>{messages().exit(exitLabel(source.exit))}</span>
     </p>
   )
 }
@@ -82,6 +84,7 @@ function Platform({ members, exits, manage }: { members: Source[]; exits: string
   const kind = kindOf(first)
   const Icon = icons[kind]
   const single = members.length === 1
+  const t = messages().list
   return (
     <li className="px-4 py-3" data-disabled={single ? !first.enabled : undefined}>
       <div className="flex items-center gap-3">
@@ -91,10 +94,10 @@ function Platform({ members, exits, manage }: { members: Source[]; exits: string
         <div className="min-w-0 flex-1">
           <div className="flex items-center gap-2">
             <strong className="truncate font-medium">{first.name}</strong>
-            <Badge variant="outline">{kindNames[kind]}</Badge>
+            <Badge variant="outline">{kindName(kind)}</Badge>
             {!single && (
               <span className="text-muted-foreground text-xs tabular-nums">
-                {members.length} 个{kind === 'music' ? '账号' : '实例'}
+                {t.count(members.length, kind === 'music')}
               </span>
             )}
           </div>
@@ -105,7 +108,7 @@ function Platform({ members, exits, manage }: { members: Source[]; exits: string
       {!single && (
         <ul
           className="mt-2 ml-[1.125rem] grid gap-1 border-l pl-[1.875rem]"
-          aria-label={`${first.name}的${members.length}个实例`}
+          aria-label={t.instances(first.name, members.length)}
         >
           {members.map((source) => (
             <li key={source.id} className="flex items-center gap-3 py-1" data-disabled={!source.enabled}>
@@ -147,11 +150,12 @@ export function Indexers({ initial }: { initial: IndexersState }) {
   }
   const selected = data?.sources.find((s) => s.id === open)
   const list = data?.sources.filter((s) => matches(s, kind, q)) ?? []
+  const t = messages().list
   return (
     <div className="grid gap-6">
       <PageHeader
-        title="索引器"
-        description="音乐平台和 BT 站点都在这里，客户端通过同一个地址搜索所有启用的索引器。"
+        title={t.title}
+        description={t.description}
         action={
           <Button
             disabled={!data}
@@ -161,7 +165,7 @@ export function Indexers({ initial }: { initial: IndexersState }) {
             }}
           >
             <Plus aria-hidden />
-            添加索引器
+            {t.add}
           </Button>
         }
       />
@@ -175,8 +179,8 @@ export function Indexers({ initial }: { initial: IndexersState }) {
       ) : !data ? (
         <Loading />
       ) : !data.sources.length ? (
-        <Empty title="还没有索引器">
-          <p className="text-muted-foreground">添加音乐平台或 BT 站点，或者用浏览器同步自动添加已登录的站点。</p>
+        <Empty title={t.empty}>
+          <p className="text-muted-foreground">{t.emptyHint}</p>
           <Button
             onClick={() => {
               setNotice('')
@@ -184,13 +188,13 @@ export function Indexers({ initial }: { initial: IndexersState }) {
             }}
           >
             <Plus aria-hidden />
-            添加索引器
+            {t.add}
           </Button>
         </Empty>
       ) : (
         <section className="grid gap-3">
           <div className="flex flex-wrap items-center gap-2">
-            <fieldset className="flex gap-1" aria-label="按类型筛选">
+            <fieldset className="flex gap-1" aria-label={t.filterKind}>
               {kinds.map((value) => (
                 <Button
                   key={value}
@@ -202,7 +206,7 @@ export function Indexers({ initial }: { initial: IndexersState }) {
                     writeState({ kind: value })
                   }}
                 >
-                  {value ? kindNames[value] : '全部'}
+                  {value ? kindName(value) : messages().all}
                 </Button>
               ))}
             </fieldset>
@@ -211,8 +215,8 @@ export function Indexers({ initial }: { initial: IndexersState }) {
               <Input
                 type="search"
                 className="pl-8"
-                aria-label="按名称筛选"
-                placeholder="按名称筛选…"
+                aria-label={t.filterName}
+                placeholder={t.filterPlaceholder}
                 value={q}
                 onChange={(e) => {
                   setQ(e.target.value)
@@ -228,7 +232,7 @@ export function Indexers({ initial }: { initial: IndexersState }) {
               ))}
             </ul>
           ) : (
-            <p className="text-muted-foreground py-8 text-center">没有符合筛选条件的索引器。</p>
+            <p className="text-muted-foreground py-8 text-center">{t.noMatch}</p>
           )}
         </section>
       )}
@@ -263,7 +267,7 @@ export function Indexers({ initial }: { initial: IndexersState }) {
               lock={lock}
               finish={(count) => {
                 stopAdding()
-                setNotice('已启用 ' + count + ' 个公开站点')
+                setNotice(t.enabledSites(count))
                 setKind('public')
                 setQ('')
                 writeState({ kind: 'public', q: '' })

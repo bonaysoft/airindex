@@ -145,8 +145,8 @@ export function compile(input: unknown, report?: (stage: Failure, detail: string
   if (!parsed.success) {
     const issue = parsed.error.issues[0]
     const key = issue.path[0]
-    if (key === 'login' && issue.code === 'custom') return fail('login', '需要人工完成访客验证')
-    if (key === 'login' && issue.path[1] === 'method') return fail('login', '缺少可执行的登录方法')
+    if (key === 'login' && issue.code === 'custom') return fail('login', 'requires a manual visitor challenge')
+    if (key === 'login' && issue.path[1] === 'method') return fail('login', 'no executable login method')
     return fail(
       key === 'login' || key === 'download' ? key : 'search',
       issue.path.join('.') + ' ' + ('keys' in issue ? issue.keys.join(',') : issue.code),
@@ -159,7 +159,7 @@ export function compile(input: unknown, report?: (stage: Failure, detail: string
     (type !== 'public') !== !!login &&
     !(policy.localAnonymous && route === 'local' && type === 'semi-private' && !login)
   )
-    return fail('login', '缺少可验证的登录规则')
+    return fail('login', 'no verifiable login rule')
   const vars: Vars = { '.Config.sitelink': links[0], '.True': '1' }
   for (const s of settings)
     if (s.name && s.default !== undefined && ['checkbox', 'select', 'text', 'number'].includes(s.type))
@@ -170,7 +170,7 @@ export function compile(input: unknown, report?: (stage: Failure, detail: string
   )
   const api = configured?.startsWith('https://') ? URL.parse(configured) : null
   const base = URL.parse(api?.origin ?? links[0])
-  if (!base || base.username || base.password) return fail('search', '站点地址无效')
+  if (!base || base.username || base.password) return fail('search', 'invalid site address')
   if (route) {
     if (
       base.protocol !== 'http:' ||
@@ -181,8 +181,8 @@ export function compile(input: unknown, report?: (stage: Failure, detail: string
           ? base.hostname.endsWith('.i2p') && !base.port
           : publicHost(base))
     )
-      return fail('search', '出口与站点地址不匹配')
-  } else if (base.protocol !== 'https:' || !publicHost(base)) return fail('search', '需要同源 HTTPS 站点')
+      return fail('search', 'exit does not match the site address')
+  } else if (base.protocol !== 'https:' || !publicHost(base)) return fail('search', 'requires a same-origin HTTPS site')
   if (
     login?.method === 'form' &&
     login.test &&
@@ -195,10 +195,11 @@ export function compile(input: unknown, report?: (stage: Failure, detail: string
   if (login) {
     if (login.path)
       login.path = login.path.replace(/\{\{ \.Config\.(api-?url) \}\}/g, (_, key) => vars['.Config.' + key] ?? '')
-    if (!credentials.length) return fail('login', '缺少可配置的认证字段')
+    if (!credentials.length) return fail('login', 'no configurable credential fields')
     for (const path of [login.test?.path, login.path, login.submitpath])
-      if (path && URL.parse(path, base)?.origin !== base.origin) return fail('login', '登录地址跨域')
-    if (!privateHash && (!search.fields.download || download?.infohash)) return fail('download', '缺少私有种子链接')
+      if (path && URL.parse(path, base)?.origin !== base.origin) return fail('login', 'login address is cross-origin')
+    if (!privateHash && (!search.fields.download || download?.infohash))
+      return fail('download', 'no private torrent link')
   } else if (
     settings.some(
       (s) =>
@@ -207,14 +208,14 @@ export function compile(input: unknown, report?: (stage: Failure, detail: string
         !(policy.optionalApiKey && s.name === 'apikey' && !s.default),
     )
   )
-    return fail('login', '公开站点不能携带凭据')
-  if (!search.paths.length || !search.fields.title) return fail('search', '缺少路径或标题')
+    return fail('login', 'a public site cannot carry credentials')
+  if (!search.paths.length || !search.fields.title) return fail('search', 'missing paths or title')
   if (
     !action &&
     download?.before &&
     (download.before.method !== 'get' || /comment|thanks|login/i.test(JSON.stringify(download.before)))
   )
-    return fail('download', '取种前需要单独的账户操作')
+    return fail('download', 'downloading needs a separate account action')
   if (
     download &&
     !download.infohash &&
@@ -223,10 +224,10 @@ export function compile(input: unknown, report?: (stage: Failure, detail: string
     !download.before &&
     !download.headers
   )
-    return fail('download', '缺少取种规则')
-  if (action && (!login || !download?.before?.path)) return fail('download', '缺少授权操作定义')
+    return fail('download', 'no download rule')
+  if (action && (!login || !download?.before?.path)) return fail('download', 'no authorized action definition')
   const { fields } = search
-  if (!(fields.download || fields.magnet || fields.infohash)) return fail('download', '缺少交付字段')
+  if (!(fields.download || fields.magnet || fields.infohash)) return fail('download', 'no delivery field')
   try {
     for (const p of search.paths) {
       const test = { ...vars, '.Keywords': 'test' }
@@ -234,7 +235,7 @@ export function compile(input: unknown, report?: (stage: Failure, detail: string
         !['get', 'post'].includes(render(p.method ?? 'get', test)) ||
         new URL(render(p.path, test), base).origin !== base.origin
       )
-        return fail('search', '不支持的请求方法或跨域路径')
+        return fail('search', 'unsupported request method or cross-origin path')
     }
     function validate(v: unknown) {
       if (typeof v === 'string' && v.includes('{{')) render(v, vars)
@@ -249,7 +250,7 @@ export function compile(input: unknown, report?: (stage: Failure, detail: string
       if (f.name === 'regexp' || f.name === 're_replace') regex(Array.isArray(f.args) ? f.args[0] : (f.args ?? ''))
     }
   } catch (e) {
-    return fail('search', e instanceof SyntaxError ? '正则表达式不兼容' : '模板不能执行')
+    return fail('search', e instanceof SyntaxError ? 'incompatible regular expression' : 'template cannot run')
   }
   const categories =
     caps.categorymappings ?? Object.entries(caps.categories ?? {}).map(([id, cat]) => ({ id, cat, desc: id }))

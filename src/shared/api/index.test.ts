@@ -40,8 +40,8 @@ test('[spec: music/selection] preserve refusal details and reject unrelated down
   )
   const item = { url: '/dl/old' }
   await expect(resolveTrack(item, 'standard')).rejects.toMatchObject({ status: 409, message: '仅提供试听' })
-  await expect(resolveTrack(item, 'exhigh')).rejects.toThrow('无法读取服务器响应')
-  await expect(resolveTrack(item, 'lossless')).rejects.toThrow('无法读取服务器响应')
+  await expect(resolveTrack(item, 'exhigh')).rejects.toThrow('Could not read the server response')
+  await expect(resolveTrack(item, 'lossless')).rejects.toThrow('Could not read the server response')
 })
 
 test('[spec: cookiecloud/privacy] read the one-time sync key from its creation response', async () => {

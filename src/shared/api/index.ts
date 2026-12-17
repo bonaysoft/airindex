@@ -1,6 +1,7 @@
 import { queryOptions } from '@tanstack/react-query'
 import { z } from 'zod'
 import { category } from '../../../shared/catalog'
+import { messages } from './messages'
 
 export class RequestError extends Error {
   constructor(
@@ -29,10 +30,10 @@ export async function request<T>(
   const data: unknown = await response.json().catch(() => null)
   if (!response.ok) {
     const detail = z.object({ detail: z.string().max(220) }).safeParse(data)
-    throw new RequestError(response.status, detail.success ? detail.data.detail : '请求失败，请重试。')
+    throw new RequestError(response.status, detail.success ? detail.data.detail : messages().failed)
   }
   const result = schema.safeParse(data)
-  if (!result.success) throw new Error('无法读取服务器响应。请刷新后重试。')
+  if (!result.success) throw new Error(messages().unreadable)
   return result.data
 }
 
@@ -144,7 +145,7 @@ const track = z.object({
 })
 export type Track = z.infer<typeof track>
 export async function resolveTrack(item: Pick<Track, 'url'>, selected: Quality) {
-  if (!item.url) throw new RequestError(409, '暂无授权下载。')
+  if (!item.url) throw new RequestError(409, messages().noDownload)
   const token = new URL(item.url, location.origin).pathname.slice('/dl/'.length)
   return request('/admin/tracks', z.object({ url: downloadUrl }), 'POST', { token, quality: selected })
 }

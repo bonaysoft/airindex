@@ -1,0 +1,51 @@
+import { defineMessages } from '@/shared/i18n'
+
+export const messages = defineMessages(
+  {
+    title: 'Overview',
+    description: 'One Torznab address that searches every enabled music platform and BT site.',
+    start: 'Get started',
+    startDescription: (brand: string) =>
+      `Finish these three steps so media clients can search and download through ${brand}.`,
+    done: 'Done',
+    todo: 'Not done',
+    steps: {
+      indexer: 'Add and enable an indexer',
+      key: 'Create an access key for a media client',
+      client: 'Enter the address and key in the client',
+    },
+    enabled: 'Enabled indexers',
+    music: 'Music platforms',
+    trackers: 'BT sites',
+    keys: 'Client keys',
+    attention: 'Needs attention',
+    issues: 'These indexers are enabled but cannot return results right now.',
+    healthy: 'Every enabled indexer can search.',
+    torznab: 'Torznab address',
+    torznabHint: 'Enter this address when adding a Torznab indexer in Lidarr, Sonarr, Radarr or Prowlarr.',
+    guides: 'See how each client is set up',
+  },
+  {
+    title: '概览',
+    description: '一个 Torznab 地址，搜索所有启用的音乐平台和 BT 站点。',
+    start: '开始使用',
+    startDescription: (brand) => `完成这三步，媒体客户端就能通过 ${brand} 搜索和下载。`,
+    done: '已完成',
+    todo: '未完成',
+    steps: {
+      indexer: '添加并启用一个索引器',
+      key: '为媒体客户端创建访问密钥',
+      client: '把地址和密钥填进客户端',
+    },
+    enabled: '启用的索引器',
+    music: '音乐平台',
+    trackers: 'BT 站点',
+    keys: '客户端密钥',
+    attention: '需要处理',
+    issues: '这些索引器已启用，但现在搜不到结果。',
+    healthy: '所有启用的索引器都能正常搜索。',
+    torznab: 'Torznab 地址',
+    torznabHint: '在 Lidarr、Sonarr、Radarr 或 Prowlarr 里添加 Torznab 索引器时填这个地址。',
+    guides: '查看各客户端的填法',
+  },
+)

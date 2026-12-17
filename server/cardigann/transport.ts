@@ -1,5 +1,5 @@
-import { HTTPException } from 'hono/http-exception'
 import iconv from 'iconv-lite'
+import { Problem } from '../i18n'
 import { privateTrackerFetch, routedTrackerFetch, TunnelError } from '../network'
 import { readBoundedBody } from '../providers/bounded-body'
 import { archiveMirror } from './archive'
@@ -36,9 +36,9 @@ export function decode(rule: Rule, bytes: Uint8Array) {
     ? new TextDecoder().decode(bytes)
     : iconv.decode(Buffer.from(bytes), rule.encoding)
 }
-export class TrackerLoginError extends HTTPException {
+export class TrackerLoginError extends Problem {
   constructor() {
-    super(409, { message: '站点登录失败或已过期，请重新登录。' })
+    super(409, 'tracker_login')
   }
 }
 export type Cookies = Map<string, string> & { vars?: Record<string, string> }

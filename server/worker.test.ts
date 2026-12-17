@@ -232,8 +232,11 @@ test('[spec: music/retrieve] refuse a preview-only track but report a temporary 
     const response = await call(url.pathname, undefined, '')
     expect(response.status).toBe(503)
     expect(response.headers.get('Retry-After')).toBe('60')
-    expect(await response.text()).toMatch(/稍后/)
+    expect(await response.text()).toMatch(/later/)
   }
+  // [spec: language/server-messages]
+  provider.resolve.mockRejectedValueOnce(refusal('rate_limited', 'unknown'))
+  expect(await (await call(url.pathname, undefined, '', 'locale=zh')).text()).toContain('请求过于频繁')
 })
 test('[spec: music/boundary] no private library or provider APIs for index clients', async () => {
   expect((await call('/v1/sources')).status).toBe(404)
@@ -586,7 +589,9 @@ test('[spec: indexers/manage] status transitions and removal invalidate only the
   const path = async (id: string) => new URL((await feed(id)).match(/enclosure url="([^"]+)"/)?.[1] ?? '').pathname
   const old = await path(id)
   const kept = await path(other)
-  expect(await (await change(cookie, id, true)).json()).toMatchObject({ id, name: 'QQ 音乐' })
+  expect(await (await change(cookie, id, true)).json()).toMatchObject({ id, name: 'QQ Music' })
+  // [spec: language/server-messages]
+  expect(await (await change(`${cookie}; locale=zh`, id, true)).json()).toMatchObject({ id, name: 'QQ 音乐' })
   // [spec: indexers/named-by-platform]
   const rename = { method: 'PUT', headers: { Origin: origin, Cookie: cookie, 'Content-Type': 'application/json' } }
   const body = JSON.stringify({ enabled: true, name: 'Renamed' })
@@ -880,13 +885,13 @@ test('[spec: instance-isolation/routing] test saved account, sync again and fetc
       '/audio',
     ])
     tunnel.mockRejectedValue(new Error('private'))
-    expect(await (await testSaved()).json()).toMatchObject({ status: 502, detail: expect.stringContaining('隧道') })
+    expect(await (await testSaved()).json()).toMatchObject({ status: 502, detail: expect.stringContaining('tunnel') })
     Reflect.deleteProperty(env, 'EXIT_HOME')
     const partial = await (await call('/admin/search?q=song', undefined, '', cookie)).json()
     expect(partial).toMatchObject({ items: [{ source: direct }], tunnelFailures: [id] })
     expect(await (await call(`/api?t=music&q=song&indexer=${id}`, undefined, key)).json()).toMatchObject({
       status: 502,
-      detail: expect.stringContaining('隧道'),
+      detail: expect.stringContaining('tunnel'),
     })
     expect(spy).not.toHaveBeenCalled()
   } finally {
@@ -1042,7 +1047,7 @@ test('[spec: private-trackers/login] only a synced session that passes the site 
   home.state.expired = true
   const response = await search(id)
   expect(response.status).toBe(409)
-  expect(await response.text()).toContain('重新登录')
+  expect(await response.text()).toContain('Sign in again')
 })
 test('[spec: private-trackers/collect] isolate two concurrent sessions and reject swapped credentials or expired grants', async () => {
   const { save, home, work, link } = await privateSetup()
@@ -1230,7 +1235,7 @@ for (const mode of ['fresh', 'upgrade']) {
       const music = await add(cookie, 'home')
       const tracker = await save(archive)
       expect(await (await change(cookie, music, true)).json()).toMatchObject({
-        name: 'QQ 音乐',
+        name: 'QQ Music',
         account: 'Music',
         exit: 'home',
       })
@@ -1455,7 +1460,7 @@ test('[spec: cookiecloud/auto-enable] verified sessions become enabled indexers 
   expect(response.status).toBe(200)
   expect(provider.account).toHaveBeenCalledTimes(2)
   expect(await listed(cookie)).toMatchObject([
-    { platform: 'netease', name: '网易云音乐', exit: 'home', enabled: true, connected: true, sync: key.id },
+    { platform: 'netease', name: 'NetEase Cloud Music', exit: 'home', enabled: true, connected: true, sync: key.id },
   ])
 })
 test('[spec: indexers/toggle] a synced indexer switched off stays off while its session refreshes', async () => {
@@ -1491,7 +1496,7 @@ test('[spec: cookiecloud/refresh] refresh, replace, sign out and adopt existing 
   await upload(key, qq('first'))
   expect((await listed(cookie)).find((s) => s.platform === 'qqmusic')).toMatchObject({
     id: 'qqmusic',
-    name: 'QQ 音乐',
+    name: 'QQ Music',
     exit: 'home',
     enabled: false,
     connected: true,
@@ -1854,7 +1859,7 @@ test('[spec: indexers/accounts] a matching manual music account keeps its identi
   const sync = await syncKey(cookie)
   await upload(sync, qq('browser'))
   expect((await listed(cookie)).filter((s) => s.platform === 'qqmusic')).toMatchObject([
-    { id: 'qqmusic', name: 'QQ 音乐', enabled: false, connected: true, sync: sync.id, account: 'Music' },
+    { id: 'qqmusic', name: 'QQ Music', enabled: false, connected: true, sync: sync.id, account: 'Music' },
   ])
 })
 

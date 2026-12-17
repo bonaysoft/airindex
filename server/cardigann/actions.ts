@@ -1,7 +1,9 @@
 import { html } from 'hono/html'
 import { HTTPException } from 'hono/http-exception'
 import { z } from 'zod'
+import { languageTags } from '../../shared/locale'
 import type { C } from '../auth'
+import { localeOf, messagesFor } from '../i18n'
 import { type Rule, render, type Vars } from './rules'
 import { type Cookies, encode, request, target } from './transport'
 
@@ -18,28 +20,29 @@ export type Approval = z.infer<typeof approval>
 
 export function confirmation(c: C, rule: Rule, name: string, title: string) {
   const action = rule.action!
-  const labels = { thanks: '发送致谢', comment: '发表评论', login: '重新登录' }
+  const t = messagesFor(c).action
+  const label = t[action]
   const fields =
     action === 'comment'
-      ? html`<label>将以站点账号发表以下评论<textarea name="comment" required maxlength="1000" rows="5"></textarea></label>`
+      ? html`<label>${t.commentField}<textarea name="comment" required maxlength="1000" rows="5"></textarea></label>`
       : action === 'login'
-        ? html`<p>本次取件需要重新登录站点。账号和密码仅用于此次登录，不会保存。</p>
-        <label>站点用户名<input name="username" required maxlength="1024"></label>
-        <label>站点密码<input type="password" name="password" required maxlength="1024" autocomplete="off"></label>`
-        : html`<p>将以站点账号向该资源的发布者发送一次致谢。</p>`
+        ? html`<p>${t.loginNote}</p>
+        <label>${t.username}<input name="username" required maxlength="1024"></label>
+        <label>${t.password}<input type="password" name="password" required maxlength="1024" autocomplete="off"></label>`
+        : html`<p>${t.thanksNote}</p>`
   c.header(
     'Content-Security-Policy',
     "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'",
   )
   c.header('Referrer-Policy', 'same-origin')
-  return c.html(html`<!doctype html><html lang="zh-CN"><meta charset="utf-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1"><title>确认取件操作</title>
+  return c.html(html`<!doctype html><html lang="${languageTags[localeOf(c)]}"><meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1"><title>${t.page}</title>
     <style>body{max-width:32rem;margin:10vh auto;padding:1rem;font:1rem/1.6 system-ui;overflow-wrap:anywhere;color-scheme:light dark}
     input,textarea,button{display:block;box-sizing:border-box;width:100%;padding:.65rem;margin:.4rem 0 1rem;font:inherit}</style>
-    <main><h1>确认${labels[action]}</h1><p>${name} · ${new URL(rule.base).origin}</p><strong>${title}</strong>
+    <main><h1>${t.confirm(label)}</h1><p>${name} · ${new URL(rule.base).origin}</p><strong>${title}</strong>
     <form method="post" autocomplete="off">${fields}
-    <p>请先在本站登录管理员账号。仅授权本次操作，取消请关闭页面。</p>
-    <button type="submit" name="action" value="${action}">确认${labels[action]}并取件</button></form></main></html>`)
+    <p>${t.adminNote}</p>
+    <button type="submit" name="action" value="${action}">${t.submit(label)}</button></form></main></html>`)
 }
 
 export async function readApproval(c: C, rule: Rule): Promise<Approval> {

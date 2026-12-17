@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Cookie, Plus } from 'lucide-react'
 import { useState } from 'react'
 import { type CookieSync, createSync, removeSync, syncsQuery } from '@/shared/api'
+import { formatDateTime } from '@/shared/i18n'
 import { Button } from '@/shared/ui/button'
 import { Card, CardAction, CardContent, CardDescription, CardHeader, CardTitle } from '@/shared/ui/card'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/shared/ui/dialog'
@@ -9,8 +10,10 @@ import { CopyField, Loading, Problem } from '@/shared/ui/feedback'
 import { Label } from '@/shared/ui/label'
 import { NativeSelect, NativeSelectOption } from '@/shared/ui/native-select'
 import { exitName } from './exits'
+import { messages } from './messages'
 
 export function BrowserSync({ exits }: { exits: string[] }) {
+  const t = messages()
   const cache = useQueryClient()
   const list = useQuery(syncsQuery)
   const [choosing, setChoosing] = useState(false)
@@ -32,11 +35,8 @@ export function BrowserSync({ exits }: { exits: string[] }) {
   return (
     <Card>
       <CardHeader>
-        <CardTitle>浏览器同步</CardTitle>
-        <CardDescription>
-          在浏览器里登录 BT 站点和音乐平台，CookieCloud
-          扩展把登录状态同步到这里。验证通过的站点会自动添加为索引器，续期也由浏览器完成。
-        </CardDescription>
+        <CardTitle>{t.sync}</CardTitle>
+        <CardDescription>{t.syncHint}</CardDescription>
         <CardAction>
           <Button
             variant="outline"
@@ -49,7 +49,7 @@ export function BrowserSync({ exits }: { exits: string[] }) {
             }}
           >
             <Plus aria-hidden />
-            创建同步密钥
+            {t.createSync}
           </Button>
         </CardAction>
       </CardHeader>
@@ -61,8 +61,8 @@ export function BrowserSync({ exits }: { exits: string[] }) {
         ) : (
           <>
             <div className="grid gap-2">
-              <p className="text-sm font-medium">服务器地址</p>
-              <CopyField label="CookieCloud 服务器地址" value={list.data.endpoint} />
+              <p className="text-sm font-medium">{t.server}</p>
+              <CopyField label={t.cookieCloudServer} value={list.data.endpoint} />
             </div>
             {list.data.syncs.length > 0 && (
               <ul className="divide-y">
@@ -73,8 +73,8 @@ export function BrowserSync({ exits }: { exits: string[] }) {
                       <strong className="font-mono text-sm font-medium">{sync.id}</strong>
                       <p className="text-muted-foreground text-xs">
                         {exitName(sync.exit)} ·{' '}
-                        {sync.syncedAt ? `上次同步 ${new Date(sync.syncedAt).toLocaleString('zh-CN')}` : '还没有同步'} ·{' '}
-                        {sync.indexers} 个索引器
+                        {sync.syncedAt ? t.syncedAt(formatDateTime(sync.syncedAt)) : t.neverSynced} ·{' '}
+                        {t.indexers(sync.indexers)}
                       </p>
                     </div>
                     <Button
@@ -85,7 +85,7 @@ export function BrowserSync({ exits }: { exits: string[] }) {
                         setRemoving(sync)
                       }}
                     >
-                      删除
+                      {t.delete}
                     </Button>
                   </li>
                 ))}
@@ -99,42 +99,36 @@ export function BrowserSync({ exits }: { exits: string[] }) {
           {create.data ? (
             <>
               <DialogHeader>
-                <DialogTitle>同步密钥已创建</DialogTitle>
-                <DialogDescription>
-                  在 CookieCloud 扩展里选择「上传到服务器」，填入下面三项。密码关闭后无法再次查看。
-                </DialogDescription>
+                <DialogTitle>{t.syncCreated}</DialogTitle>
+                <DialogDescription>{t.syncCreatedHint}</DialogDescription>
               </DialogHeader>
               <div className="grid gap-3">
                 <div className="grid gap-2">
-                  <p className="text-sm font-medium">服务器地址</p>
-                  <CopyField label="服务器地址" value={create.data.endpoint} />
+                  <p className="text-sm font-medium">{t.server}</p>
+                  <CopyField label={t.server} value={create.data.endpoint} />
                 </div>
                 <div className="grid gap-2">
-                  <p className="text-sm font-medium">用户 KEY · UUID</p>
-                  <CopyField label="用户 KEY" value={create.data.id} />
+                  <p className="text-sm font-medium">{t.userKey}</p>
+                  <CopyField label={t.userKeyLabel} value={create.data.id} />
                 </div>
                 <div className="grid gap-2">
-                  <p className="text-sm font-medium">端对端加密密码</p>
-                  <CopyField label="端对端加密密码" value={create.data.password} />
+                  <p className="text-sm font-medium">{t.password}</p>
+                  <CopyField label={t.password} value={create.data.password} />
                 </div>
-                <p className="text-muted-foreground text-xs">
-                  在扩展的「同步域名关键词」里只填需要的站点，例如 music.163.com、y.qq.com 和你的 BT 站点域名。
-                </p>
+                <p className="text-muted-foreground text-xs">{t.domainsHint}</p>
               </div>
               <DialogFooter>
-                <Button onClick={finish}>完成</Button>
+                <Button onClick={finish}>{t.done}</Button>
               </DialogFooter>
             </>
           ) : (
             <>
               <DialogHeader>
-                <DialogTitle>创建同步密钥</DialogTitle>
-                <DialogDescription>
-                  同步添加的索引器使用这个出口。选和浏览器同一网络的出口，登录最稳定。
-                </DialogDescription>
+                <DialogTitle>{t.createSyncTitle}</DialogTitle>
+                <DialogDescription>{t.createSyncHint}</DialogDescription>
               </DialogHeader>
               <div className="grid gap-2">
-                <Label htmlFor="sync-exit">网络出口</Label>
+                <Label htmlFor="sync-exit">{t.exit}</Label>
                 <NativeSelect
                   id="sync-exit"
                   className="w-full"
@@ -152,7 +146,7 @@ export function BrowserSync({ exits }: { exits: string[] }) {
               {create.error && <Problem error={create.error} />}
               <DialogFooter>
                 <Button disabled={create.isPending} onClick={() => create.mutate(exit)}>
-                  {create.isPending ? '创建中…' : '创建'}
+                  {create.isPending ? t.creating : t.create}
                 </Button>
               </DialogFooter>
             </>
@@ -162,23 +156,20 @@ export function BrowserSync({ exits }: { exits: string[] }) {
       <Dialog open={!!removing} onOpenChange={(open) => !open && !remove.isPending && setRemoving(undefined)}>
         <DialogContent>
           <DialogHeader>
-            <DialogTitle>删除同步密钥？</DialogTitle>
-            <DialogDescription>
-              扩展将无法再用 {removing?.id} 上传。由它管理的 {removing?.indexers}{' '}
-              个索引器会退出登录，索引器和它们的设置保留。
-            </DialogDescription>
+            <DialogTitle>{t.deleteSyncTitle}</DialogTitle>
+            <DialogDescription>{removing && t.deleteSyncHint(removing.id, removing.indexers)}</DialogDescription>
           </DialogHeader>
           {remove.error && <Problem error={remove.error} />}
           <DialogFooter>
             <Button variant="ghost" disabled={remove.isPending} onClick={() => setRemoving(undefined)}>
-              取消
+              {t.cancel}
             </Button>
             <Button
               variant="destructive"
               disabled={remove.isPending}
               onClick={() => removing && remove.mutate(removing.id)}
             >
-              {remove.isPending ? '删除中…' : '删除'}
+              {remove.isPending ? t.deleting : t.delete}
             </Button>
           </DialogFooter>
         </DialogContent>

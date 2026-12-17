@@ -1,12 +1,14 @@
 import { HTTPException } from 'hono/http-exception'
 import { z } from 'zod'
+import type { Locale } from '../shared/locale'
 import { trackerKey } from '../shared/tracker'
 import { type C, digest, open, random, seal } from './auth'
 import { directOnly, searchSite, site } from './cardigann'
 import { lookupSite, sites } from './cardigann/registry'
 import { browserSignIn } from './cardigann/rules'
 import { authenticate } from './cardigann/session'
-import { music } from './definitions'
+import { music, nameIn } from './definitions'
+import { localeOf, Problem } from './i18n'
 import { adapters, nativeAccount } from './native'
 import { checkExit, exitInput, tunnelExits, withExit } from './network'
 import type { ConnectedMusicAccount } from './providers'
@@ -16,9 +18,9 @@ export function assertTrackerExit(c: C, platform: string, exit: string) {
   if (!rule || (rule.route ? !tunnelExits(c).includes(exit) : directOnly(platform) && exit !== 'direct'))
     throw new HTTPException(400)
 }
-export class AccountMismatch extends HTTPException {
+export class AccountMismatch extends Problem {
   constructor() {
-    super(409, { message: '账号验证失败，请重新连接账号。' })
+    super(409, 'account_mismatch')
   }
 }
 export type Connection = { account: unknown; profile: ConnectedMusicAccount }
@@ -61,7 +63,7 @@ export async function trackerConnection(platform: string, input: unknown): Promi
   const account = adapters.has(platform) ? nativeAccount(rule, input) : await authenticate(rule, input)
   return {
     account,
-    profile: { displayName: '站点已登录', externalAccountId: await digest(rule.base), avatarUrl: null },
+    profile: { displayName: 'Signed in', externalAccountId: await digest(rule.base), avatarUrl: null },
   }
 }
 export function browserSync(platform: string) {
@@ -69,8 +71,8 @@ export function browserSync(platform: string) {
   const rule = lookupSite(platform)
   return !!rule && browserSignIn(rule)
 }
-export function platformName(platform: string) {
-  if (!platform.startsWith('bt:')) return music(platform).name
+export function platformName(platform: string, locale: Locale = 'en') {
+  if (!platform.startsWith('bt:')) return nameIn(music(platform).name, locale)
   return lookupSite(platform)?.name ?? platform
 }
 export async function view(c: C, row: Row) {
@@ -88,14 +90,14 @@ export async function view(c: C, row: Row) {
   return {
     id: row.id,
     platform: row.platform,
-    name: platformName(row.platform),
+    name: platformName(row.platform, localeOf(c)),
     exit: row.exit_name,
     enabled: row.status === 'enabled',
     connected: !!profile,
     probe: tracker?.probe,
     auth: method,
     probeOnConnect: tracker?.login && !tracker.login.test ? true : undefined,
-    account: profile?.displayName,
+    account: tracker ? undefined : profile?.displayName,
     search: row.status === 'enabled' && !!(definition || tracker) && (!method || !!profile),
     browserSync: synced,
     signIn: synced ? (definition?.platform.browser?.signIn ?? tracker?.base) : undefined,
@@ -199,9 +201,9 @@ export async function testIndexer(c: C) {
     return { token: await seal(c, 'tested', { id, platform, exit, credentials, exp: Date.now() + 600000 }) }
   })
 }
-export class TrackerConflict extends HTTPException {
+export class TrackerConflict extends Problem {
   constructor() {
-    super(409, { message: '这个出口已添加该站点，请管理已有索引器。' })
+    super(409, 'tracker_conflict')
   }
 }
 

@@ -5,10 +5,12 @@ import { type Source, sourcesQuery, syncsQuery } from '@/shared/api'
 import { Button } from '@/shared/ui/button'
 import type { Choice } from './choices'
 import { AboutSite, DetailHeader } from './directory'
+import { messages } from './messages'
 import { exitLabel } from './model'
 import { facts } from './rows'
 
 export function Accounts({ saved, manage }: { saved: Source[]; manage: (s: Source) => void }) {
+  const m = messages()
   return (
     <ul className="divide-y rounded-xl border">
       {saved.map((s) => (
@@ -20,9 +22,11 @@ export function Accounts({ saved, manage }: { saved: Source[]; manage: (s: Sourc
           >
             <UserRound className="text-muted-foreground size-4" aria-hidden />
             <span className="min-w-0 flex-1">
-              <span className="block truncate font-medium">{s.account ?? (s.browserSync ? '待登录' : '无需登录')}</span>
+              <span className="block truncate font-medium">
+                {s.account ?? (s.browserSync ? m.awaitingSignIn : m.noSignIn)}
+              </span>
               <span className="text-muted-foreground block truncate text-xs">
-                出口 {exitLabel(s.exit)} · {s.enabled ? '已启用' : '已停用'}
+                {m.exit(exitLabel(s.exit))} · {s.enabled ? m.enabled : m.disabled}
               </span>
             </span>
             <ChevronRight className="text-muted-foreground size-4" aria-hidden />
@@ -61,6 +65,8 @@ export function Platform({
   const [checked, setChecked] = useState(false)
   const { action, saved } = item
   const browser = action.type === 'signin'
+  const m = messages()
+  const t = m.platform
   async function refresh() {
     setRefreshing(true)
     try {
@@ -77,20 +83,16 @@ export function Platform({
         {item.about && <AboutSite about={item.about} />}
         {saved.length > 0 && (
           <section className="grid max-w-lg gap-2">
-            <h4 className="text-muted-foreground text-xs font-medium">已添加</h4>
+            <h4 className="text-muted-foreground text-xs font-medium">{m.detail.added}</h4>
             <Accounts saved={saved} manage={manage} />
           </section>
         )}
         {browser && (
           <section className="grid max-w-lg gap-4">
-            <h4 className="text-muted-foreground text-xs font-medium">通过 CookieCloud 连接</h4>
+            <h4 className="text-muted-foreground text-xs font-medium">{t.via}</h4>
             <ol className="grid gap-5">
-              <Step n={1} title={synced ? 'CookieCloud 已配置' : '配置 CookieCloud'}>
-                <p>
-                  {synced
-                    ? '浏览器扩展已有同步密钥，可以直接登录。'
-                    : '在设置中创建同步密钥，填入浏览器的 CookieCloud 扩展。'}
-                </p>
+              <Step n={1} title={synced ? t.configured : t.configure}>
+                <p>{synced ? t.configuredNote : t.configureNote}</p>
                 <div>
                   <Button
                     nativeButton={false}
@@ -98,13 +100,13 @@ export function Platform({
                     variant={synced ? 'ghost' : 'default'}
                     render={<a href="/?page=settings" target="_blank" rel="noreferrer" />}
                   >
-                    {synced ? '同步设置' : '去设置'}
+                    {synced ? m.syncSettings : m.openSettings}
                     <ArrowUpRight aria-hidden />
                   </Button>
                 </div>
               </Step>
-              <Step n={2} title={'登录 ' + item.name}>
-                <p>用装有扩展的浏览器登录站点，保持登录并等待同步。</p>
+              <Step n={2} title={t.signInTo(item.name)}>
+                <p>{t.signInNote}</p>
                 <div>
                   <Button
                     nativeButton={false}
@@ -112,16 +114,16 @@ export function Platform({
                     variant={synced ? 'default' : 'outline'}
                     render={<a href={action.href} target="_blank" rel="noreferrer" />}
                   >
-                    去登录
+                    {m.signIn}
                     <ArrowUpRight aria-hidden />
                   </Button>
                 </div>
               </Step>
-              <Step n={3} title="自动添加">
-                <p>同步到的会话验证通过后会自动添加为索引器。</p>
+              <Step n={3} title={t.auto}>
+                <p>{t.autoNote}</p>
                 {checked && (
                   <p role="status" className="text-xs">
-                    当前已连接 {saved.filter((s) => s.connected).length} 个账号。若尚未出现，请检查扩展的同步状态。
+                    {t.connected(saved.filter((s) => s.connected).length)}
                   </p>
                 )}
               </Step>
@@ -132,11 +134,11 @@ export function Platform({
       {browser && (
         <div className="bg-muted/40 flex items-center justify-end gap-2 border-t px-5 py-3">
           <Button variant="ghost" onClick={back}>
-            返回
+            {m.back}
           </Button>
           <Button variant="outline" onClick={refresh} disabled={refreshing}>
             <RefreshCw aria-hidden className={refreshing ? 'animate-spin' : ''} />
-            刷新登录状态
+            {t.refresh}
           </Button>
         </div>
       )}

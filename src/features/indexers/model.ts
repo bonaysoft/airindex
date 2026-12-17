@@ -1,8 +1,9 @@
 import type { Source } from '@/shared/api'
 import type { Tone } from '@/shared/ui/feedback'
+import { messages } from './messages'
 
 export type Kind = 'music' | 'public' | 'private'
-export const kindNames: Record<Kind, string> = { music: '音乐', public: '公开站', private: '私有站' }
+export const kindName = (kind: Kind) => messages().kinds[kind]
 
 export function kindOf(source: Pick<Source, 'platform' | 'required'>): Kind {
   if (!source.platform.startsWith('bt:')) return 'music'
@@ -12,43 +13,48 @@ export function kindOf(source: Pick<Source, 'platform' | 'required'>): Kind {
 export type Health = { tone: Tone; label: string; fix?: { label: string; href?: string } }
 
 export function health(source: Source, exits: string[]): Health {
-  if (!source.enabled) return { tone: 'off', label: '已停用' }
-  if (!exits.includes(source.exit)) return { tone: 'error', label: '网络出口不可用', fix: { label: '更换出口' } }
+  const { health: t, signIn } = messages()
+  if (!source.enabled) return { tone: 'off', label: t.off }
+  if (!exits.includes(source.exit)) return { tone: 'error', label: t.exitMissing, fix: { label: t.changeExit } }
   if (source.browserSync && !source.connected)
-    return { tone: 'warn', label: '浏览器登录已失效', fix: { label: '去登录', href: source.signIn } }
-  if (source.required && !source.connected) return { tone: 'warn', label: '需要连接账号', fix: { label: '连接账号' } }
-  return { tone: 'ok', label: '正常' }
+    return { tone: 'warn', label: t.sessionExpired, fix: { label: signIn, href: source.signIn } }
+  if (source.required && !source.connected) return { tone: 'warn', label: t.connectNeeded, fix: { label: t.connect } }
+  return { tone: 'ok', label: t.ok }
 }
 
 export function accountLabel(source: Source) {
+  const t = messages()
   if (source.browserSync)
-    return source.connected ? `${source.account ?? '已登录'} · CookieCloud 同步` : 'CookieCloud 同步 · 未登录'
-  if (source.importable || source.required) return source.connected ? (source.account ?? '已连接') : '未连接账号'
-  return '无需登录'
+    return source.connected ? t.account.synced(source.account ?? t.account.signedIn) : t.account.syncedOut
+  if (source.importable || source.required)
+    return source.connected ? (source.account ?? t.account.connected) : t.notConnected
+  return t.noSignIn
 }
 
-export const exitLabel = (exit: string) => (exit === 'direct' ? '直连' : exit)
+export const exitLabel = (exit: string) => (exit === 'direct' ? messages().direct : exit)
 
 export { instanceLabel } from '@/shared/lib/instance'
 
-const labels = new Map(
-  Object.entries({
-    username: '用户名',
-    user: '用户名',
-    password: '密码',
-    pass: '密码',
+function labelOf(key: string) {
+  const { username, password, twoFactor } = messages().fields
+  const labels: Record<string, string> = {
+    username,
+    user: username,
+    password,
+    pass: password,
     apikey: 'API Key',
     passkey: 'Passkey',
     csrf_token: 'CSRF Token',
     useragent: 'User-Agent',
     pin: 'PIN',
-    '2facode': '两步验证码',
-    '2fa_code': '两步验证码',
-    alt2fatoken: '两步验证码',
+    '2facode': twoFactor,
+    '2fa_code': twoFactor,
+    alt2fatoken: twoFactor,
     clientid: 'Client ID',
     token: 'Token',
-  }),
-)
+  }
+  return Object.hasOwn(labels, key) ? labels[key] : undefined
+}
 const plain = new Set(['username', 'user', 'useragent', 'clientid'])
 const optional = /^(useragent|2fa_?code|alt2fatoken)$/i
 
@@ -59,7 +65,7 @@ export function credentialFields(keys: string[]): Field[] {
     .filter((key) => key.toLowerCase() !== 'cookie')
     .map((key) => ({
       key,
-      label: labels.get(key.toLowerCase()) ?? key,
+      label: labelOf(key.toLowerCase()) ?? key,
       secret: !plain.has(key.toLowerCase()),
       optional: optional.test(key),
     }))
@@ -78,4 +84,4 @@ export function complete(fields: Field[], values: Record<string, string>) {
   return fields.every((field) => field.optional || !!values[field.key]?.trim())
 }
 
-export const directMediaHint = '歌曲文件和封面直接从平台的 CDN 下载；登录、搜索和取链接使用这个出口。'
+export const directMediaHint = () => messages().directMedia

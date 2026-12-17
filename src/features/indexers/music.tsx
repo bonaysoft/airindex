@@ -1,9 +1,11 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { ArrowUpRight, Check, ChevronRight, Plus, Search, UserRound } from 'lucide-react'
 import { type Definition, type Source, saveIndexer, sourcesQuery, testIndexer, updateIndexer } from '@/shared/api'
+import { list } from '@/shared/i18n'
 import { cn } from '@/shared/lib/utils'
 import { Button } from '@/shared/ui/button'
 import { Monogram, RowText, Section, SyncNotice } from './directory'
+import { messages } from './messages'
 import { credentialFields, exitLabel } from './model'
 
 function PublicMusic({
@@ -29,23 +31,24 @@ function PublicMusic({
     },
   })
   const on = !!existing?.enabled
+  const m = messages()
   return (
     <li className="flex min-h-14 min-w-0 items-center gap-3 rounded-lg px-3 py-2">
       <Monogram name={platform.name} enabled={on} />
       <RowText
         name={platform.name}
-        note={activate.error ? activate.error.message : existing && !on ? '已停用' : undefined}
+        note={activate.error ? activate.error.message : existing && !on ? m.disabled : undefined}
         tone={activate.error ? 'error' : undefined}
       />
       {on ? (
         <Button variant="ghost" size="sm" className="text-success" onClick={() => manage(existing)}>
           <Check aria-hidden />
-          已启用
+          {m.enabled}
           <ChevronRight className="text-muted-foreground" aria-hidden />
         </Button>
       ) : (
         <Button variant="outline" size="sm" disabled={activate.isPending} onClick={() => activate.mutate()}>
-          {activate.isPending ? '启用中…' : existing ? '重新启用' : '启用'}
+          {activate.isPending ? m.music.enabling : existing ? m.music.reenable : m.music.enable}
         </Button>
       )}
     </li>
@@ -53,7 +56,9 @@ function PublicMusic({
 }
 
 function AccountRow({ source, browser, manage }: { source: Source; browser: boolean; manage: () => void }) {
-  const state = !source.enabled ? '已停用' : browser && !source.connected ? '待登录' : '已启用'
+  const m = messages()
+  const state = !source.enabled ? 'off' : browser && !source.connected ? 'waiting' : 'on'
+  const label = { off: m.disabled, waiting: m.awaitingSignIn, on: m.enabled }[state]
   return (
     <li>
       <button
@@ -62,17 +67,17 @@ function AccountRow({ source, browser, manage }: { source: Source; browser: bool
         className="hover:bg-muted flex w-full min-w-0 items-center gap-2 rounded-md py-1.5 pr-2 pl-3 text-left text-xs transition-colors"
       >
         <UserRound className="text-muted-foreground size-3.5 shrink-0" aria-hidden />
-        <span className="min-w-0 flex-1 truncate">{source.account ?? (browser ? '等待同步' : '未连接账号')}</span>
+        <span className="min-w-0 flex-1 truncate">{source.account ?? (browser ? m.awaitingSync : m.notConnected)}</span>
         <span className="text-muted-foreground flex shrink-0 items-center gap-1.5">
           {exitLabel(source.exit)}
           <i
             className={cn(
               'size-1.5 rounded-full',
-              state === '已启用' ? 'bg-success' : state === '待登录' ? 'bg-warning' : 'bg-muted-foreground/50',
+              state === 'on' ? 'bg-success' : state === 'waiting' ? 'bg-warning' : 'bg-muted-foreground/50',
             )}
             aria-hidden
           />
-          {state}
+          {label}
         </span>
         <ChevronRight className="text-muted-foreground size-3.5" aria-hidden />
       </button>
@@ -80,11 +85,14 @@ function AccountRow({ source, browser, manage }: { source: Source; browser: bool
   )
 }
 
-const groups = [
-  { kind: 'public', title: '公开音乐源', hint: '无需登录，每个平台只需启用一次。可下载内容以曲目实际权限为准。' },
-  { kind: 'sync', title: '浏览器同步', hint: undefined },
-  { kind: 'manual', title: '开发者凭据', hint: '填写平台提供的密钥后测试保存，一个平台可以添加多个。' },
-] as const
+function groups() {
+  const t = messages().music.groups
+  return [
+    { kind: 'public', title: t.public, hint: t.publicHint },
+    { kind: 'sync', title: t.sync, hint: undefined },
+    { kind: 'manual', title: t.manual, hint: t.manualHint },
+  ] as const
+}
 
 type Props = {
   platforms: Definition[]
@@ -96,6 +104,7 @@ type Props = {
 }
 export function MusicDirectory({ platforms, sources, query, synced, manage, add }: Props) {
   const needle = query.trim().toLowerCase()
+  const m = messages()
   const rows = platforms
     .map((d) => ({
       d,
@@ -109,12 +118,12 @@ export function MusicDirectory({ platforms, sources, query, synced, manage, add 
     return (
       <div className="text-muted-foreground grid place-items-center gap-1 py-16 text-center">
         <Search className="size-5 opacity-60" aria-hidden />
-        <p>没有匹配的平台或账号</p>
+        <p>{m.music.noMatch}</p>
       </div>
     )
   return (
     <div>
-      {groups.map(({ kind, title, hint }) => {
+      {groups().map(({ kind, title, hint }) => {
         const browser = kind === 'sync'
         const group = rows.filter((row) => row.kind === kind)
         if (!group.length) return null
@@ -123,9 +132,7 @@ export function MusicDirectory({ platforms, sources, query, synced, manage, add 
             <ul className="grid gap-0.5">
               {group.map(({ d, accounts }) => {
                 if (kind === 'public') return <PublicMusic key={d.id} platform={d} saved={accounts} manage={manage} />
-                const labels = credentialFields(d.fields)
-                  .map((f) => f.label)
-                  .join('、')
+                const labels = list(credentialFields(d.fields).map((f) => f.label))
                 const count = accounts.filter((s) => s.connected).length
                 return (
                   <li key={d.id} className="min-w-0 rounded-lg">
@@ -133,7 +140,7 @@ export function MusicDirectory({ platforms, sources, query, synced, manage, add 
                       <Monogram name={d.name} enabled={accounts.some((s) => s.enabled)} />
                       <RowText
                         name={d.name}
-                        note={browser ? (count ? '已同步 ' + count + ' 个账号' : '等待同步') : labels || '无需登录'}
+                        note={browser ? (count ? m.music.synced(count) : m.awaitingSync) : labels || m.noSignIn}
                       />
                       {browser ? (
                         d.signIn && (
@@ -143,14 +150,19 @@ export function MusicDirectory({ platforms, sources, query, synced, manage, add 
                             size="sm"
                             variant="outline"
                           >
-                            去登录
+                            {m.signIn}
                             <ArrowUpRight aria-hidden />
                           </Button>
                         )
                       ) : (
-                        <Button variant="outline" size="sm" onClick={() => add(d)} aria-label={'手动添加 ' + d.name}>
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          onClick={() => add(d)}
+                          aria-label={m.music.addManually(d.name)}
+                        >
                           <Plus aria-hidden />
-                          添加账号
+                          {m.music.addAccount}
                         </Button>
                       )}
                     </div>

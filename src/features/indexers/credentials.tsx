@@ -1,5 +1,6 @@
 import { Input } from '@/shared/ui/input'
 import { Label } from '@/shared/ui/label'
+import { messages } from './messages'
 import type { Field } from './model'
 
 export function Credentials({
@@ -17,7 +18,7 @@ export function Credentials({
         <div key={field.key} className="grid gap-2">
           <Label htmlFor={`credential-${field.key}`}>
             {field.label}
-            {field.optional && <span className="text-muted-foreground">（可选）</span>}
+            {field.optional && <span className="text-muted-foreground">{messages().fields.optional}</span>}
           </Label>
           <Input
             id={`credential-${field.key}`}

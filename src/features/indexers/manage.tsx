@@ -17,6 +17,7 @@ import { Input } from '@/shared/ui/input'
 import { Label } from '@/shared/ui/label'
 import { NativeSelect, NativeSelectOption } from '@/shared/ui/native-select'
 import { Credentials } from './credentials'
+import { messages } from './messages'
 import { accountFrom, complete, credentialFields, directMediaHint, exitLabel, instanceLabel } from './model'
 
 export function ExitChoice({
@@ -33,14 +34,15 @@ export function ExitChoice({
   const [draft, setDraft] = useState(source.exit)
   const save = useMutation({ mutationFn: (exit: string) => setSourceExit(source.id, exit), onSuccess: done })
   const missing = !exits.includes(source.exit)
+  const t = messages().manage
   return (
     <div className="grid gap-2">
-      <Label htmlFor="manage-exit">网络出口</Label>
+      <Label htmlFor="manage-exit">{t.exit}</Label>
       <div className="flex gap-2">
         <NativeSelect
           id="manage-exit"
           className="w-full"
-          aria-label={`${source.name}的网络出口`}
+          aria-label={t.exitOf(source.name)}
           disabled={save.isPending}
           value={draft}
           onChange={(event) => {
@@ -50,7 +52,7 @@ export function ExitChoice({
         >
           {!allowed.includes(draft) && (
             <NativeSelectOption disabled value={draft}>
-              {exitLabel(draft)}（不可用）
+              {t.unavailable(exitLabel(draft))}
             </NativeSelectOption>
           )}
           {allowed.map((id) => (
@@ -64,11 +66,11 @@ export function ExitChoice({
           disabled={draft === source.exit || !allowed.includes(draft) || save.isPending}
           onClick={() => save.mutate(draft)}
         >
-          {save.isPending ? '保存中…' : '更换'}
+          {save.isPending ? t.saving : t.change}
         </Button>
       </div>
-      {source.directMedia && <p className="text-muted-foreground text-xs">{directMediaHint}</p>}
-      {missing && <p className="text-destructive text-xs">这个出口已经不存在，请换一个。在更换前它不会改用直连。</p>}
+      {source.directMedia && <p className="text-muted-foreground text-xs">{directMediaHint()}</p>}
+      {missing && <p className="text-destructive text-xs">{t.exitGone}</p>}
       {save.error && <Problem error={save.error} />}
     </div>
   )
@@ -78,6 +80,7 @@ function Connect({ source, done, cancel }: { source: Source; done: () => void; c
   const [values, setValues] = useState<Record<string, string>>({})
   const [probe, setProbe] = useState(source.probe ?? 'Ubuntu')
   const fields = credentialFields(source.fields)
+  const t = messages().manage
   const connect = useMutation({
     gcTime: 0,
     mutationFn: () => importSource(source.id, accountFrom(fields, values), source.probeOnConnect ? probe : undefined),
@@ -92,15 +95,13 @@ function Connect({ source, done, cancel }: { source: Source; done: () => void; c
       }}
     >
       <DialogHeader>
-        <DialogTitle>连接{source.name}的账号</DialogTitle>
-        {source.connected && (
-          <DialogDescription>连接后会替换「{source.account}」，之前发出的下载链接会失效。</DialogDescription>
-        )}
+        <DialogTitle>{t.connectTitle(source.name)}</DialogTitle>
+        {source.connected && <DialogDescription>{t.replaces(source.account)}</DialogDescription>}
       </DialogHeader>
       <fieldset className="grid gap-4" disabled={connect.isPending}>
         {source.probeOnConnect && (
           <div className="grid gap-2">
-            <Label htmlFor="connect-probe">测试关键词</Label>
+            <Label htmlFor="connect-probe">{t.testQuery}</Label>
             <Input id="connect-probe" maxLength={160} value={probe} onChange={(e) => setProbe(e.target.value)} />
           </div>
         )}
@@ -113,10 +114,10 @@ function Connect({ source, done, cancel }: { source: Source; done: () => void; c
       {connect.error && <Problem error={connect.error} />}
       <DialogFooter>
         <Button variant="ghost" disabled={connect.isPending} onClick={cancel}>
-          返回
+          {messages().back}
         </Button>
         <Button type="submit" disabled={connect.isPending || !complete(fields, values)}>
-          {connect.isPending ? '连接中…' : '连接'}
+          {connect.isPending ? t.connecting : t.connect}
         </Button>
       </DialogFooter>
     </form>
@@ -130,6 +131,8 @@ export function ManageIndexer({ source, done }: { source: Source; done: (closed?
   const [probe, setProbe] = useState(source.probe ?? 'Ubuntu')
   const network = useQuery(exitsQuery)
   const site = source.platform.startsWith('bt:')
+  const m = messages()
+  const t = m.manage
   const check = useMutation({ mutationFn: () => diagnoseIndexer(source.id, site ? probe : undefined) })
   const remove = useMutation({ mutationFn: () => removeIndexer(source.id), onSuccess: () => done(true) })
   const signOut = useMutation({
@@ -157,22 +160,20 @@ export function ManageIndexer({ source, done }: { source: Source; done: (closed?
       <div className="grid gap-4">
         <DialogHeader>
           <DialogTitle>
-            {deleting ? '删除' : '断开'}「{instanceLabel(source)}」{deleting ? '' : '的账号'}？
+            {deleting ? t.confirmDelete(instanceLabel(source)) : t.confirmDisconnect(instanceLabel(source))}
           </DialogTitle>
           <DialogDescription>
-            {deleting
-              ? '删除后客户端不能再搜索它，已经发出的下载链接也会失效。'
-              : '断开后客户端不能再通过这个账号下载。'}
-            {deleting && source.sync && ' 浏览器下次同步到这个站点的登录时会重新添加它；只想暂时不用，关掉它即可。'}
+            {deleting ? t.deleteNote : t.disconnectNote}
+            {deleting && source.sync && t.resyncNote}
           </DialogDescription>
         </DialogHeader>
         {action.error && <Problem error={action.error} />}
         <DialogFooter>
           <Button variant="ghost" disabled={action.isPending} onClick={() => setMode('edit')}>
-            取消
+            {m.cancel}
           </Button>
           <Button variant="destructive" disabled={action.isPending} onClick={() => action.mutate()}>
-            {action.isPending ? '处理中…' : deleting ? '删除' : '断开'}
+            {action.isPending ? t.working : deleting ? m.delete : t.disconnect}
           </Button>
         </DialogFooter>
       </div>
@@ -191,12 +192,12 @@ export function ManageIndexer({ source, done }: { source: Source; done: (closed?
       {network.error && <Problem error={network.error} retry={network.refetch} />}
       {(source.browserSync || source.importable) && (
         <div className="grid gap-2">
-          <p className="text-sm font-medium">账号</p>
+          <p className="text-sm font-medium">{t.account}</p>
           <div className="flex flex-wrap items-center gap-2">
             <span className="flex-1">
               <StatusDot tone={source.connected ? 'ok' : 'warn'}>
-                {source.connected ? (source.account ?? '已登录') : '未登录'}
-                {source.browserSync && ' · CookieCloud 同步'}
+                {source.connected ? (source.account ?? m.account.signedIn) : t.signedOut}
+                {source.browserSync && t.syncSuffix}
               </StatusDot>
             </span>
             {source.browserSync && !source.connected && source.signIn && (
@@ -206,7 +207,7 @@ export function ManageIndexer({ source, done }: { source: Source; done: (closed?
                 nativeButton={false}
                 render={
                   <a href={source.signIn} target="_blank" rel="noreferrer">
-                    去登录
+                    {m.signIn}
                     <ExternalLink aria-hidden />
                   </a>
                 }
@@ -214,27 +215,25 @@ export function ManageIndexer({ source, done }: { source: Source; done: (closed?
             )}
             {source.importable && (
               <Button variant="outline" size="sm" onClick={() => setMode('connect')}>
-                {source.connected ? '重新连接' : '连接账号'}
+                {source.connected ? t.reconnect : t.connectAccount}
               </Button>
             )}
             {source.importable && source.connected && (
               <Button variant="ghost" size="sm" onClick={() => setMode('disconnect')}>
-                断开
+                {t.disconnect}
               </Button>
             )}
           </div>
-          {source.browserSync && (
-            <p className="text-muted-foreground text-xs">登录状态由 CookieCloud 同步，在浏览器里保持登录即可续期。</p>
-          )}
+          {source.browserSync && <p className="text-muted-foreground text-xs">{t.syncRenew}</p>}
         </div>
       )}
       <div className="grid gap-2">
-        <Label htmlFor="manage-probe">测试</Label>
+        <Label htmlFor="manage-probe">{t.test}</Label>
         <div className="flex gap-2">
           {site && (
             <Input
               id="manage-probe"
-              aria-label="测试关键词"
+              aria-label={t.testQuery}
               maxLength={160}
               value={probe}
               onChange={(e) => {
@@ -248,12 +247,12 @@ export function ManageIndexer({ source, done }: { source: Source; done: (closed?
             disabled={check.isPending || (site && !probe.trim())}
             onClick={() => check.mutate()}
           >
-            {check.isPending ? '测试中…' : '测试搜索'}
+            {check.isPending ? t.testing : t.testSearch}
           </Button>
         </div>
         {check.data && (
           <p role="status" className="text-success text-xs">
-            {source.connected ? '账号有效，' : ''}搜索正常 · {exitLabel(check.data.exit)}
+            {t.passed(source.connected, exitLabel(check.data.exit))}
             {check.data.region && ` · ${check.data.region} / ${check.data.colo}`}
           </p>
         )}
@@ -261,7 +260,7 @@ export function ManageIndexer({ source, done }: { source: Source; done: (closed?
       </div>
       <DialogFooter className="sm:justify-between">
         <Button variant="destructive" onClick={() => setMode('delete')}>
-          删除
+          {m.delete}
         </Button>
       </DialogFooter>
     </div>

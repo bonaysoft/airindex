@@ -1,6 +1,7 @@
 import { expect, test } from 'vitest'
 import type { Entry } from '../../../shared/catalog'
 import type { Definition } from '../../shared/api'
+import { setLocale } from '../../shared/i18n'
 import { definitionRow, facts, siteRow, visible } from './rows'
 
 const base: Entry = {
@@ -46,12 +47,12 @@ test('[spec: cookiecloud/sign-in-link] offer sign-in for synced sites and a form
   })
   expect(siteRow([{ ...base, route: 'i2p' }], {})).toMatchObject({
     action: { type: 'none' },
-    note: '需配置 I2P 专用出口',
+    note: 'Needs a dedicated I2P exit',
   })
   expect(siteRow([{ ...base, route: 'i2p' }], { 'bt:Jackett:0:example': ['home'] }).action.type).toBe('add')
   expect(siteRow([{ ...base, reason: 'search' }], {})).toMatchObject({
     action: { type: 'none' },
-    note: '暂不支持站点搜索',
+    note: 'Site search is not supported yet',
   })
   expect(definitionRow(music({ browserSync: true, signIn: 'https://music.163.com/' })).action).toEqual({
     type: 'signin',
@@ -77,8 +78,12 @@ test('[spec: definitions/catalog] search by name and filter by access, usable si
 test('[spec: definitions/facts] every site shows its categories and language and can be narrowed by category', () => {
   const anime = siteRow([{ ...base, id: 'anime', categories: ['TV', 'Other'], language: 'zh-CN' }], {})
   const general = siteRow([{ ...base, categories: ['Movies', 'TV', 'Audio', 'Books'] }], {})
+  expect(facts(anime.about!)).toBe('TV, Other · Chinese')
+  expect(facts(general.about!)).toBe('Movies, TV, Music and 1 more · English')
+  setLocale('zh')
   expect(facts(anime.about!)).toBe('剧集、其他 · 中文')
   expect(facts(general.about!)).toBe('电影、剧集、音乐等 4 类 · 英语')
+  setLocale('en')
   expect(anime.about?.home).toBe('https://example.org/')
   expect(visible([anime, general], '', 'private', 'TV').map((r) => r.key)).toEqual(['anime', 'example'])
   expect(visible([anime, general], '', 'private', 'Audio').map((r) => r.key)).toEqual(['example'])

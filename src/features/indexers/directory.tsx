@@ -2,7 +2,8 @@ import { ArrowUpRight, Check, ChevronLeft, TriangleAlert } from 'lucide-react'
 import type { ReactNode } from 'react'
 import { cn } from '@/shared/lib/utils'
 import { Button } from '@/shared/ui/button'
-import { type About, categoryNames, languageName } from './rows'
+import { messages } from './messages'
+import { type About, categoryName, languageName } from './rows'
 
 export function Monogram({
   name,
@@ -80,6 +81,7 @@ export function RowText({ name, note, tone }: { name: string; note?: ReactNode; 
 }
 
 export function SyncNotice({ synced }: { synced: boolean }) {
+  const t = messages()
   const link = (
     <a
       href="/?page=settings"
@@ -87,15 +89,24 @@ export function SyncNotice({ synced }: { synced: boolean }) {
       rel="noreferrer"
       className="text-primary inline-flex items-center gap-0.5 font-medium whitespace-nowrap hover:underline"
     >
-      {synced ? '同步设置' : '去设置'}
+      {synced ? t.syncSettings : t.openSettings}
       <ArrowUpRight className="size-3" aria-hidden />
     </a>
   )
-  if (synced) return <span>在装有 CookieCloud 扩展的浏览器中登录，同步后自动添加。{link}</span>
+  if (synced)
+    return (
+      <span>
+        {t.sync.ready}
+        {link}
+      </span>
+    )
   return (
     <span className="border-warning/30 bg-warning/10 text-foreground mt-1 flex items-start gap-2 rounded-lg border px-2.5 py-2">
       <TriangleAlert className="text-warning mt-px size-3.5 shrink-0" aria-hidden />
-      <span>尚未配置 CookieCloud，这些站点需要先在设置中创建同步密钥。{link}</span>
+      <span>
+        {t.sync.missing}
+        {link}
+      </span>
     </span>
   )
 }
@@ -103,7 +114,7 @@ export function SyncNotice({ synced }: { synced: boolean }) {
 export function DetailHeader({ name, note, back }: { name: string; note: string; back: () => void }) {
   return (
     <div className="flex items-center gap-3 border-b px-4 py-3">
-      <Button variant="ghost" size="icon-sm" onClick={back} aria-label="返回列表">
+      <Button variant="ghost" size="icon-sm" onClick={back} aria-label={messages().detail.backToList}>
         <ChevronLeft aria-hidden />
       </Button>
       <Monogram name={name} />
@@ -116,6 +127,7 @@ export function DetailHeader({ name, note, back }: { name: string; note: string;
 }
 
 export function AboutSite({ about }: { about: About }) {
+  const t = messages().detail
   return (
     <section className="grid max-w-lg gap-3 rounded-xl border p-4">
       {about.description && (
@@ -124,21 +136,21 @@ export function AboutSite({ about }: { about: About }) {
         </p>
       )}
       <dl className="text-muted-foreground grid grid-cols-[auto_1fr] gap-x-4 gap-y-1.5 text-xs">
-        <dt>资源</dt>
+        <dt>{t.resources}</dt>
         <dd className="flex flex-wrap gap-1">
           {about.categories.map((c) => (
             <span key={c} className="bg-muted text-foreground rounded-md px-1.5 py-0.5">
-              {categoryNames[c]}
+              {categoryName(c)}
             </span>
           ))}
         </dd>
         {about.language && (
           <>
-            <dt>语言</dt>
+            <dt>{t.language}</dt>
             <dd className="text-foreground">{languageName(about.language)}</dd>
           </>
         )}
-        <dt>主页</dt>
+        <dt>{t.home}</dt>
         <dd className="min-w-0">
           <a
             href={about.home}

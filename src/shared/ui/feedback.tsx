@@ -4,17 +4,19 @@ import { RequestError } from '@/shared/api'
 import { cn } from '@/shared/lib/utils'
 import { Button } from './button'
 import { Input } from './input'
+import { messages } from './messages'
 
-export function Loading({ label = '载入中…', className }: { label?: string; className?: string }) {
+export function Loading({ label, className }: { label?: string; className?: string }) {
   return (
     <div role="status" className={cn('flex items-center justify-center gap-2 py-10 text-muted-foreground', className)}>
       <LoaderCircle className="size-4 animate-spin" aria-hidden />
-      {label}
+      {label ?? messages().loading}
     </div>
   )
 }
 
 export function Problem({ error, retry }: { error: unknown; retry?: () => void }) {
+  const t = messages()
   const expired = error instanceof RequestError && error.status === 401
   return (
     <div
@@ -23,14 +25,14 @@ export function Problem({ error, retry }: { error: unknown; retry?: () => void }
     >
       <AlertCircle className="size-4 shrink-0" aria-hidden />
       <span className="min-w-0 flex-1">
-        {expired ? '登录已过期。' : error instanceof RequestError ? error.message : '请求没有完成，请稍后重试。'}
+        {expired ? t.expired : error instanceof RequestError ? error.message : t.failed}
       </span>
       {expired ? (
-        <Button variant="outline" size="sm" render={<a href="/">重新登录</a>} nativeButton={false} />
+        <Button variant="outline" size="sm" render={<a href="/">{t.signIn}</a>} nativeButton={false} />
       ) : (
         retry && (
           <Button variant="outline" size="sm" onClick={retry}>
-            重试
+            {t.retry}
           </Button>
         )
       )}
@@ -84,13 +86,14 @@ export function StatusDot({ tone, children }: { tone: Tone; children: ReactNode 
 }
 
 export function CopyField({ value, label }: { value: string; label: string }) {
+  const t = messages()
   const [feedback, setFeedback] = useState('')
   async function copy() {
     try {
       await navigator.clipboard.writeText(value)
-      setFeedback('已复制')
+      setFeedback(t.copied)
     } catch {
-      setFeedback('请手动复制')
+      setFeedback(t.copyManually)
     }
   }
   return (
@@ -102,9 +105,9 @@ export function CopyField({ value, label }: { value: string; label: string }) {
         aria-label={label}
         onFocus={(event) => event.currentTarget.select()}
       />
-      <Button variant="outline" onClick={copy} aria-label={`复制${label}`}>
+      <Button variant="outline" onClick={copy} aria-label={t.copyLabel(label)}>
         {feedback ? <Check aria-hidden /> : <Copy aria-hidden />}
-        <span aria-live="polite">{feedback || '复制'}</span>
+        <span aria-live="polite">{feedback || t.copy}</span>
       </Button>
     </div>
   )

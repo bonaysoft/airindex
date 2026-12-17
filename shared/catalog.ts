@@ -1,12 +1,5 @@
 import { z } from 'zod'
 
-export const accessLabels = { public: '公开', 'semi-private': '半私有', private: '私有' }
-export const reasons = {
-  supported: '可测试并添加',
-  login: '暂不支持站点登录',
-  download: '暂不支持站点下载规则',
-  search: '暂不支持站点搜索',
-}
 export const access = z.enum(['public', 'semi-private', 'private'])
 export const category = z.enum(['Movies', 'TV', 'Audio', 'Books', 'PC', 'Console', 'XXX', 'Other'])
 export type Category = z.infer<typeof category>
