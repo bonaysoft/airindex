@@ -25,6 +25,8 @@ export class AccountMismatch extends Problem {
 }
 export type Connection = { account: unknown; profile: ConnectedMusicAccount }
 type Row = {
+  search_failures: number
+  retry_at: number
   id: string
   platform: string
   status: 'enabled' | 'disabled'

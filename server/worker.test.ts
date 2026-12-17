@@ -140,6 +140,7 @@ beforeEach(async () => {
   db.exec(readFileSync('migrations/0004_cookie_syncs.sql', 'utf8'))
   db.exec(readFileSync('migrations/0005_download_only_music.sql', 'utf8'))
   db.exec(readFileSync('migrations/0006_drop_indexer_names.sql', 'utf8'))
+  db.exec(readFileSync('migrations/0007_source_recovery.sql', 'utf8'))
   env = {
     DB: {
       prepare: (sql: string) => ({
@@ -493,6 +494,7 @@ async function fresh() {
     db.exec(readFileSync(`migrations/${file}.sql`, 'utf8'))
   db.exec(upgrade)
   db.exec(readFileSync('migrations/0006_drop_indexer_names.sql', 'utf8'))
+  db.exec(readFileSync('migrations/0007_source_recovery.sql', 'utf8'))
   const cookie = await owner()
   const { key } = (await (await call('/admin/keys', {}, '', cookie)).json()) as { key: string }
   return { cookie, key }
@@ -1920,19 +1922,21 @@ test('[spec: cookiecloud/native-session] native PT uses the session from CookieC
   ])
 })
 
+async function archiveAndBooks(input: RequestInfo | URL) {
+  if (new URL(String(input)).hostname !== 'ebb.la') return Response.json(docs)
+  return new Response(
+    '<div id="content"><div class="poststuff"><div class="postname"><a>Ubuntu</a></div></div>' +
+      '<div class="entry"><a class="detail download" href="/ubuntu">Ubuntu</a></div></div>',
+  )
+}
+
 test('[spec: torznab/intent] ask only trackers or recording providers compatible with the request', async () => {
   const { cookie, key, upstream, save } = await trackers()
   try {
     await save(linux)
     await save(archive)
     await add(cookie)
-    upstream.mockImplementation(async (input) => {
-      if (new URL(String(input)).hostname !== 'ebb.la') return Response.json(docs)
-      return new Response(
-        '<div id="content"><div class="poststuff"><div class="postname"><a>Ubuntu</a></div></div>' +
-          '<div class="entry"><a class="detail download" href="/ubuntu">Ubuntu</a></div></div>',
-      )
-    })
+    upstream.mockImplementation(archiveAndBooks)
     await save('bt:Jackett:0:ebookbay')
     const request = async (query: string, domains: string[], recordings = 0) => {
       upstream.mockClear()
@@ -1983,5 +1987,99 @@ test('[spec: torznab/batches] a continuation contacts only remaining compatible 
     for (const id of instances) expect(feeds).toContain(id + ':track:42:standard')
   } finally {
     upstream.mockRestore()
+  }
+})
+
+test('[spec: torznab/automatic-order] group contacts by suitability even when public sources were added first', async () => {
+  const installation = await privateSetup()
+  const { cookie, key, home, work } = installation
+  const { save, upstream } = await trackers(Promise.resolve(installation))
+  try {
+    await save(archive)
+    await save(linux)
+    await installation.save('home')
+    await installation.save('work', formPlatform)
+    await add(cookie)
+    const batches = async (query: string, expected: string[]) => {
+      for (const [batch, source] of expected.entries()) {
+        upstream.mockClear()
+        home.fetch.mockClear()
+        work.fetch.mockClear()
+        provider.qq.mockClear()
+        const response = await call(`/api?t=${query}&batch=${batch}`, undefined, key)
+        expect(response.status, query).toBe(200)
+        const contacted = [
+          ...upstream.mock.calls.map(([url]) => new URL(String(url)).hostname),
+          ...(home.fetch.mock.calls.length ? ['general'] : []),
+          ...(work.fetch.mock.calls.length ? ['specialist'] : []),
+          ...(provider.qq.mock.calls.length ? ['recording'] : []),
+        ]
+        expect(contacted, `${query} batch ${batch}`).toEqual([source])
+        expect(response.headers.get('X-Next-Batch')).toBe(batch + 1 < expected.length ? String(batch + 1) : null)
+      }
+    }
+    await batches('tvsearch&q=Ubuntu', ['specialist', 'general', 'archive.org'])
+    await batches('music&track=Ubuntu', ['recording', 'general', 'archive.org'])
+    await batches('music&album=Ubuntu', ['general', 'archive.org'])
+    await batches('movie&q=Ubuntu', ['archive.org'])
+  } finally {
+    upstream.mockRestore()
+  }
+})
+
+test('[spec: torznab/automatic-capabilities] report enabled release kinds and preserve unbatched track searches', async () => {
+  const { cookie, key, save, upstream } = await trackers()
+  try {
+    const kinds = async () => {
+      const caps = await (await call('/api?t=caps', undefined, key)).text()
+      return /<routing\b[^>]*\bkinds="([^"]*)"/.exec(caps)?.[1].split(',').sort()
+    }
+    await add(cookie)
+    expect(await kinds()).toEqual(['song'])
+    const id = await save(archive)
+    upstream.mockClear()
+    expect(await kinds()).toEqual(['album', 'ebook', 'movie', 'song', 'tv'])
+    expect(await (await call('/api?t=music&track=Song', undefined, key)).text()).toContain('QQ Song')
+    expect(upstream).not.toHaveBeenCalled()
+    upstream.mockImplementation(archiveAndBooks)
+    const books = await save('bt:Jackett:0:ebookbay')
+    expect(await kinds()).toEqual(['album', 'audiobook', 'ebook', 'movie', 'song', 'tv'])
+    await change(cookie, books, false)
+    await change(cookie, id, false)
+    expect(await kinds()).toEqual(['song'])
+  } finally {
+    upstream.mockRestore()
+  }
+})
+
+test('[spec: torznab/recovery] one probe across concurrent clients, increasing delay and empty recovery', async () => {
+  const now = vi.spyOn(Date, 'now')
+  let time = Date.now()
+  now.mockImplementation(() => time)
+  try {
+    const search = () => call('/api?t=music&q=Backoff&source=qqmusic')
+    provider.qq
+      .mockRejectedValueOnce(Error('offline'))
+      .mockRejectedValueOnce(Error('offline'))
+      .mockRejectedValueOnce(Error('offline'))
+    expect((await search()).status).toBe(502)
+    expect((await search()).status).toBe(502)
+    const other = await call('/api?t=music&q=Backoff')
+    expect(other.headers.get('X-Failed-Sources')).toBe('qqmusic')
+    expect(await other.text()).toContain('Kuwo Song')
+    expect(provider.qq).toHaveBeenCalledTimes(2)
+    time += 30001
+    await Promise.all([search(), search()])
+    expect(provider.qq).toHaveBeenCalledTimes(3)
+    time += 31000
+    await search()
+    expect(provider.qq).toHaveBeenCalledTimes(3)
+    time += 30000
+    provider.qq.mockResolvedValueOnce([])
+    expect((await search()).status).toBe(200)
+    expect(await (await search()).text()).toContain('QQ Song')
+    expect(provider.qq).toHaveBeenCalledTimes(5)
+  } finally {
+    now.mockRestore()
   }
 })

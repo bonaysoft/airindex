@@ -1,7 +1,7 @@
 import { expect, test, vi } from 'vitest'
 import { searchCache } from './search-cache'
 
-test('[spec: torznab/reuse] isolate accounts, coalesce, expire empty hits and recover after cooldown', async () => {
+test('[spec: torznab/reuse] isolate accounts, coalesce, expire empty hits and evict failed loads', async () => {
   vi.useFakeTimers()
   try {
     const search = searchCache<string[]>()
@@ -17,7 +17,7 @@ test('[spec: torznab/reuse] isolate accounts, coalesce, expire empty hits and re
       throw Error('offline')
     })
     for (const query of ['a', 'b', 'c']) await expect(search('a', query, fail)).rejects.toThrow('offline')
-    expect(fail).toHaveBeenCalledTimes(2)
+    expect(fail).toHaveBeenCalledTimes(3)
     vi.advanceTimersByTime(31000)
     await expect(search('a', 'c', load)).resolves.toEqual([])
   } finally {

@@ -43,3 +43,25 @@ Feature: Search enabled indexers from one client endpoint
     Given several compatible sources
     When a client requests one batch at a time
     Then it can stop before contacting later sources or continue to the end
+
+  @torznab/automatic-order
+  Scenario: Search the most suitable sources first without operator choices
+    Given recording catalogues, specialist and general private trackers and public trackers added in any order
+    When a client searches in batches
+    Then a song starts with recording catalogues and may continue to music trackers
+    And other releases start with specialist private trackers before general private and public trackers
+    And a batch never mixes those groups or includes a source unable to serve the requested type
+
+  @torznab/automatic-capabilities
+  Scenario: A client can skip unsupported searches
+    Given enabled sources with different capabilities
+    When a client reads capabilities
+    Then it can tell which of movie, series, song, album, ebook and audiobook are available
+    And a client asking for a single recording without batching still receives recordings only
+
+  @torznab/recovery
+  Scenario: A failing source rests while other sources stay searchable
+    Given a source has failed twice in succession
+    When clients repeat searches during its cooldown
+    Then no upstream request reaches it and other sources still answer
+    And after cooldown only one search probes recovery, backing off longer on failure and restoring service on success including no matches
