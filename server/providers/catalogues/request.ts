@@ -1,9 +1,11 @@
 import { z } from 'zod'
+import { brand, repository } from '../../../shared/brand'
 import { musicFetch } from '../../network'
 import { readBoundedBody } from '../bounded-body'
 import { webMusicUnavailable } from '../music-web-platform'
 import type { SearchTrack } from '../ports'
 
+export const catalogueUserAgent = `${brand}/1.0 (${repository})`
 export type Keys = Record<string, string>
 type Candidate = SearchTrack & { file?: string }
 export type Row = Record<string, unknown>
@@ -27,7 +29,7 @@ export async function page(url: string, headers: Keys = {}, body?: unknown) {
   const response = await musicFetch(url, {
     redirect: 'manual',
     signal: AbortSignal.timeout(12000),
-    headers: { 'User-Agent': 'AirIndex/1.0 (https://github.com/bonaysoft/airindex)', ...headers },
+    headers: { 'User-Agent': catalogueUserAgent, ...headers },
     ...(body ? { method: 'POST', body: JSON.stringify(body) } : {}),
   })
   if (!response.ok) {

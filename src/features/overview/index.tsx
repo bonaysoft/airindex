@@ -1,6 +1,7 @@
 import { useQuery } from '@tanstack/react-query'
 import { ArrowRight, CheckCircle2, Circle, ExternalLink } from 'lucide-react'
 import { keysQuery, sourcesQuery } from '@/shared/api'
+import { brand } from '@/shared/config'
 import { Button } from '@/shared/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/shared/ui/card'
 import { CopyField, Loading, PageHeader, Problem, StatusDot } from '@/shared/ui/feedback'
@@ -41,7 +42,7 @@ export function Overview({ endpoint }: { endpoint: string }) {
         <Card>
           <CardHeader>
             <CardTitle>开始使用</CardTitle>
-            <CardDescription>完成这三步，媒体客户端就能通过 Air Index 搜索和下载。</CardDescription>
+            <CardDescription>完成这三步，媒体客户端就能通过 {brand} 搜索和下载。</CardDescription>
           </CardHeader>
           <CardContent>
             <ol className="grid gap-1">
