@@ -33,6 +33,7 @@ Feature: Find music and retrieve an authorized full recording
     And the file carries the recording's title, artists, album, position and cover in its tags
     And any standards-conforming client saves it under the recording's exact title, whatever characters the title holds
     And invalid grants and preview-only tracks are refused
+    And a platform that blocks access only for a while gets a retryable answer rather than a refusal
 
   @music/federated
   Scenario: Search across independent catalogues

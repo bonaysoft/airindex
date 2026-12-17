@@ -7,6 +7,7 @@ import { beforeEach, expect, test, vi } from 'vitest'
 import type { Env } from './auth'
 import { type C, digest, open, seal } from './auth'
 import { musicFetch } from './network'
+import { MusicResourceUnavailableError } from './providers'
 import app from './worker'
 
 vi.mock('../artifacts/rules.json', async (original) => {
@@ -214,6 +215,21 @@ test('[spec: music/retrieve] stream authorized audio and refuse tampering', asyn
     expect((await call(url.pathname)).status).toBe(410)
   } finally {
     upstream.mockRestore()
+  }
+})
+test('[spec: music/retrieve] refuse a preview-only track but report a temporary platform block as retryable', async () => {
+  const feed = await (await call('/api?t=music&q=Song&source=netease')).text()
+  const url = new URL(feed.match(/enclosure url="([^"]+)"/)?.[1] ?? '')
+  const refusal = (reason: 'trial_only' | 'risk_control' | 'rate_limited', status: 'unavailable' | 'unknown') =>
+    new MusicResourceUnavailableError(reason, { status, reason, providerCode: null, providerDetails: {} })
+  provider.resolve.mockRejectedValueOnce(refusal('trial_only', 'unavailable'))
+  expect((await call(url.pathname, undefined, '')).status).toBe(409)
+  for (const reason of ['risk_control', 'rate_limited'] as const) {
+    provider.resolve.mockRejectedValueOnce(refusal(reason, 'unknown'))
+    const response = await call(url.pathname, undefined, '')
+    expect(response.status).toBe(503)
+    expect(response.headers.get('Retry-After')).toBe('60')
+    expect(await response.text()).toMatch(/稍后/)
   }
 })
 test('[spec: music/boundary] no private library or provider APIs for index clients', async () => {
