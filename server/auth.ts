@@ -1,3 +1,4 @@
+import { timingSafeEqual } from 'node:crypto'
 import { type Context, Hono } from 'hono'
 import { deleteCookie, getCookie, setCookie } from 'hono/cookie'
 import { HTTPException } from 'hono/http-exception'
@@ -6,9 +7,10 @@ export type Env = {
   Bindings: {
     DB: D1Database
     MASTER_KEY: string
-    ADMIN_SUB: string
-    OIDC_ISSUER: string
-    OIDC_CLIENT_ID: string
+    ADMIN_PASSWORD?: string
+    ADMIN_USERNAME?: string
+    OIDC_ISSUER?: string
+    OIDC_CLIENT_ID?: string
   }
   Variables: { name: string; requestId: string }
 }
@@ -63,6 +65,15 @@ export async function client(c: C) {
 const cookie = { httpOnly: true, secure: true, path: '/', sameSite: 'Lax' as const }
 const session = '__Host-index'
 const pending = '__Host-pkce'
+function methods({ MASTER_KEY, ADMIN_PASSWORD, ADMIN_USERNAME, OIDC_ISSUER, OIDC_CLIENT_ID }: Env['Bindings']) {
+  const ready = Boolean(MASTER_KEY && MASTER_KEY.length >= 32 && ADMIN_USERNAME?.trim())
+  return {
+    password: ready && Boolean(ADMIN_PASSWORD?.trim()) && ADMIN_PASSWORD !== MASTER_KEY,
+    oidc: ready && Boolean(OIDC_ISSUER?.trim() && OIDC_CLIENT_ID?.trim()),
+  }
+}
+const credentials = (username: string, password: string) => digest(JSON.stringify([username, password]))
+
 async function discovery(c: C) {
   const issuer = c.env.OIDC_ISSUER
   const response = await fetch(`${issuer}/.well-known/openid-configuration`, { redirect: 'manual' })
@@ -77,7 +88,22 @@ async function discovery(c: C) {
   return meta
 }
 export const auth = new Hono<Env>()
+auth.get('/methods', (c) => c.json(methods(c.env)))
+auth.post('/login', async (c) => {
+  const { ADMIN_USERNAME, ADMIN_PASSWORD } = c.env
+  if (!methods(c.env).password || !ADMIN_USERNAME || !ADMIN_PASSWORD) throw new HTTPException(403)
+  const input = await c.req.json<{ username?: unknown; password?: unknown }>()
+  if (typeof input?.username !== 'string' || typeof input?.password !== 'string') throw new HTTPException(401)
+  const expected = await credentials(ADMIN_USERNAME, ADMIN_PASSWORD)
+  const actual = await credentials(input.username, input.password)
+  if (!timingSafeEqual(bytes.encode(actual), bytes.encode(expected))) throw new HTTPException(401)
+  const maxAge = 12 * 3600
+  const exp = Math.floor(Date.now() / 1000) + maxAge
+  setCookie(c, session, await seal(c, 'admin', { method: 'password', proof: expected, exp }), { ...cookie, maxAge })
+  return c.json({ ok: true })
+})
 auth.get('/login', async (c) => {
+  if (!methods(c.env).oidc || !c.env.OIDC_CLIENT_ID) return c.redirect('/')
   const meta = await discovery(c)
   const url = new URL(meta.authorization_endpoint)
   const proof = { nonce: random(), state: random(), verifier: random(), exp: Date.now() + 300000 }
@@ -96,6 +122,7 @@ auth.get('/login', async (c) => {
   return c.redirect(url.href)
 })
 auth.get('/callback', async (c) => {
+  if (!methods(c.env).oidc || !c.env.OIDC_CLIENT_ID) throw new HTTPException(403)
   const proof = await open<{ nonce: string; state: string; verifier: string; exp: number }>(
     c,
     'login',
@@ -124,11 +151,17 @@ auth.get('/callback', async (c) => {
     requiredClaims: ['sub', 'exp'],
   })
   if (payload.nonce !== proof.nonce) throw new HTTPException(401)
-  if (payload.sub !== c.env.ADMIN_SUB) return c.redirect('/?denied')
+  if (payload.sub !== c.env.ADMIN_USERNAME) return c.redirect('/?denied')
   setCookie(
     c,
     session,
-    await seal(c, 'owner', { sub: payload.sub, name: String(payload.name || 'Admin'), exp: payload.exp }),
+    await seal(c, 'admin', {
+      method: 'oidc',
+      sub: payload.sub,
+      issuer: meta.issuer,
+      client: c.env.OIDC_CLIENT_ID,
+      exp: payload.exp,
+    }),
     { ...cookie, maxAge: Math.max(0, Number(payload.exp) - Math.floor(Date.now() / 1000)) },
   )
   return c.redirect('/')
@@ -138,7 +171,23 @@ auth.post('/logout', (c) => {
   return c.json({ ok: true })
 })
 export async function admin(c: C) {
-  const user = await open<{ sub: string; name: string; exp: number }>(c, 'owner', getCookie(c, session) ?? '')
-  if (!user.sub || user.sub !== c.env.ADMIN_SUB || user.exp * 1000 <= Date.now()) throw new HTTPException(401)
-  c.set('name', user.name)
+  const { ADMIN_USERNAME, ADMIN_PASSWORD, OIDC_ISSUER, OIDC_CLIENT_ID } = c.env
+  const allowed = methods(c.env)
+  if (!ADMIN_USERNAME || (!allowed.password && !allowed.oidc)) throw new HTTPException(401)
+  type Session = { exp: number } & (
+    | { method: 'password'; proof: string }
+    | { method: 'oidc'; sub: string; issuer: string; client: string }
+  )
+  const user = await open<Session>(c, 'admin', getCookie(c, session) ?? '')
+  if (!(user.exp * 1000 > Date.now())) throw new HTTPException(401)
+  const valid =
+    user.method === 'password'
+      ? allowed.password && ADMIN_PASSWORD && user.proof === (await credentials(ADMIN_USERNAME, ADMIN_PASSWORD))
+      : user.method === 'oidc' &&
+        allowed.oidc &&
+        user.sub === ADMIN_USERNAME &&
+        user.issuer === OIDC_ISSUER &&
+        user.client === OIDC_CLIENT_ID
+  if (!valid) throw new HTTPException(401)
+  c.set('name', ADMIN_USERNAME)
 }

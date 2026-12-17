@@ -15,6 +15,7 @@ test('[spec: music/egress] production can retain an existing tunnel without auth
 test('[spec: cardigann/routes] deployment scopes site aliases to explicitly bound networks per environment', () => {
   const tunnels = JSON.stringify({ home: '550e8400-e29b-41d4-a716-446655440000' })
   const env = { MUSIC_TUNNELS: tunnels, TRACKER_ROUTES: '{"bitmagnet":["home"]}' }
+  expect(tunnelBindings({}, false)).toBe('\n[vars.TRACKER_ROUTES]\n')
   expect(tunnelBindings(env, false)).toContain('[vars.TRACKER_ROUTES]\n"bitmagnet" = ["home"]')
   expect(tunnelBindings(env, true)).toBe('')
   expect(

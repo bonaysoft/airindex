@@ -11,7 +11,7 @@ export function tunnelBindings(env, preview) {
   for (const [, aliases] of entries)
     if (aliases.some((alias) => !Object.hasOwn(tunnels, alias))) throw Error('Unknown tunnel in TRACKER_ROUTES')
   const table = preview ? 'previews.vars' : 'vars'
-  const policy = entries.length
+  const policy = !preview || entries.length
     ? `\n[${table}.TRACKER_ROUTES]\n` + entries.map(([id, names]) => `"${id}" = ${JSON.stringify(names)}\n`).join('')
     : ''
   return (

@@ -67,7 +67,9 @@ const call = (path: string, body?: unknown, key = 'client', cookie = '') =>
     env,
   )
 async function owner() {
-  return `__Host-index=${await seal({ env } as C, 'owner', { name: 'Owner', sub: 'owner', exp: Date.now() / 1000 + 600 })}`
+  return (await call('/auth/login', { username: env.ADMIN_USERNAME, password: env.ADMIN_PASSWORD })).headers
+    .get('set-cookie')!
+    .split(';')[0]
 }
 type SyncKey = { id: string; password: string }
 async function syncKey(cookie: string, exit = 'direct') {
@@ -144,7 +146,8 @@ beforeEach(async () => {
         statements.map((statement) => ({ meta: { changes: Number(statement.run().changes) } })),
     } as unknown as D1Database,
     MASTER_KEY: 'a'.repeat(64),
-    ADMIN_SUB: 'owner',
+    ADMIN_USERNAME: 'owner',
+    ADMIN_PASSWORD: 'test password',
     OIDC_CLIENT_ID: 'client',
     OIDC_ISSUER: origin,
   }
@@ -267,7 +270,7 @@ test('[spec: music/federated] report a partial outage and refuse an entirely fai
   expect((await call('/api?t=music&q=test&source=kuwo')).status).toBe(502)
 })
 test('[spec: music/admin] issue API access without granting account import', async () => {
-  const cookie = `__Host-index=${await seal({ env } as C, 'owner', { name: 'Owner', sub: 'owner', exp: Date.now() / 1000 + 600 })}`
+  const cookie = await owner()
   const { key } = (await (await call('/admin/keys', {}, '', cookie)).json()) as { key: string }
   expect((await call('/api?t=caps', undefined, key)).status).toBe(200)
   expect((await call('/admin/cookie-syncs', { exit: 'direct' }, key)).status).toBe(401)
@@ -304,7 +307,7 @@ test('[spec: sign-in/other-account] another account is sent back to choose an ac
         jwks_uri: `${origin}/jwks`,
       })
     if (url === `${origin}/jwks`) return Response.json({ keys: [jwk] })
-    const id_token = await new SignJWT({ nonce, name: 'Someone' })
+    const id_token = await new SignJWT({ nonce, name: 'owner', preferred_username: 'owner' })
       .setProtectedHeader({ alg: 'RS256', kid: 'k' })
       .setIssuer(origin)
       .setAudience('client')
@@ -330,13 +333,20 @@ test('[spec: sign-in/other-account] another account is sent back to choose an ac
     const admitted = await signIn()
     expect(admitted.headers.get('location')).toBe('/')
     expect(admitted.headers.get('set-cookie')).toMatch(/__Host-index=[^;]+/)
+    const cookie = admitted.headers
+      .getSetCookie()
+      .find((value) => value.startsWith('__Host-index='))!
+      .split(';')[0]
+    expect((await call('/admin/me', undefined, '', cookie)).status).toBe(200)
+    env.OIDC_CLIENT_ID = 'different'
+    expect((await call('/admin/me', undefined, '', cookie)).status).toBe(401)
   } finally {
     fetcher.mockRestore()
   }
 })
 
 test('[spec: music/selection] fresh grant selects lossless and keeps platform URL private', async () => {
-  const cookie = `__Host-index=${await seal({ env } as C, 'owner', { name: 'Owner', sub: 'owner', exp: Date.now() / 1000 + 600 })}`
+  const cookie = await owner()
   const results = (await (await call('/admin/search?q=test&source=netease', undefined, '', cookie)).json()) as {
     items: { url: string }[]
   }
@@ -1640,4 +1650,59 @@ test('[spec: music-1/download-only] offer only sources that deliver recordings a
       .prepare("SELECT count(*) AS n FROM indexers WHERE platform IN ('deezer','kugou') AND deleted_at IS NOT NULL")
       .get(),
   ).toEqual({ n: 2 })
+})
+
+test('[spec: sign-in/password] both credentials must match and rotation revokes a bounded session', async () => {
+  const input = { username: 'owner', password: 'test password' }
+  env = { DB: env.DB, MASTER_KEY: env.MASTER_KEY, ADMIN_USERNAME: input.username, ADMIN_PASSWORD: input.password }
+  expect(await (await call('/auth/methods')).json()).toEqual({ password: true, oidc: false })
+  expect((await call('/auth/login', { ...input, password: 'wrong' })).status).toBe(401)
+  expect((await call('/auth/login', { ...input, username: 'wrong' })).status).toBe(401)
+  expect((await app.request(origin + '/auth/login', { method: 'POST', body: JSON.stringify(input) }, env)).status).toBe(
+    403,
+  )
+  const response = await call('/auth/login', input)
+  const header = response.headers.get('set-cookie') ?? ''
+  expect(header).toContain('Max-Age=43200')
+  expect(header).toContain('HttpOnly')
+  expect(header).toContain('Secure')
+  const cookie = header.split(';')[0]
+  const me = () => call('/admin/me', undefined, '', cookie)
+  expect((await me()).status).toBe(200)
+  expect((await call('/api?t=caps', undefined, '', cookie)).status).toBe(401)
+  expect((await call('/auth/logout', {}, '', cookie)).headers.get('set-cookie')).toContain('Max-Age=0')
+  env.ADMIN_USERNAME = 'different'
+  expect((await me()).status).toBe(401)
+  env.ADMIN_USERNAME = 'owner'
+  env.ADMIN_PASSWORD = 'changed'
+  expect((await me()).status).toBe(401)
+  expect((await call('/api?t=caps')).status).toBe(200)
+})
+
+test('[spec: sign-in/locked] a username and one complete method are required', async () => {
+  const base = { DB: env.DB, MASTER_KEY: env.MASTER_KEY }
+  for (const config of [
+    {},
+    { ADMIN_PASSWORD: 'test' },
+    { OIDC_ISSUER: origin, OIDC_CLIENT_ID: 'id' },
+    { ADMIN_USERNAME: 'owner' },
+    { ADMIN_USERNAME: 'owner', OIDC_ISSUER: origin },
+    { ADMIN_USERNAME: 'owner', ADMIN_PASSWORD: 'test', MASTER_KEY: '' },
+  ]) {
+    env = { ...base, ...config }
+    expect(await (await call('/auth/methods')).json()).toEqual({ password: false, oidc: false })
+    expect((await call('/auth/login', { username: 'owner', password: 'test' })).status).toBe(403)
+    expect((await call('/auth/callback')).status).toBe(403)
+    expect((await call('/admin/me')).status).toBe(401)
+  }
+})
+
+test('[spec: sign-in/methods] password and OIDC can coexist or operate independently', async () => {
+  expect(await (await call('/auth/methods')).json()).toEqual({ password: true, oidc: true })
+  const cookie = await owner()
+  expect((await call('/admin/me', undefined, '', cookie)).status).toBe(200)
+  delete env.ADMIN_PASSWORD
+  expect(await (await call('/auth/methods')).json()).toEqual({ password: false, oidc: true })
+  expect((await call('/admin/me', undefined, '', cookie)).status).toBe(401)
+  expect((await call('/auth/login', { username: 'owner', password: 'test password' })).status).toBe(403)
 })

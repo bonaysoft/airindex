@@ -7,7 +7,7 @@
   "scripts": {
     "dev": "node scripts/catalog.mjs ensure && wrangler dev --infer-origin-from-routes=false",
     "build": "node scripts/catalog.mjs && vite build && cp artifacts/cardigann.json dist/",
-    "deploy": "node scripts/publish.mjs",
+    "deploy": "pnpm build && node scripts/publish.mjs",
     "preview": "node scripts/publish.mjs preview",
     "test": "node scripts/catalog.mjs ensure && vitest run",
     "typecheck": "node scripts/catalog.mjs ensure && tsc --noEmit -p server/tsconfig.json && tsc --noEmit -p src/tsconfig.json",

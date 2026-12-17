@@ -1,7 +1,7 @@
 import { useMutation, useQuery } from '@tanstack/react-query'
 import { ArrowRight, LogOut, Radar } from 'lucide-react'
 import { ConsoleRoute, href, pages, readRoute } from '@/routes'
-import { accountQuery, logout, RequestError } from '@/shared/api'
+import { accountQuery, authMethodsQuery, login, logout, RequestError } from '@/shared/api'
 import { brand, repository } from '@/shared/config'
 import { cn } from '@/shared/lib/utils'
 import { Button } from '@/shared/ui/button'
@@ -13,6 +13,7 @@ import {
   DropdownMenuTrigger,
 } from '@/shared/ui/dropdown-menu'
 import { Loading, Problem } from '@/shared/ui/feedback'
+import { Input } from '@/shared/ui/input'
 
 function Mark() {
   return (
@@ -22,6 +23,67 @@ function Mark() {
       </span>
       {brand}
     </a>
+  )
+}
+
+function SignIn() {
+  const { data, error, refetch } = useQuery(authMethodsQuery)
+  const submit = useMutation({ mutationFn: login, gcTime: 0, onSuccess: () => location.replace('/') })
+  if (error) return <Problem error={error} retry={refetch} />
+  if (!data) return <Loading />
+  if (!data.oidc && !data.password)
+    return (
+      <div className="grid gap-2 text-sm">
+        <p>控制台尚未开放。请站长设置 ADMIN_USERNAME，并配置密码或 OIDC 登录。</p>
+        <a className="underline" href={repository + '#self-hosting'}>
+          查看部署说明
+        </a>
+      </div>
+    )
+  return (
+    <>
+      {data.password && (
+        <form
+          className="grid gap-3"
+          onSubmit={(event) => {
+            event.preventDefault()
+            const form = new FormData(event.currentTarget)
+            submit.mutate({ username: String(form.get('username')), password: String(form.get('password')) })
+          }}
+        >
+          <label htmlFor="username" className="text-sm font-medium">
+            用户名
+          </label>
+          <Input id="username" name="username" autoComplete="username" required />
+          <label htmlFor="password" className="text-sm font-medium">
+            密码
+          </label>
+          <Input id="password" name="password" type="password" autoComplete="current-password" required />
+          {submit.isError && (
+            <p role="alert" className="text-destructive text-sm">
+              {submit.error instanceof RequestError && submit.error.status === 401
+                ? '用户名或密码不正确。'
+                : '无法登录，请检查配置后重试。'}
+            </p>
+          )}
+          <Button type="submit" size="lg" disabled={submit.isPending}>
+            {submit.isPending ? '正在登录…' : '登录'} <ArrowRight aria-hidden />
+          </Button>
+        </form>
+      )}
+      {data.oidc && (
+        <Button
+          size="lg"
+          variant={data.password ? 'outline' : 'default'}
+          nativeButton={false}
+          render={
+            <a href="/auth/login">
+              通过 OIDC 登录 <ArrowRight aria-hidden />
+            </a>
+          }
+        />
+      )}
+    </>
   )
 }
 
@@ -46,16 +108,7 @@ export function Gate({
                 把音乐平台和 BT 站点接到一个 Torznab 地址，供 Lidarr、Sonarr、Radarr 等媒体客户端搜索和下载。
               </p>
             </div>
-            <Button
-              size="lg"
-              nativeButton={false}
-              render={
-                <a href="/auth/login">
-                  通过 Realmroot 登录
-                  <ArrowRight aria-hidden />
-                </a>
-              }
-            />
+            <SignIn />
           </>
         ) : state === 'denied' ? (
           <>
@@ -73,6 +126,9 @@ export function Gate({
                 </a>
               }
             />
+            <a href="/" className="text-sm underline">
+              返回登录
+            </a>
           </>
         ) : (
           <Problem error={state.error} retry={retry} />

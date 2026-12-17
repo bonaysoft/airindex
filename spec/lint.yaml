@@ -2,3 +2,7 @@ packs: [project, testing, build, verification, backend, frontend, openapi, datab
 features: spec/features
 tests: ["**/*.test.ts", "**/*.test.tsx"]
 openapi: docs/index-protocol.json
+waivers:
+  - rule: cf-workers/preview-database
+    paths: ["wrangler.toml"]
+    reason: Forks deploy by name with no account IDs. Only preview builds resolve a separate D1 by name before publishing.

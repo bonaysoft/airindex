@@ -35,6 +35,14 @@ export async function request<T>(
   return result.data
 }
 
+export const authMethodsQuery = queryOptions({
+  queryKey: ['auth-methods'],
+  queryFn: ({ signal }) =>
+    request('/auth/methods', z.object({ password: z.boolean(), oidc: z.boolean() }), 'GET', undefined, signal),
+})
+export const login = (input: { username: string; password: string }) =>
+  request('/auth/login', z.object({ ok: z.literal(true) }), 'POST', input)
+
 const me = z.object({ name: z.string(), endpoint: z.string() })
 export const accountQuery = queryOptions({
   queryKey: ['me'],

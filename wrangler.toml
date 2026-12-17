@@ -1,10 +1,9 @@
-name = "airindex"
+name = "nabmux"
 main = "./server/worker.ts"
 compatibility_date = "2026-11-01"
 compatibility_flags = ["nodejs_compat", "global_fetch_strictly_public"]
-workers_dev = false
 preview_urls = true
-routes = [{ pattern = "airindex.tftt.cc", custom_domain = true }]
+keep_vars = true
 
 [assets]
 directory = "./dist"
@@ -14,22 +13,7 @@ enabled = true
 [observability.logs]
 invocation_logs = false
 
-[vars]
-OIDC_ISSUER = "https://id.realmroot.dev/api/auth"
-OIDC_CLIENT_ID = "01a27dd5-5382-764f-90f4-54a3c507968e"
-
 [[d1_databases]]
 binding = "DB"
-database_name = "airindex"
-database_id = "6633f1e0-cebe-4a53-84bb-0666854fcbf3"
-preview_database_id = "6894c880-0656-4bd7-9267-5b8da565909a"
-migrations_dir = "migrations"
-
-[previews.vars]
-OIDC_ISSUER = "https://id.realmroot.dev/api/auth"
-OIDC_CLIENT_ID = "01a27dd5-5382-764f-90f4-54a3c507968e"
-[[previews.d1_databases]]
-binding = "DB"
-database_name = "airindex-preview"
-database_id = "6894c880-0656-4bd7-9267-5b8da565909a"
+database_name = "nabmux"
 migrations_dir = "migrations"

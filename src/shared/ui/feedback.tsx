@@ -26,7 +26,7 @@ export function Problem({ error, retry }: { error: unknown; retry?: () => void }
         {expired ? '登录已过期。' : error instanceof RequestError ? error.message : '请求没有完成，请稍后重试。'}
       </span>
       {expired ? (
-        <Button variant="outline" size="sm" render={<a href="/auth/login">重新登录</a>} nativeButton={false} />
+        <Button variant="outline" size="sm" render={<a href="/">重新登录</a>} nativeButton={false} />
       ) : (
         retry && (
           <Button variant="outline" size="sm" onClick={retry}>
