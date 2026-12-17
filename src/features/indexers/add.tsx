@@ -151,7 +151,7 @@ function Setup({
   const site = definition.type === 'site'
   const [name, setName] = useState(definition.name)
   const [probe, setProbe] = useState(definition.probe ?? 'Ubuntu')
-  const [exit, setExit] = useState(exits[0] ?? '')
+  const [exit, setExit] = useState(definition.route ? '' : (exits[0] ?? ''))
   const [withAccount, setWithAccount] = useState(definition.required)
   const [byCookie, setByCookie] = useState(false)
   const [values, setValues] = useState<Record<string, string>>({})
@@ -210,6 +210,11 @@ function Setup({
               setExit(e.target.value)
             }}
           >
+            {definition.route && (
+              <NativeSelectOption value="" disabled>
+                请选择隧道
+              </NativeSelectOption>
+            )}
             {exits.map((v) => (
               <NativeSelectOption key={v} value={v}>
                 {exitLabel(v)}
@@ -217,7 +222,9 @@ function Setup({
             ))}
           </NativeSelect>
           {definition.directMedia && <p className="text-muted-foreground text-xs">{directMediaHint}</p>}
-          {definition.route && <p className="text-muted-foreground text-xs">这个站点只能使用部署时为它授权的出口。</p>}
+          {definition.route && (
+            <p className="text-muted-foreground text-xs">选择隧道后，测试和后续请求都会通过它访问这个站点。</p>
+          )}
         </div>
         {definition.action && (
           <p className="text-muted-foreground text-xs">

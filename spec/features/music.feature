@@ -63,7 +63,8 @@ Feature: Find music and retrieve an authorized full recording
 
   @music/egress
   Scenario: Route a source through a chosen network
-    Given an administrator and an available Cloudflare Tunnel
+    Given a Cloudflare Tunnel bound as EXIT_HOME without build variables
+    And home appears automatically in Network exits
     When the administrator tests that exit and assigns it to an audio source
     Then the provider's login, search, authorization and file checks use that exit, and so does its download, except a provider whose signed recording files are served to any network, such as NetEase, which downloads them and its covers directly and says so beside its exit
     And simultaneous searches of other providers keep their own routes

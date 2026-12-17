@@ -44,7 +44,7 @@ export function Exits() {
       <CardHeader>
         <CardTitle>网络出口</CardTitle>
         <CardDescription>
-          每个索引器在自己的设置里选择出口。隧道在部署时绑定，出口所在的设备运行 cloudflared 即可，不用开放公网端口。
+          给 Worker 添加名为 EXIT_HOME 的 VPC Network 绑定，刷新后就能看到隧道 home。每个索引器可单独选择出口。
         </CardDescription>
       </CardHeader>
       <CardContent className="grid gap-3">

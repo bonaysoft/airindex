@@ -1,7 +1,7 @@
 import rules from '../../artifacts/rules.json'
 import { source } from '../../shared/catalog'
 import type { C } from '../auth'
-import { allowedTrackerExits } from '../network'
+import { tunnelExits } from '../network'
 import type { Rule } from './rules'
 
 const prefixes = source.options.map((repo) => 'bt:' + repo.split('/')[0] + ':')
@@ -24,5 +24,6 @@ export function directOnly(platform: string) {
 }
 const routed = [...platforms].filter(([, rule]) => rule.route)
 export function trackerRoutes(c: C) {
-  return Object.fromEntries(routed.map(([id, rule]) => [id, allowedTrackerExits(c, rule.id)]))
+  const tunnels = tunnelExits(c)
+  return Object.fromEntries(routed.map(([id]) => [id, tunnels]))
 }

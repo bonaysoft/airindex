@@ -116,20 +116,15 @@ For sources that use browser sessions, open **Settings → Browser sync**. Creat
 Direct uses the Worker's network. A [Cloudflare Tunnel](https://developers.cloudflare.com/cloudflare-one/networks/connectors/cloudflare-tunnel/) lets a source use a network you control. If the tunnel goes offline, that source fails without switching to Direct.
 
 <details>
-<summary>Connect a tunnel or allow a private network</summary>
+<summary>Connect a tunnel</summary>
 
-Run `cloudflared` on a host in the target network and verify its connection in Cloudflare. No public hostname is required. Add the following **build variables** to Workers Builds and redeploy. Replace the example UUID with the tunnel ID, never its token.
+1. Run `cloudflared` on a host in the target network and verify its connection in Cloudflare. No public hostname is required.
+2. On the production Worker, add a [VPC Network binding](https://developers.cloudflare.com/workers-vpc/configuration/vpc-networks/) to that tunnel and deploy the change. Name it `EXIT_HOME` for an exit called `home`. Use `EXIT_` followed by 1–32 uppercase letters, digits or underscores, starting with a letter. `EXIT_DIRECT` is reserved.
+3. Refresh **Settings → Network exits** and test **home**. Select it on the indexer, then test a search and an authorized download. For IP-bound sessions, use the same network as the browser.
 
-```text
-MUSIC_TUNNELS={"home":"550e8400-e29b-41d4-a716-446655440000"}
-TRACKER_ROUTES={"bitmagnet":["home"]}
-```
+HTTP, local services such as a self-hosted Bitmagnet instance, and I2P require a tunnel. Choose one that can resolve and reach the site. Testing sends requests through the selected tunnel. Plain HTTP remains unencrypted beyond it.
 
-- Alias names start with a lowercase letter and contain up to 32 lowercase letters, digits, or underscores. The name `direct` is reserved.
-- `TRACKER_ROUTES` is required only for HTTP, local, or I2P sources. Each key is a site ID. The exit network must resolve and reach the destination. Plain HTTP remains unencrypted beyond the tunnel.
-- Creating a binding requires [Workers VPC permissions](https://developers.cloudflare.com/workers-vpc/configuration/vpc-networks/). After the first successful deployment, `{"home":"inherit"}` keeps the binding. Only deploy trusted code with access to your network.
-
-Test the exit in **Settings → Network exits**, select it on the indexer, and verify a search and an authorized download. For IP-bound sessions, use the same network as the browser. Switch affected sources away from an exit before removing it.
+Production upgrades through `pnpm deploy` retain existing exit bindings. No build variables are required. Previews do not copy production tunnels. Switch affected sources away from an exit before removing it. Only deploy trusted code with access to your network.
 
 </details>
 

@@ -32,11 +32,11 @@ Feature: Execute pinned Cardigann definitions across tracker families
     Then other sites compile identically and invalid or unmatched overrides fail the build
 
   @cardigann/routes
-  Scenario: Restrict special origins to configured routes
+  Scenario: Require an explicit tunnel selection for special origins
     Given HTTP, local and I2P definitions
-    When a site has no matching trusted exit
+    When the administrator has not selected a tunnel or its binding is missing
     Then requests fail before credentials or traffic leave the Worker
-    And a matching exit only receives the configured site origin
+    And only the selected tunnel receives requests to the configured site origin
 
   @cardigann/actions
   Scenario: Authorize a download prerequisite

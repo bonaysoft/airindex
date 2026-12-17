@@ -1,6 +1,6 @@
 import { afterEach, expect, test, vi } from 'vitest'
 import type { C } from '../auth'
-import { allowedTrackerExits, withExit } from '../network'
+import { tunnelExits, withExit } from '../network'
 import { site } from './index'
 import { request } from './transport'
 
@@ -12,12 +12,12 @@ const sites = [
   ['local', 'magnetissimo', 'http://magnetissimo:4000/'],
   ['i2p', 'postman', 'http://tracker2.postman.i2p/'],
 ] as const
-function fixture(policy: unknown) {
+function fixture() {
   const direct = vi.spyOn(globalThis, 'fetch').mockRejectedValue(Error('Unexpected direct request'))
   const home = vi.fn<typeof fetch>()
   const other = vi.fn<typeof fetch>()
   const c = {
-    env: { TRACKER_ROUTES: policy, EXIT_HOME: { fetch: home }, EXIT_OTHER: { fetch: other }, EXIT_INVALID: {} },
+    env: { EXIT_HOME: { fetch: home }, EXIT_OTHER: { fetch: other }, EXIT_INVALID: {} },
   } as unknown as C
   return { c, direct, home, other }
 }
@@ -27,8 +27,8 @@ test.each(sites)(
   async (route, id, base) => {
     const rule = site(`bt:Jackett:0:${id}`)
     expect(rule).toMatchObject({ route, id, base })
-    const { c, direct, home, other } = fixture(JSON.stringify({ [id]: ['home'] }))
-    for (const exit of ['direct', 'other', 'missing'])
+    const { c, direct, home, other } = fixture()
+    for (const exit of ['direct', 'invalid', 'missing'])
       await expect(withExit(c, exit, () => request(rule, 'search'))).rejects.toThrow()
     await expect(request(rule, 'search')).rejects.toThrow()
     for (const url of [
@@ -50,30 +50,24 @@ test.each(sites)(
   },
 )
 
-test('[spec: cardigann/routes] missing, invalid and unrelated policies cannot authorize a session', async () => {
+test('[spec: cardigann/routes] only usable tunnel bindings can authorize a session', async () => {
   const rule = site('bt:Jackett:0:3dtorrents')
-  for (const policy of [
-    undefined,
-    'bad',
-    {},
-    { other: ['home'] },
-    { [rule.id]: ['direct', 'home'] },
-    { [rule.id]: 'home' },
-    { [rule.id]: ['invalid'] },
-  ]) {
-    const { c, direct, home } = fixture(policy)
-    expect(allowedTrackerExits(c, rule.id)).toEqual([])
+  const { c, direct, home, other } = fixture()
+  Object.assign(c.env, { EXIT_DIRECT: { fetch: home }, EXIT_bad: { fetch: home } })
+  expect(tunnelExits(c)).toEqual(['home', 'other'])
+  for (const exit of ['direct', 'invalid', 'missing']) {
     await expect(
-      withExit(c, 'home', () => request(rule, 'login', 'password=hidden', false, new Map())),
+      withExit(c, exit, () => request(rule, 'login', 'password=hidden', false, new Map())),
     ).rejects.toThrow()
-    expect(home).not.toHaveBeenCalled()
-    expect(direct).not.toHaveBeenCalled()
   }
+  expect(home).not.toHaveBeenCalled()
+  expect(other).not.toHaveBeenCalled()
+  expect(direct).not.toHaveBeenCalled()
 })
 
 test('[spec: cardigann/routes] session redirects and failures cannot send credentials to another origin or exit', async () => {
   const rule = site('bt:Jackett:0:3dtorrents')
-  const { c, direct, home, other } = fixture({ [rule.id]: ['home', 'other'] })
+  const { c, direct, home, other } = fixture()
   const send = (follow = true) =>
     withExit(c, 'home', () =>
       request(rule, 'login', 'password=hidden', false, new Map([['sid', 'secret']]), {}, true, follow),

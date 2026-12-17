@@ -1,32 +1,33 @@
-import { expect, test } from 'vitest'
+import { expect, test, vi } from 'vitest'
 import { tunnelBindings } from './tunnels.mjs'
 
-test('[spec: music/egress] production can retain an existing tunnel without authorizing new networks', () => {
-  const env = { MUSIC_TUNNELS: JSON.stringify({ home: 'inherit', office: '550e8400-e29b-41d4-a716-446655440000' }) }
-  const bindings = tunnelBindings(env, false)
-  expect(bindings).toContain('[[unsafe.bindings]]\nname = "EXIT_HOME"\ntype = "inherit"')
-  expect(bindings).toContain('[[vpc_networks]]\nbinding = "EXIT_OFFICE"')
-  expect(tunnelBindings(env, true)).toBe('')
-  expect(() => tunnelBindings({ PREVIEW_MUSIC_TUNNELS: env.MUSIC_TUNNELS }, true)).toThrow()
-  expect(() => tunnelBindings({ MUSIC_TUNNELS: '{"direct":"inherit"}' }, false)).toThrow()
-  expect(() => tunnelBindings({ MUSIC_TUNNELS: '{"home":"not-a-tunnel"}' }, false)).toThrow()
+const version = { version_id: '550e8400-e29b-41d4-a716-446655440000' }
+
+test('[spec: music/egress] upgrades inherit only exit networks from the deployed version', () => {
+  const query = vi.fn().mockReturnValueOnce({ versions: [version] }).mockReturnValueOnce({
+    resources: {
+      bindings: [
+        { type: 'vpc_network', name: 'EXIT_HOME' },
+        { type: 'vpc_network', name: 'EXIT_WORK_2' },
+        { type: 'vpc_network', name: 'EXIT_DIRECT' },
+        { type: 'vpc_network', name: 'EXIT_bad' },
+        { type: 'vpc_network', name: 'OTHER' },
+        { type: 'service', name: 'EXIT_SERVICE' },
+        { type: 'secret_text', name: 'MASTER_KEY' },
+      ],
+    },
+  })
+  expect(tunnelBindings(query)).toBe(
+    '\n[[unsafe.bindings]]\nname = "EXIT_HOME"\ntype = "inherit"\n\n[[unsafe.bindings]]\nname = "EXIT_WORK_2"\ntype = "inherit"\n',
+  )
+  expect(query.mock.calls).toEqual([[['deployments', 'status', '--json']], [['versions', 'view', version.version_id, '--json']]])
 })
 
-test('[spec: cardigann/routes] deployment scopes site aliases to explicitly bound networks per environment', () => {
-  const tunnels = JSON.stringify({ home: '550e8400-e29b-41d4-a716-446655440000' })
-  const env = { MUSIC_TUNNELS: tunnels, TRACKER_ROUTES: '{"bitmagnet":["home"]}' }
-  expect(tunnelBindings({}, false)).toBe('\n[vars.TRACKER_ROUTES]\n')
-  expect(tunnelBindings(env, false)).toContain('[vars.TRACKER_ROUTES]\n"bitmagnet" = ["home"]')
-  expect(tunnelBindings(env, true)).toBe('')
-  expect(
-    tunnelBindings({ PREVIEW_MUSIC_TUNNELS: tunnels, PREVIEW_TRACKER_ROUTES: env.TRACKER_ROUTES }, true),
-  ).toContain('[previews.vars.TRACKER_ROUTES]')
-  for (const value of [
-    'bad',
-    '{"site":["direct"]}',
-    '{"site":["unknown"]}',
-    '{"site":["home",1]}',
-    '{"site\\n":["home"]}',
-  ])
-    expect(() => tunnelBindings({ ...env, TRACKER_ROUTES: value }, false)).toThrow()
+test('[spec: fork/deploy] allow first deploy but stop on ambiguous or unreadable networks', () => {
+  for (const message of ['[code: 10007]', 'The Worker nabmux has no deployments.'])
+    expect(tunnelBindings(() => { throw Error(message) })).toBe('')
+  expect(() => tunnelBindings(() => { throw Error('unauthorized') })).toThrow('unauthorized')
+  expect(() => tunnelBindings(() => ({ versions: [version, version] }))).toThrow()
+  expect(() => tunnelBindings(() => ({ versions: [version], resources: {} }))).toThrow()
+  expect(tunnelBindings(() => ({ versions: [version], resources: { bindings: [] } }))).toBe('')
 })
