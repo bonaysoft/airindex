@@ -9,6 +9,7 @@ import { currentRevision, TunnelError, withExit } from './network'
 import { MusicResourceUnavailableError, type SearchTrack } from './providers'
 import { searchCache } from './search-cache'
 import { confirmed } from './share-check'
+import { xunleiSessions } from './share-xunlei'
 import { batchSize, musicCategory, sourceBatches } from './source-order'
 import { withRecovery } from './source-recovery'
 import { searchChannel, type TelegramResult, telegram } from './telegram'
@@ -201,7 +202,10 @@ export async function matches(c: C) {
     for (const list of lists) if (list[i]) hits.push(list[i])
   }
   const exits = new Map(active.map((row) => [row.id, row.exit_name]))
-  const checked = new Map<string, Promise<boolean>>()
+  const checked = new Map<string, ReturnType<typeof confirmed>>()
+  const sessions = xunleiSessions(c)
+  const browserSlots = Array.from({ length: 2 }, () => Promise.resolve())
+  let nextBrowser = 0
   const deadline = Date.now() + 12000
   const available = await Promise.all(
     hits.map(({ track, source }) => {
@@ -210,26 +214,40 @@ export async function matches(c: C) {
       const identity = JSON.stringify([exit, track.id, track.passcode])
       const existing = checked.get(identity)
       if (existing) return existing
-      const slot = nextSlot++ % slots.length
-      const check = slots[slot]
+      const browser = track.provider === 'xunlei'
+      const queue = browser ? browserSlots : slots
+      const slot = browser ? nextBrowser++ % queue.length : nextSlot++ % queue.length
+      const check: ReturnType<typeof confirmed> = queue[slot]
         .then(() => {
-          const remaining = deadline - Date.now()
-          return remaining > 0 && withExit(c, exit, () => confirmed(track, Math.min(remaining, 6000)))
+          const remaining = deadline + (browser ? 6000 : 0) - Date.now()
+          return (
+            remaining > 0 &&
+            withExit(c, exit, () =>
+              confirmed(
+                track,
+                browser ? remaining : Math.min(remaining, 6000),
+                browser ? sessions.reader(exit) : undefined,
+              ),
+            )
+          )
         })
-        .catch(() => false)
+        .catch(() => false as const)
       checked.set(identity, check)
-      slots[slot] = check.then(() => {})
+      queue[slot] = check.then(() => {})
       return check
     }),
-  )
+  ).finally(sessions.close)
   const seen = new Set<string>()
   return {
-    hits: hits.filter(({ track }, index) => {
-      if (!available[index]) return false
-      if (!('delivery' in track)) return true
-      if (seen.has(track.id)) return false
+    hits: hits.flatMap<Match>((hit, index) => {
+      const info = available[index]
+      if (!info) return []
+      const track = hit.track
+      if (!('delivery' in track)) return [hit]
+      if (seen.has(track.id)) return []
       seen.add(track.id)
-      return true
+      if (track.delivery === 'cloudshare' && typeof info === 'object') return [{ ...hit, track: { ...track, ...info } }]
+      return [hit]
     }),
     failed,
     tunnelFailures,

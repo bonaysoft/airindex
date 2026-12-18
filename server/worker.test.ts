@@ -2273,6 +2273,84 @@ test('[spec: telegram/videos] one post delivers distinct shares and a magnet in 
   }
 })
 
+test('[spec: telegram/metadata] report verified totals in both feeds and drop stale metadata on a cached search', async () => {
+  const { cookie } = await fresh()
+  const id = await saveChannel(cookie)
+  const key = await clientKey(cookie, ['cloudshare', 'torrent'])
+  const channel = vi.fn((name: string) => telegramPage(name, movieTitle))
+  const now = Date.now()
+  const expiry = now + 86400000
+  const file = { fid: 'abc', file_name: 'video.mkv', dir: false, size: 5368709120 }
+  const replies: ShareReplies = {
+    channel,
+    quarkList: () =>
+      Response.json({
+        status: 200,
+        code: 0,
+        metadata: { _total: 1 },
+        data: { share: { status: 1, title: 'Movie & Extras', expired_at: expiry }, list: [file] },
+      }),
+  }
+  const upstream = telegramUpstream(replies)
+  const search = async () => {
+    const response = await call(`/api?t=movie&q=${movieTitle}&indexer=${id}&batch=0`, undefined, key)
+    expect(response.status).toBe(200)
+    const items = (await response.text()).match(/<item>.*?<\/item>/gs) ?? []
+    const magnet = items.find((item) => item.includes(magnetLink))
+    expect(magnet).toContain('name="protocol" value="torrent"')
+    expect(magnet).not.toMatch(/<size>|name="(?:size|files|sharename|sharekind|expiresat|verifiedat)"/)
+    const quark = items.find((item) => item.includes(quarkShare))
+    expect(quark).toContain(`<title>${movieTitle} 2160p HDR</title>`)
+    expect(quark).toContain('>quark:abcdef012345</guid>')
+    expect(quark).toContain('name="passcode" value="a2B3"')
+    return quark
+  }
+  vi.useFakeTimers({ toFake: ['Date'], now })
+  try {
+    const item = await search()
+    expect(item).toContain('<size>5368709120</size>')
+    expect(item).toContain('name="size" value="5368709120"')
+    expect(item).toContain('name="files" value="1"')
+    expect(item).toContain('name="sharename" value="Movie &amp; Extras"')
+    expect(item).toContain('name="sharekind" value="file"')
+    expect(item).toContain(`name="expiresat" value="${new Date(expiry).toISOString()}"`)
+    expect(item).toContain(`name="verifiedat" value="${new Date(now).toISOString()}"`)
+    const consoleResponse = await call(`/admin/search?q=${movieTitle}&indexer=${id}`, undefined, '', cookie)
+    expect(await consoleResponse.json()).toMatchObject({
+      items: expect.arrayContaining([
+        expect.objectContaining({
+          provider: 'quark',
+          title: movieTitle + ' 2160p HDR',
+          shareName: 'Movie & Extras',
+          size: file.size,
+          files: 1,
+          shareKind: 'file',
+          expiresAt: new Date(expiry).toISOString(),
+          verifiedAt: new Date(now).toISOString(),
+        }),
+      ]),
+    })
+    channel.mockClear()
+    vi.setSystemTime(now + 2000)
+    replies.quarkList = () => Response.json({ status: 200, code: 0, data: { list: [{ fid: 'def' }] } })
+    const freshShare = await search()
+    expect(freshShare).toContain(`name="verifiedat" value="${new Date(now + 2000).toISOString()}"`)
+    expect(freshShare).not.toMatch(/<size>|name="(?:size|files|sharename|sharekind|expiresat)"/)
+    replies.quarkList = () =>
+      Response.json({
+        status: 200,
+        code: 0,
+        metadata: { _total: 4 },
+        data: { list: [{ fid: 'folder', dir: true, file_name: 'Season 1', size: 1234 }] },
+      })
+    expect(await search()).not.toMatch(/<size>|name="(?:size|files)"/)
+    expect(channel).not.toHaveBeenCalled()
+  } finally {
+    vi.useRealTimers()
+    upstream.mockRestore()
+  }
+})
+
 test('[spec: telegram/drives] carry each verified provider and passcode from Telegram to Torznab', async () => {
   const { cookie } = await fresh()
   const drives = [
@@ -2292,7 +2370,7 @@ test('[spec: telegram/drives] carry each verified provider and passcode from Tel
       ${movieTitle} 2160p<br/>${links.join('<br/>')}<br/>
       <a href="https://drive.uc.cn.example.org/s/other">仿冒链接</a></div></section>`),
   })
-  const check = vi.spyOn(shareCheck, 'confirmed').mockResolvedValue(true)
+  const check = vi.spyOn(shareCheck, 'confirmed').mockResolvedValue({ verifiedAt: new Date().toISOString() })
   try {
     const id = await saveChannel(cookie)
     const key = await clientKey(cookie, ['cloudshare'])

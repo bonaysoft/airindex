@@ -1,5 +1,6 @@
 import { z } from 'zod'
 import { privateTrackerFetch } from './network'
+import { count, expires, name, type ShareDetails, summarize } from './share-details'
 
 const origin = 'https://cloud.189.cn'
 const id = z.union([z.string().regex(/^[1-9]\d*$/), z.number().int().positive()])
@@ -12,18 +13,20 @@ const success = z.object({
 const metadata = success.extend({
   shareId: id,
   fileId: id,
+  fileName: z.unknown().optional(),
+  fileSize: z.unknown().optional(),
   isFolder: z.boolean(),
   shareMode: z.number().int(),
   reviewStatus: z.literal(1),
   needAccessCode: z.union([z.literal(0), z.literal(1)]),
   accessCode: z.string().optional(),
 })
-const entries = z.array(z.object({ id })).optional()
+const entries = z.array(z.object({ id, size: z.unknown().optional() })).optional()
 const directory = success.extend({
   fileListAO: z.object({ count: z.number().int().positive(), fileList: entries, folderList: entries }),
 })
 
-export async function tianyiListing(code: string, pwd: string, signal: AbortSignal): Promise<boolean> {
+export async function tianyiListing(code: string, pwd: string, signal: AbortSignal): Promise<ShareDetails | false> {
   async function request(action: string, params: Record<string, string>) {
     const url = new URL(`/api/open/share/${action}.action`, origin)
     url.search = new URLSearchParams(params).toString()
@@ -44,7 +47,7 @@ export async function tianyiListing(code: string, pwd: string, signal: AbortSign
       await request('getShareInfoByCodeV2', { shareCode: pwd ? `${code}（访问码：${pwd}）` : code }),
     )
     if (info.needAccessCode && (!pwd || info.accessCode !== pwd)) return false
-    const { fileListAO } = directory.parse(
+    const { fileListAO, expireTime } = directory.parse(
       await request('listShareDir', {
         shareId: String(info.shareId),
         fileId: String(info.fileId),
@@ -55,7 +58,19 @@ export async function tianyiListing(code: string, pwd: string, signal: AbortSign
         pageSize: '1',
       }),
     )
-    return !!(fileListAO.fileList?.length || fileListAO.folderList?.length)
+    const { fileList = [], folderList = [] } = fileListAO
+    if (!fileList.length && !folderList.length) return false
+    const expiresAt = expires(info.expireTime || expireTime)
+    const shareName = name(info.fileName)
+    if (!info.isFolder) return { shareName, expiresAt, shareKind: 'file', files: 1, size: count(info.fileSize) }
+    const totals =
+      !folderList.length && fileList.length === fileListAO.count
+        ? summarize(
+            fileList.map((file) => ({ folder: false, size: file.size })),
+            fileListAO.count,
+          )
+        : {}
+    return { shareName, expiresAt, shareKind: 'folder', size: totals.size, files: totals.files }
   } catch {
     return false
   }

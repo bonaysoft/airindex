@@ -97,7 +97,9 @@ The suggestions come from [PanSou's default configuration](https://github.com/fi
 
 NabMux searches the public web results page for each channel. It rechecks share access on every search, including cached posts. A provider must return a nonempty root listing with a file or folder identifier. Expired links, missing or rejected codes, challenges, timeouts and unverified candidates are omitted. A busy provider or a slow network can reduce coverage. A readable folder does not guarantee that a specific file is present or that your account can save it.
 
-PikPak needs a file listing in the public share page. Xunlei may reject guest access or require an interactive challenge. NabMux skips those results. A recognized provider alone does not guarantee results.
+PikPak needs a file listing in the public share page. For Xunlei, the Worker opens the public share page in Cloudflare Browser Run and checks its directory response. This consumes browser time and can incur charges. Each search opens at most one browser per matching exit and checks up to two pages at once within an 18-second verification budget. Without the BROWSER binding, available quota or guest access, NabMux skips Xunlei results. Interactive challenges are skipped.
+
+The item title and publication date come from Telegram. Share attributes include `verifiedat` and, when available, `sharename`, `sharekind` (file, folder or collection), `size` in bytes, `files` and `expiresat`. Times use ISO 8601 UTC. The size also appears in the RSS `size` element. Unknown values are omitted. A folder can have a name without a known total size or file count.
 
 In **Clients**, create a dedicated key and select **Cloud shares** only for applications that understand share pages. Existing keys and default new keys allow torrents and HTTP audio. To change a client's selection, issue a new key and revoke its previous one.
 

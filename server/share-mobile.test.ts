@@ -31,8 +31,12 @@ test('[spec: telegram/drives] Mobile checks the public root using the supplied p
       }),
     )
   vi.stubGlobal('fetch', fetch)
-  expect(await mobileListing('sample', 'p123', signal)).toBe(true)
-  expect(await mobileListing('sample', '', signal)).toBe(true)
+  expect(await mobileListing('sample', 'p123', signal)).toEqual({ shareKind: 'folder' })
+  expect(await mobileListing('sample', '', signal)).toEqual({
+    shareKind: 'file',
+    files: 1,
+    expiresAt: '2099-12-30T16:00:00.000Z',
+  })
   const [url, init] = fetch.mock.calls[0]
   expect(url).toBe('https://share-kd-njs.yun.139.com/yun-share/richlifeApp/devapp/IOutLink/getOutLinkInfoV6')
   expect(init).toMatchObject({ method: 'POST', credentials: 'omit', redirect: 'manual', signal })
@@ -68,4 +72,23 @@ test('[spec: telegram/drives] Mobile rejects canceled, blocked, empty, malformed
     fetch.mockResolvedValueOnce(response)
     expect(await mobileListing('sample', '', AbortSignal.timeout(2000))).toBe(false)
   }
+})
+
+test('[spec: telegram/metadata] Mobile publishes the share name and size only for a complete file listing', async () => {
+  const fetch = vi.fn()
+  vi.stubGlobal('fetch', fetch)
+  const signal = new AbortController().signal
+  const root = { ...data, lkName: 'Public series', caLst: [{ ...readable, caID: 'folder', caName: 'season one' }] }
+  const file = { ...data, caLst: null, coLst: [{ ...readable, coID: 'file', coName: 'Movie.mp4', coSize: '123456' }] }
+  for (const sample of [root, file, { ...file, nodNum: 2, nextPageCursor: 'next' }]) {
+    fetch.mockResolvedValueOnce(await reply({ ...success, data: sample }))
+  }
+  expect(await mobileListing('sample', '', signal)).toEqual({ shareName: 'Public series', shareKind: 'folder' })
+  expect(await mobileListing('sample', '', signal)).toEqual({
+    shareName: 'Movie.mp4',
+    shareKind: 'file',
+    size: 123456,
+    files: 1,
+  })
+  expect(await mobileListing('sample', '', signal)).toEqual({ shareKind: 'collection' })
 })

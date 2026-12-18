@@ -2,7 +2,7 @@ import { useMutation, useQuery } from '@tanstack/react-query'
 import { AudioLines, Cloud, Download, LoaderCircle, Magnet, Search as SearchIcon } from 'lucide-react'
 import { useState } from 'react'
 import { type Quality, quality, resolveTrack, type Source, searchQuery, sourcesQuery, type Track } from '@/shared/api'
-import { formatDate, formatNumber, list } from '@/shared/i18n'
+import { formatDate, formatDateTime, formatNumber, list } from '@/shared/i18n'
 import { instanceLabel } from '@/shared/lib/instance'
 import { Badge } from '@/shared/ui/badge'
 import { Button } from '@/shared/ui/button'
@@ -18,19 +18,36 @@ function duration(ms?: number | null) {
   return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`
 }
 
+function shareSize(bytes: number) {
+  const units = ['B', 'KiB', 'MiB', 'GiB', 'TiB', 'PiB']
+  let unit = 0
+  let size = bytes
+  while (size >= 1024 && unit < units.length - 1) {
+    size /= 1024
+    unit++
+  }
+  return `${formatNumber(size, { maximumFractionDigits: 1 })} ${units[unit]}`
+}
+
 export function releaseFacts(track: Track) {
   const t = messages()
+  const share = track.delivery === 'cloudshare'
   const { downloadVolumeFactor: down, uploadVolumeFactor: up } = track
   return [
-    track.size !== undefined && `${formatNumber(track.size / 1048576, { maximumFractionDigits: 1 })} MiB`,
+    share && (t.providers[track.provider] ?? track.provider),
+    share && track.shareKind && t.shareKinds[track.shareKind],
+    share && track.files !== undefined && t.files(track.files),
+    track.size !== undefined &&
+      (share ? shareSize(track.size) : `${formatNumber(track.size / 1048576, { maximumFractionDigits: 1 })} MiB`),
     track.seeders !== undefined && t.seeders(track.seeders),
     track.leechers !== undefined && t.leechers(track.leechers),
     down === 0 && t.free,
     up === 2 && t.doubleUpload,
-    track.delivery === 'cloudshare' && (t.providers[track.provider] ?? track.provider),
-    track.delivery === 'cloudshare' && track.passcode && t.passcode(track.passcode),
+    share && track.passcode && t.passcode(track.passcode),
     track.resolution,
     track.published && formatDate(track.published),
+    share && track.verifiedAt && t.verifiedAt(formatDateTime(track.verifiedAt)),
+    share && track.expiresAt && t.expiresAt(formatDateTime(track.expiresAt)),
   ].filter((fact): fact is string => !!fact)
 }
 
@@ -51,6 +68,11 @@ function Release({ track, source }: { track: Track; source: string }) {
             track.title
           )}
         </strong>
+        {share && track.shareName && track.shareName !== track.title && (
+          <p className="text-muted-foreground truncate text-xs" title={track.shareName}>
+            {track.shareName}
+          </p>
+        )}
         <p className="text-muted-foreground flex flex-wrap gap-x-3 text-xs">
           <span>{source}</span>
           {releaseFacts(track).map((fact) => (

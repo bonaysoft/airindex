@@ -1,19 +1,24 @@
 import { z } from 'zod'
 import { privateTrackerFetch } from './network'
+import { name, type ShareDetails, summarize } from './share-details'
 
 const origin = 'https://share-kd-njs.yun.139.com'
 const endpoint = `${origin}/yun-share/richlifeApp/devapp/IOutLink/getOutLinkInfoV6`
 const protocolKey = 'PVGDwmcvfs1uV3d1'
 const readable = z.object({ illegalResult: z.literal(1), illegalType: z.literal(1) })
 const id = z.string().trim().min(1)
-const folder = readable.extend({ caID: id })
-const file = readable.extend({ coID: id })
-const expiration = z.string().refine((stamp) => {
-  if (stamp === '') return true
+const folder = readable.extend({ caID: id, caName: z.unknown().optional() })
+const file = readable.extend({ coID: id, coName: z.unknown().optional(), coSize: z.unknown().optional() })
+const expiration = z.string().transform((stamp, ctx) => {
+  if (stamp === '') return undefined
   const date = /^(\d{4})(\d\d)(\d\d)(\d\d)(\d\d)(\d\d)$/.exec(stamp)
-  if (!date) return false
-  const [, year, month, day, hour, minute, second] = date
-  return Date.parse(`${year}-${month}-${day}T${hour}:${minute}:${second}+08:00`) > Date.now()
+  if (date) {
+    const [, year, month, day, hour, minute, second] = date
+    const time = Date.parse(`${year}-${month}-${day}T${hour}:${minute}:${second}+08:00`)
+    if (time > Date.now()) return new Date(time).toISOString()
+  }
+  ctx.addIssue({ code: 'custom', message: 'Invalid or expired share' })
+  return z.NEVER
 })
 const listing = z.object({
   resultCode: z.literal('0'),
@@ -22,14 +27,16 @@ const listing = z.object({
   data: z
     .object({
       expireTime: expiration,
-      nodNum: z.number().positive(),
+      nodNum: z.number().int().positive(),
+      lkName: z.unknown().optional(),
+      nextPageCursor: z.unknown().optional(),
       caLst: z.array(folder).nullish(),
       coLst: z.array(file).nullish(),
     })
     .refine(({ caLst, coLst }) => !!(caLst?.length || coLst?.length)),
 })
 
-export async function mobileListing(code: string, pwd: string, signal: AbortSignal): Promise<boolean> {
+export async function mobileListing(code: string, pwd: string, signal: AbortSignal): Promise<ShareDetails | false> {
   try {
     const request = {
       getOutLinkInfoReq: {
@@ -81,7 +88,15 @@ export async function mobileListing(code: string, pwd: string, signal: AbortSign
       key,
       encrypted.subarray(16),
     )
-    return listing.safeParse(JSON.parse(new TextDecoder().decode(plain))).success
+    const { data } = listing.parse(JSON.parse(new TextDecoder().decode(plain)))
+    const entries = [
+      ...(data.caLst ?? []).map((f) => ({ folder: true, name: f.caName })),
+      ...(data.coLst ?? []).map((f) => ({ folder: false, name: f.coName, size: f.coSize })),
+    ]
+    return summarize(entries, data.nextPageCursor && entries.length === data.nodNum ? undefined : data.nodNum, {
+      shareName: name(data.lkName),
+      expiresAt: data.expireTime,
+    })
   } catch {
     return false
   }
