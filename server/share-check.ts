@@ -1,5 +1,8 @@
 import { z } from 'zod'
 import { privateTrackerFetch } from './network'
+import { mobileListing } from './share-mobile'
+import { pikpakListing } from './share-pikpak'
+import { tianyiListing } from './share-tianyi'
 import type { TelegramResult } from './telegram'
 
 export type Share = Extract<TelegramResult, { delivery: 'cloudshare' }>
@@ -45,11 +48,94 @@ async function listing(share: Share, signal: AbortSignal) {
   const code = share.id.split(':')[1]
   const pwd = share.passcode ?? ''
   switch (share.provider) {
+    case 'mobile':
+      return mobileListing(code, pwd, signal)
+    case 'tianyi':
+      return tianyiListing(code, pwd, signal)
+    case 'pikpak':
+      return pikpakListing(code, pwd, signal)
+    case 'xunlei': {
+      const ref = 'https://pan.xunlei.com/'
+      const client = 'Xqp0kJBXWhwaTpB6'
+      const device = crypto.randomUUID().replaceAll('-', '')
+      const headers = { 'x-client-id': client, 'x-device-id': device, 'x-client-version': '1.0.0' }
+      const session = await request(
+        'https://xluser-ssl.xunlei.com/v1/shield/captcha/init',
+        signal,
+        ref,
+        JSON.stringify({
+          action: 'get:/drive/v1/share',
+          client_id: client,
+          device_id: device,
+          meta: { package_name: 'pan.xunlei.com', client_version: '1.0.0', timestamp: String(Date.now()) },
+        }),
+        headers,
+      )
+      const grant = z
+        .object({ captcha_token: token, url: z.literal('').optional(), error: z.undefined().optional() })
+        .parse(session)
+      const query = new URLSearchParams({ share_id: code, pass_code: pwd, limit: '1', thumbnail_size: 'SIZE_SMALL' })
+      const files = await request('https://api-pan.xunlei.com/drive/v1/share?' + query, signal, ref, undefined, {
+        ...headers,
+        'x-captcha-token': grant.captcha_token,
+      })
+      return z
+        .object({
+          share_status: z.literal('OK'),
+          share_id: z.literal(code).optional(),
+          error_code: ok.optional(),
+          error: z.literal('').optional(),
+          files: entries('id'),
+        })
+        .safeParse(files).success
+    }
+    case 'guangya': {
+      const get = async (action: string, body: object) => {
+        const data = await request(
+          'https://api.guangyapan.com/userres/v1/get_share_' + action,
+          signal,
+          'https://www.guangyapan.com/',
+          JSON.stringify(body),
+        )
+        return z.object({ code: ok.optional(), msg: z.literal('success'), data: z.unknown() }).parse(data).data
+      }
+      const summary = z
+        .object({
+          shareId: z.literal(code),
+          shareStatus: z.literal(1),
+          needCode: z.boolean().optional(),
+          leftTime: z.number().refine((n) => n === -1 || n > 0),
+        })
+        .parse(await get('summary', { shareId: code }))
+      if (summary.needCode && !pwd) return false
+      const { accessToken } = z
+        .object({ accessToken: token })
+        .parse(await get('access_token', { shareId: code, code: pwd }))
+      const files = await get('page_files_list', { accessToken, pageSize: 1, orderBy: 0, sortType: 0 })
+      return z
+        .object({
+          list: z
+            .array(
+              z.object({
+                fileId: id,
+                auditStatus: z
+                  .number()
+                  .refine((n) => n !== 3)
+                  .optional(),
+              }),
+            )
+            .nonempty(),
+        })
+        .safeParse(files).success
+    }
+    case 'uc':
     case 'quark': {
-      const base = 'https://drive-pc.quark.cn/1/clouddrive/share/sharepage/'
-      const ref = 'https://pan.quark.cn/'
+      const uc = share.provider === 'uc'
+      const base = (uc ? 'https://pc-api.uc.cn' : 'https://drive-pc.quark.cn') + '/1/clouddrive/share/sharepage/'
+      const ref = uc ? 'https://drive.uc.cn/' : 'https://pan.quark.cn/'
+      const pr = uc ? 'UCBrowser' : 'ucpro'
       const result = await request(
-        base + 'token?pr=ucpro&fr=pc',
+        base + 'token?pr=' + pr + '&fr=pc',
         signal,
         ref,
         JSON.stringify({ pwd_id: code, passcode: pwd, support_visit_limit_private_share: true }),
@@ -59,7 +145,7 @@ async function listing(share: Share, signal: AbortSignal) {
         pwd_id: code,
         stoken: data.stoken,
         ver: '2',
-        pr: 'ucpro',
+        pr,
         pdir_fid: '0',
         _size: '1',
         _fetch_share: '1',
