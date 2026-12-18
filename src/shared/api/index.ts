@@ -159,6 +159,11 @@ const track = z.union([
     delivery: z.literal('cloudshare'),
     provider: z.string(),
     passcode: z.string().optional(),
+    shareName: z.string().trim().optional(),
+    shareKind: z.enum(['file', 'folder', 'collection']).optional(),
+    files: z.int().nonnegative().optional(),
+    expiresAt: z.iso.datetime().optional(),
+    verifiedAt: z.iso.datetime().optional(),
     url: z.url({ protocol: /^https$/ }),
   }),
 ])

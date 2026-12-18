@@ -287,6 +287,7 @@ export async function index(c: C) {
             title: v.title,
             guid: { '@_isPermaLink': 'false', '#text': v.id },
             link: v.url,
+            size: share ? v.size : undefined,
             category: v.category,
             pubDate: v.published,
             'torznab:attr': [
@@ -296,7 +297,16 @@ export async function index(c: C) {
               attribute('indexer', source),
               attribute('category', String(v.category[0])),
               ...(share
-                ? [attribute('provider', v.provider), ...(v.passcode ? [attribute('passcode', v.passcode)] : [])]
+                ? Object.entries({
+                    provider: v.provider,
+                    passcode: v.passcode,
+                    sharename: v.shareName,
+                    size: v.size,
+                    files: v.files,
+                    sharekind: v.shareKind,
+                    expiresat: v.expiresAt,
+                    verifiedat: v.verifiedAt,
+                  }).flatMap(([key, value]) => (value === undefined ? [] : [attribute(key, String(value))]))
                 : [attribute('magneturl', v.url)]),
             ],
           }

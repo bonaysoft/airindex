@@ -64,3 +64,19 @@ Feature: Search public Telegram channels from NabMux
     And only a readable nonempty file or folder listing qualifies, including for protected shares
     And invalid codes, expired or blocked shares, unknown responses and lookalike domains are excluded
     And the original five providers and magnets keep their existing behavior
+
+  @telegram/metadata
+  Scenario: Report only verified share metadata
+    Given readable cloud shares with full, partial or unavailable metadata
+    When a client searches through Torznab or the console
+    Then results keep their Telegram title, stable identity, link and optional code
+    And the share name, size in bytes, file count, kind and expiry are included when established by the provider
+    And a fresh verification time is included on every search without mutating cached candidates
+    And unknown totals and incomplete page sizes are omitted, including for folders
+    And torrents and magnets are unchanged
+
+  @telegram/xunlei
+  Scenario: Confirm public Xunlei shares
+    When a Telegram post links to a public Xunlei share
+    Then a readable active listing with a file or folder identifier is returned with its metadata
+    And incorrect codes, challenges, expired, blocked or empty shares do not qualify

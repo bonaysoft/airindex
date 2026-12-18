@@ -1,15 +1,17 @@
 import { z } from 'zod'
 import { privateTrackerFetch } from './network'
+import { count, expires, name, type ShareDetails, summarize } from './share-details'
 import { mobileListing } from './share-mobile'
 import { pikpakListing } from './share-pikpak'
 import { tianyiListing } from './share-tianyi'
+import type { ReadXunlei } from './share-xunlei'
 import type { TelegramResult } from './telegram'
 
 export type Share = Extract<TelegramResult, { delivery: 'cloudshare' }>
 const token = z.string().trim().min(1)
 const id = z.union([token, z.number().positive()])
 const ok = z.literal(0)
-const entries = (field: string) => z.array(z.object({ [field]: id })).nonempty()
+const entries = (field: string) => z.array(z.looseObject({ [field]: id })).nonempty()
 const quark = z.object({ status: z.literal(200), code: ok })
 const expiry = z
   .number()
@@ -44,7 +46,7 @@ async function request(
   return response.json()
 }
 
-async function listing(share: Share, signal: AbortSignal) {
+async function listing(share: Share, signal: AbortSignal, readXunlei?: ReadXunlei): Promise<ShareDetails | false> {
   const code = share.id.split(':')[1]
   const pwd = share.passcode ?? ''
   switch (share.provider) {
@@ -55,39 +57,30 @@ async function listing(share: Share, signal: AbortSignal) {
     case 'pikpak':
       return pikpakListing(code, pwd, signal)
     case 'xunlei': {
-      const ref = 'https://pan.xunlei.com/'
-      const client = 'Xqp0kJBXWhwaTpB6'
-      const device = crypto.randomUUID().replaceAll('-', '')
-      const headers = { 'x-client-id': client, 'x-device-id': device, 'x-client-version': '1.0.0' }
-      const session = await request(
-        'https://xluser-ssl.xunlei.com/v1/shield/captcha/init',
-        signal,
-        ref,
-        JSON.stringify({
-          action: 'get:/drive/v1/share',
-          client_id: client,
-          device_id: device,
-          meta: { package_name: 'pan.xunlei.com', client_version: '1.0.0', timestamp: String(Date.now()) },
-        }),
-        headers,
-      )
-      const grant = z
-        .object({ captcha_token: token, url: z.literal('').optional(), error: z.undefined().optional() })
-        .parse(session)
-      const query = new URLSearchParams({ share_id: code, pass_code: pwd, limit: '1', thumbnail_size: 'SIZE_SMALL' })
-      const files = await request('https://api-pan.xunlei.com/drive/v1/share?' + query, signal, ref, undefined, {
-        ...headers,
-        'x-captcha-token': grant.captcha_token,
-      })
-      return z
-        .object({
+      if (!readXunlei) return false
+      const files = await readXunlei(code, pwd, signal)
+      const result = z
+        .looseObject({
           share_status: z.literal('OK'),
           share_id: z.literal(code).optional(),
           error_code: ok.optional(),
           error: z.literal('').optional(),
           files: entries('id'),
         })
-        .safeParse(files).success
+        .parse(files)
+      if (count(result.expiration_left_seconds) === 0 || count(result.file_num) === 0) return false
+      return summarize(
+        result.files.map((f) => ({
+          name: f.name,
+          folder: f.kind === 'drive#folder' ? true : f.kind === 'drive#file' ? false : undefined,
+          size: f.size,
+        })),
+        result.next_page_token ? undefined : result.file_num,
+        {
+          shareName: name(result.title),
+          expiresAt: expires(result.expiration_at),
+        },
+      )
     }
     case 'guangya': {
       const get = async (action: string, body: object) => {
@@ -100,7 +93,7 @@ async function listing(share: Share, signal: AbortSignal) {
         return z.object({ code: ok.optional(), msg: z.literal('success'), data: z.unknown() }).parse(data).data
       }
       const summary = z
-        .object({
+        .looseObject({
           shareId: z.literal(code),
           shareStatus: z.literal(1),
           needCode: z.boolean().optional(),
@@ -112,11 +105,11 @@ async function listing(share: Share, signal: AbortSignal) {
         .object({ accessToken: token })
         .parse(await get('access_token', { shareId: code, code: pwd }))
       const files = await get('page_files_list', { accessToken, pageSize: 1, orderBy: 0, sortType: 0 })
-      return z
-        .object({
+      const root = z
+        .looseObject({
           list: z
             .array(
-              z.object({
+              z.looseObject({
                 fileId: id,
                 auditStatus: z
                   .number()
@@ -126,7 +119,20 @@ async function listing(share: Share, signal: AbortSignal) {
             )
             .nonempty(),
         })
-        .safeParse(files).success
+        .parse(files)
+      return summarize(
+        root.list.map((f) => ({
+          name: f.fileName,
+          folder: f.resType === 2 ? true : f.resType === 1 ? false : undefined,
+          size: f.fileSize,
+        })),
+        root.total,
+        {
+          shareName: name(summary.title),
+          size: count(summary.totalFileSize) || undefined,
+          files: count(summary.totalFileNum) || undefined,
+        },
+      )
     }
     case 'uc':
     case 'quark': {
@@ -140,7 +146,7 @@ async function listing(share: Share, signal: AbortSignal) {
         ref,
         JSON.stringify({ pwd_id: code, passcode: pwd, support_visit_limit_private_share: true }),
       )
-      const { data } = quark.extend({ data: z.object({ stoken: token, expired_at: expiry }) }).parse(result)
+      const { data } = quark.extend({ data: z.looseObject({ stoken: token, expired_at: expiry }) }).parse(result)
       const params = new URLSearchParams({
         pwd_id: code,
         stoken: data.stoken,
@@ -151,17 +157,34 @@ async function listing(share: Share, signal: AbortSignal) {
         _fetch_share: '1',
       })
       const detail = await request(base + 'detail?' + params, signal, ref)
-      return quark
+      const listingPage = quark
         .extend({
+          metadata: z.looseObject({}).optional(),
           data: z.object({
             list: entries('fid'),
             is_expire: z.literal(false).optional(),
             share: z
-              .object({ status: z.literal(1), expired_at: expiry, partial_violation: z.literal(false).optional() })
+              .looseObject({ status: z.literal(1), expired_at: expiry, partial_violation: z.literal(false).optional() })
               .optional(),
           }),
         })
-        .safeParse(detail).success
+        .parse(detail)
+      const info = listingPage.data.share
+      const expiration = info?.expired_at ?? data.expired_at
+      return summarize(
+        listingPage.data.list.map((f) => ({
+          name: f.file_name,
+          folder: typeof f.dir === 'boolean' ? f.dir : undefined,
+          size: f.size,
+        })),
+        listingPage.metadata?._total ?? info?.file_num,
+        {
+          shareName: name(info?.title) ?? name(data.title),
+          size: count(info?.size) || undefined,
+          files: count(info?.file_only_num) || undefined,
+          expiresAt: info?.expired_type === 0 || expiration === 4102416000000 ? undefined : expires(expiration),
+        },
+      )
     }
     case 'aliyundrive': {
       const base = 'https://api.aliyundrive.com'
@@ -180,7 +203,15 @@ async function listing(share: Share, signal: AbortSignal) {
         JSON.stringify({ share_id: code, parent_file_id: 'root', limit: 1 }),
         { 'x-share-token': share_token },
       )
-      return z.object({ items: entries('file_id'), code: z.undefined().optional() }).safeParse(files).success
+      const root = z.looseObject({ items: entries('file_id'), code: z.undefined().optional() }).parse(files)
+      return summarize(
+        root.items.map((f) => ({
+          name: f.name,
+          folder: f.type === 'folder' ? true : f.type === 'file' ? false : undefined,
+          size: f.size,
+        })),
+        root.next_marker === '' ? root.items.length : undefined,
+      )
     }
     case '115': {
       if (!pwd) return false
@@ -192,17 +223,27 @@ async function listing(share: Share, signal: AbortSignal) {
         undefined,
         { 'x-requested-with': 'XMLHttpRequest' },
       )
-      return z
+      const root = z
         .object({
           state: z.literal(true),
           errno: ok.optional(),
-          data: z.object({
+          data: z.looseObject({
             share_state: active,
-            shareinfo: z.object({ share_state: active, forbid_reason: z.literal('').optional() }).optional(),
-            list: z.array(z.union([z.object({ fid: id }), z.object({ cid: id })])).nonempty(),
+            shareinfo: z.looseObject({ share_state: active, forbid_reason: z.literal('').optional() }).optional(),
+            list: z.array(z.union([z.looseObject({ fid: id }), z.looseObject({ cid: id })])).nonempty(),
           }),
         })
-        .safeParse(files).success
+        .parse(files).data
+      const info = root.shareinfo
+      return summarize(
+        root.list.map((f) => ({ name: f.n, size: f.s, folder: !f.fid })),
+        root.count,
+        {
+          shareName: name(info?.share_title),
+          size: count(info?.file_size) || undefined,
+          expiresAt: expires(info?.expire_time),
+        },
+      )
     }
     case 'baidu': {
       if (!code.startsWith('1')) return false
@@ -227,7 +268,16 @@ async function listing(share: Share, signal: AbortSignal) {
         undefined,
         headers,
       )
-      return z.object({ errno: ok, list: entries('fs_id') }).safeParse(files).success
+      const root = z.looseObject({ errno: ok, list: entries('fs_id') }).parse(files)
+      return summarize(
+        root.list.map((f) => ({
+          name: f.server_filename,
+          folder: count(f.isdir) === 1 ? true : count(f.isdir) === 0 ? false : undefined,
+          size: f.size,
+        })),
+        root.cur_total,
+        { shareName: name(root.title) },
+      )
     }
     case '123pan': {
       const params = new URLSearchParams({
@@ -241,25 +291,46 @@ async function listing(share: Share, signal: AbortSignal) {
         orderDirection: 'desc',
       })
       const files = await request('https://www.123865.com/api/share/get?' + params, signal, share.url)
-      return z
+      const root = z
         .object({
           code: ok,
-          data: z.object({
+          data: z.looseObject({
             Expired: z.literal(false),
             IsPaidPreview: z.literal(false).optional(),
             InfoList: entries('FileId'),
           }),
         })
-        .safeParse(files).success
+        .parse(files).data
+      const complete =
+        (root.Next === '' && count(root.Len) === root.InfoList.length) || root.Next === -1 || root.Next === '-1'
+      const first = root.InfoList[0]
+      return summarize(
+        root.InfoList.map((f) => ({
+          name: f.FileName,
+          folder: f.Type === 1 ? true : f.Type === 0 ? false : undefined,
+          size: f.Size,
+        })),
+        complete ? root.InfoList.length : undefined,
+        {
+          size: complete && root.InfoList.length === 1 && first.Type === 1 ? count(first.Size) || undefined : undefined,
+        },
+      )
     }
     default:
       return false
   }
 }
 
-export async function confirmed(share: Share, timeout = 6000) {
+export async function confirmed(
+  share: Share,
+  timeout = 6000,
+  readXunlei?: ReadXunlei,
+): Promise<false | (ShareDetails & { verifiedAt: string })> {
   try {
-    return await listing(share, AbortSignal.timeout(timeout))
+    const details = await listing(share, AbortSignal.timeout(timeout), readXunlei)
+    const now = Date.now()
+    if (!details || (details.expiresAt && Date.parse(details.expiresAt) <= now)) return false
+    return { ...details, verifiedAt: new Date(now).toISOString() }
   } catch {
     return false
   }

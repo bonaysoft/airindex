@@ -27,7 +27,7 @@ test('[spec: telegram/drives] Tianyi verifies the copied access code and reads t
     { ...shared, needAccessCode: 1, accessCode: 'abc1' },
     { res_code: 0, expireTime: 0, fileListAO: { count: 1, folderList: [{ id: '456' }] } },
   )
-  expect(await tianyiListing('example', 'abc1', signal)).toBe(true)
+  expect(await tianyiListing('example', 'abc1', signal)).toEqual({ shareKind: 'folder' })
   const [info, list] = fetch.mock.calls.map(([url]) => new URL(url))
   expect(info.origin).toBe('https://cloud.189.cn')
   expect(info.searchParams.get('shareCode')).toBe('example（访问码：abc1）')
@@ -59,7 +59,7 @@ test('[spec: telegram/drives] Tianyi rejects missing and invalid codes, expired 
 test('[spec: telegram/drives] Tianyi requires a nonempty, current listing with a real file id', async () => {
   const listing = { res_code: 0, expireTime: 0, fileListAO: { count: 1, fileList: [{ id: '123' }] } }
   responses(shared, listing)
-  expect(await tianyiListing('example', '', signal)).toBe(true)
+  expect(await tianyiListing('example', '', signal)).toEqual({ shareKind: 'folder', files: 1 })
   for (const change of [
     { fileListAO: { count: 1, fileList: [] } },
     { fileListAO: { count: 1, fileList: [{ id: '0' }] } },
@@ -70,4 +70,32 @@ test('[spec: telegram/drives] Tianyi requires a nonempty, current listing with a
     responses(shared, { ...listing, ...change })
     expect(await tianyiListing('example', '', signal)).toBe(false)
   }
+})
+
+test('[spec: telegram/metadata] Tianyi reports the public name and expiration, never a directory placeholder size', async () => {
+  const expireTime = Date.parse('2099-01-01T00:00:00Z')
+  const info = { ...shared, expireTime, fileName: 'Series', fileSize: 0 }
+  const listing = { res_code: 0, expireTime, fileListAO: { count: 1, folderList: [{ id: '123', fileListSize: 0 }] } }
+  responses(info, listing)
+  expect(await tianyiListing('example', '', signal)).toEqual({
+    shareName: 'Series',
+    shareKind: 'folder',
+    expiresAt: '2099-01-01T00:00:00.000Z',
+  })
+  responses(info, { ...listing, fileListAO: { count: 20, fileList: [{ id: '123', size: 20 }] } })
+  expect(await tianyiListing('example', '', signal)).toEqual({
+    shareName: 'Series',
+    shareKind: 'folder',
+    expiresAt: '2099-01-01T00:00:00.000Z',
+  })
+  responses(
+    { ...shared, isFolder: false, fileName: 'Movie.mp4', fileSize: 5678 },
+    { ...listing, expireTime: 0, fileListAO: { count: 1, fileList: [{ id: shared.fileId, size: 5678 }] } },
+  )
+  expect(await tianyiListing('example', '', signal)).toEqual({
+    shareName: 'Movie.mp4',
+    shareKind: 'file',
+    size: 5678,
+    files: 1,
+  })
 })

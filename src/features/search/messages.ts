@@ -13,6 +13,10 @@ export const messages = defineMessages(
     doubleUpload: 'Double upload',
     confirmFirst: 'Confirm to download',
     openShare: 'Open share',
+    shareKinds: { file: 'File', folder: 'Folder', collection: 'Collection' },
+    files: (n: number) => (n === 1 ? '1 file' : `${n} files`),
+    verifiedAt: (date: string) => `Verified ${date}`,
+    expiresAt: (date: string) => `Expires ${date}`,
     providers: {
       tianyi: 'Tianyi Cloud',
       mobile: 'China Mobile Cloud',
@@ -56,6 +60,10 @@ export const messages = defineMessages(
     doubleUpload: '双倍上传',
     confirmFirst: '确认后取种',
     openShare: '打开分享',
+    shareKinds: { file: '文件', folder: '文件夹', collection: '合集' },
+    files: (n) => `${n} 个文件`,
+    verifiedAt: (date) => `验证于 ${date}`,
+    expiresAt: (date) => `到期于 ${date}`,
     providers: {
       tianyi: '天翼云盘',
       mobile: '移动云盘',

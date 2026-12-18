@@ -2,6 +2,7 @@ import { load } from 'cheerio'
 import { HTTPException } from 'hono/http-exception'
 import { magnet } from './cardigann/transport'
 import { privateTrackerFetch } from './network'
+import type { ShareDetails } from './share-details'
 
 export function telegram(platform: string) {
   return /^telegram:[a-z][a-z0-9_]{4,31}$/.test(platform)
@@ -30,7 +31,7 @@ const hosts = new Map([
   ['123912.com', '123pan'],
 ])
 type Resource = { id: string; url: string } & (
-  | { delivery: 'cloudshare'; provider: string; passcode?: string }
+  | (ShareDetails & { delivery: 'cloudshare'; provider: string; passcode?: string; verifiedAt?: string })
   | { delivery: 'magnet' }
 )
 export type TelegramResult = Resource & { title: string; published?: string; category: number[] }
