@@ -97,7 +97,7 @@ The suggestions come from [PanSou's default configuration](https://github.com/fi
 
 NabMux searches the public web results page for each channel. It rechecks share access on every search, including cached posts. A provider must return a nonempty root listing with a file or folder identifier. Expired links, missing or rejected codes, challenges, timeouts and unverified candidates are omitted. A busy provider or a slow network can reduce coverage. A readable folder does not guarantee that a specific file is present or that your account can save it.
 
-PikPak needs a file listing in the public share page. For Xunlei, the Worker opens the public share page in Cloudflare Browser Run and checks its directory response. This consumes browser time and can incur charges. Each search opens at most one browser per matching exit and checks up to two pages at once within an 18-second verification budget. Without the BROWSER binding, available quota or guest access, NabMux skips Xunlei results. Interactive challenges are skipped.
+PikPak needs a file listing in the public share page. Xunlei uses two HTTP requests through the channel’s configured exit to obtain a guest token and read the share directory. An interactive challenge stops verification. All providers share a 12-second verification budget per search after channel retrieval.
 
 The item title and publication date come from Telegram. Share attributes include `verifiedat` and, when available, `sharename`, `sharekind` (file, folder or collection), `size` in bytes, `files` and `expiresat`. Times use ISO 8601 UTC. The size also appears in the RSS `size` element. Unknown values are omitted. A folder can have a name without a known total size or file count.
 
@@ -200,3 +200,33 @@ Run `pnpm verify` before submitting changes. Run `pnpm contract` after a Torznab
 ## License and credits
 
 NabMux is licensed under [GPL-3.0-only](LICENSE). It includes code from `saas-web-starter` and music adapters from [AirTrove](https://github.com/bonaysoft/airtrove). Thanks to [Jackett](https://github.com/Jackett/Jackett) and [Prowlarr](https://github.com/Prowlarr/Indexers) for maintaining the tracker definitions.
+
+### PanSou
+
+The Xunlei guest request in `server/share-xunlei.ts` adapts [PanSou’s share checker](https://github.com/fish2018/pansou/blob/221665fb2c9279f22af4684ea2d8c0c331eac1cc/service/check_service.go).
+
+<details>
+<summary>MIT License</summary>
+
+
+Copyright (c) 2025 fish2018
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+</details>

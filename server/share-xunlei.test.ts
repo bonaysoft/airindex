@@ -1,47 +1,66 @@
-import { type HTTPResponse, launch } from '@cloudflare/puppeteer'
-import { expect, test, vi } from 'vitest'
+import { afterEach, expect, test, vi } from 'vitest'
 import type { C } from './auth'
-import { xunleiSessions } from './share-xunlei'
+import { withExit } from './network'
+import { confirmed } from './share-check'
 
-vi.mock('@cloudflare/puppeteer', () => ({ launch: vi.fn() }))
+afterEach(() => vi.unstubAllGlobals())
 
-test('[spec: telegram/xunlei] isolate pages, match the listing and release the browser', async () => {
-  const close = vi.fn(),
-    release = vi.fn(),
-    goto = vi.fn()
-  const page = {
-    setRequestInterception: vi.fn(),
-    on: vi.fn(),
-    goto,
-    waitForResponse: async (match: (response: HTTPResponse) => boolean) => {
-      const response = (host: string, id: string) =>
-        ({
-          url: () => 'https://' + host + '/drive/v1/share?share_id=' + id,
-          request: () => ({ method: () => 'GET' }),
-        }) as HTTPResponse
-      expect(match(response('example.com', 'abc'))).toBe(false)
-      expect(match(response('api-pan.xunlei.com', 'other'))).toBe(false)
-      expect(match(response('api-pan.xunlei.com', 'abc'))).toBe(true)
-      return { ok: () => true, json: async () => ({ share_id: 'abc' }) }
-    },
+const share = {
+  id: 'xunlei:abc123',
+  provider: 'xunlei',
+  title: 'Test',
+  url: 'https://pan.xunlei.com/s/abc123',
+  delivery: 'cloudshare' as const,
+  category: [2000],
+}
+test('[spec: telegram/xunlei] stop at an interactive challenge, an error or an empty grant', async () => {
+  for (const json of [
+    { url: 'https://example.com/', captcha_token: 'challenge' },
+    { error: 'captcha_invalid', captcha_token: 'old' },
+    { captcha_token: '' },
+    {},
+  ]) {
+    const send = vi.fn().mockResolvedValueOnce(Response.json(json))
+    vi.stubGlobal('fetch', send)
+    expect(await confirmed(share)).toBe(false)
+    expect(send).toHaveBeenCalledTimes(1)
   }
-  const createBrowserContext = vi.fn(async () => ({ newPage: async () => page, close }))
-  vi.mocked(launch).mockResolvedValue({ createBrowserContext, close: release } as unknown as Awaited<
-    ReturnType<typeof launch>
-  >)
-  const sessions = xunleiSessions({ env: { BROWSER: {} } } as C)
-  const signal = new AbortController().signal
-  await expect(sessions.reader('missing')('abc', '', signal)).rejects.toThrow('Missing exit')
-  const read = sessions.reader('direct')
-  expect(await read('../abc', '', signal)).toBeNull()
-  expect(launch).not.toHaveBeenCalled()
-  expect(await read('abc', 'a&b', signal)).toEqual({ share_id: 'abc' })
-  expect(goto.mock.calls[0][0]).toBe('https://pan.xunlei.com/s/abc?pwd=a%26b')
-  goto.mockRejectedValueOnce(Error('timeout'))
-  await expect(read('abc', '', signal)).rejects.toThrow('timeout')
-  await sessions.close()
-  expect(launch).toHaveBeenCalledTimes(1)
-  expect(createBrowserContext).toHaveBeenCalledTimes(2)
-  expect(close).toHaveBeenCalledTimes(2)
-  expect(release).toHaveBeenCalledTimes(1)
+})
+test('[spec: telegram/xunlei] send both guest requests through the assigned exit without a browser', async () => {
+  const direct = vi.fn()
+  vi.stubGlobal('fetch', direct)
+  const send = vi
+    .fn()
+    .mockResolvedValueOnce(Response.json({ captcha_token: 'valid' }))
+    .mockResolvedValueOnce(
+      Response.json({ share_status: 'OK', files: [{ id: '1', kind: 'drive#folder', name: 'Folder' }], file_num: 1 }),
+    )
+  const c = { env: { EXIT_HOME: { fetch: send } } } as unknown as C
+  expect(await withExit(c, 'home', () => confirmed(share))).toMatchObject({ shareKind: 'folder', shareName: 'Folder' })
+  expect(send).toHaveBeenCalledTimes(2)
+  expect(direct).not.toHaveBeenCalled()
+})
+
+test('[spec: telegram/xunlei] reject redirects and HTTP failures even with a readable payload', async () => {
+  const send = vi.fn()
+  vi.stubGlobal('fetch', send)
+  send.mockResolvedValueOnce(Response.json({ captcha_token: 'old' }, { status: 403 }))
+  expect(await confirmed(share)).toBe(false)
+  expect(send).toHaveBeenCalledTimes(1)
+  send
+    .mockResolvedValueOnce(Response.json({ captcha_token: 'new' }))
+    .mockResolvedValueOnce(
+      Response.json(
+        { share_status: 'OK', files: [{ id: '1' }] },
+        { status: 302, headers: { location: 'https://example.org' } },
+      ),
+    )
+  expect(await confirmed(share)).toBe(false)
+  expect(send).toHaveBeenCalledTimes(3)
+  const [[, first], [, init], [, listing]] = send.mock.calls
+  expect(init.headers['x-device-id']).not.toBe(first.headers['x-device-id'])
+  expect(listing.headers['x-device-id']).toBe(init.headers['x-device-id'])
+  expect(listing.headers['x-client-id']).toBe(init.headers['x-client-id'])
+  expect(init).toMatchObject({ redirect: 'manual', credentials: 'omit' })
+  expect(listing).toMatchObject({ redirect: 'manual', credentials: 'omit' })
 })

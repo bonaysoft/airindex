@@ -4,7 +4,7 @@ import { count, expires, name, type ShareDetails, summarize } from './share-deta
 import { mobileListing } from './share-mobile'
 import { pikpakListing } from './share-pikpak'
 import { tianyiListing } from './share-tianyi'
-import type { ReadXunlei } from './share-xunlei'
+import { xunleiListing } from './share-xunlei'
 import type { TelegramResult } from './telegram'
 
 export type Share = Extract<TelegramResult, { delivery: 'cloudshare' }>
@@ -46,7 +46,7 @@ async function request(
   return response.json()
 }
 
-async function listing(share: Share, signal: AbortSignal, readXunlei?: ReadXunlei): Promise<ShareDetails | false> {
+async function listing(share: Share, signal: AbortSignal): Promise<ShareDetails | false> {
   const code = share.id.split(':')[1]
   const pwd = share.passcode ?? ''
   switch (share.provider) {
@@ -57,8 +57,7 @@ async function listing(share: Share, signal: AbortSignal, readXunlei?: ReadXunle
     case 'pikpak':
       return pikpakListing(code, pwd, signal)
     case 'xunlei': {
-      if (!readXunlei) return false
-      const files = await readXunlei(code, pwd, signal)
+      const files = await xunleiListing(code, pwd, signal)
       const result = z
         .looseObject({
           share_status: z.literal('OK'),
@@ -324,10 +323,9 @@ async function listing(share: Share, signal: AbortSignal, readXunlei?: ReadXunle
 export async function confirmed(
   share: Share,
   timeout = 6000,
-  readXunlei?: ReadXunlei,
 ): Promise<false | (ShareDetails & { verifiedAt: string })> {
   try {
-    const details = await listing(share, AbortSignal.timeout(timeout), readXunlei)
+    const details = await listing(share, AbortSignal.timeout(timeout))
     const now = Date.now()
     if (!details || (details.expiresAt && Date.parse(details.expiresAt) <= now)) return false
     return { ...details, verifiedAt: new Date(now).toISOString() }

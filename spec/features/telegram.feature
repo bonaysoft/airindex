@@ -79,4 +79,5 @@ Feature: Search public Telegram channels from NabMux
   Scenario: Confirm public Xunlei shares
     When a Telegram post links to a public Xunlei share
     Then a readable active listing with a file or folder identifier is returned with its metadata
+    And verification uses HTTP through the configured exit without a browser
     And incorrect codes, challenges, expired, blocked or empty shares do not qualify
