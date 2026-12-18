@@ -2,7 +2,7 @@
 
 # NabMux
 
-### One Torznab endpoint for music platforms and BitTorrent trackers.
+### One Torznab endpoint for music platforms, BitTorrent trackers and Telegram channels.
 
 Connect each source once. Search it from Lidarr, Sonarr, Radarr, or Prowlarr.<br>
 Run your own indexer on Cloudflare Workers with a GitHub fork.
@@ -22,6 +22,7 @@ If you use several media apps, adding a new tracker or renewing a session can me
 | Source | What clients receive |
 | --- | --- |
 | Music platforms including NetEase Cloud Music, QQ Music, and Kuwo | Full recordings at the qualities your account can access. See the [provider checks](spec/delivery.md#music-source-checks). |
+| Public Telegram channels | Magnet links and, for opted-in clients, cloud share pages and access codes. |
 | Public trackers | Torrent files or magnet links from built-in tracker definitions and adapters. |
 | Private and semi-private trackers | Short-lived download links and traffic multipliers when supplied by the tracker. |
 
@@ -87,6 +88,14 @@ On GitHub, select **Sync fork → Update branch**. Workers Builds redeploys `mai
 | Prowlarr | Your Worker origin | `/api` | All |
 
 Use only accounts and content you have permission to access. Treat private torrent files as credentials. They can contain personal tracker passkeys.
+
+## Public Telegram channels
+
+In **Indexers → Add indexer → Telegram**, enter a public channel username and a title from a post with a supported link. Test and save each channel separately. No Telegram session or external search service is required. Searches use the public web results page for each channel. Only titles on that page are considered. A channel can omit, remove or republish a post.
+
+In **Clients**, create a dedicated key and select **Cloud shares** only for applications that understand share pages. Existing keys and default new keys allow torrents and HTTP audio. To change a client's selection, issue a new key and revoke its previous one.
+
+Use the same Torznab address and search modes. For a share, read `link`, `guid` and the Torznab attributes `protocol=cloudshare`, `provider` (quark, 115, aliyundrive, baidu or 123pan) and optional `passcode`. These attributes extend the feed. There is no torrent enclosure. Keep access codes out of logs. A result does not guarantee the link is still usable. The client checks the files and handles any transfer. Magnets carry `protocol=torrent` and `magneturl`. Use the GUID to merge repeated results across batches.
 
 ## Torznab API
 

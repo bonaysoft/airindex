@@ -12,7 +12,7 @@ export type Env = {
     OIDC_ISSUER?: string
     OIDC_CLIENT_ID?: string
   }
-  Variables: { name: string; requestId: string }
+  Variables: { protocols: string[]; name: string; requestId: string }
 }
 export type C = Context<Env>
 const bytes = new TextEncoder()
@@ -54,13 +54,16 @@ export async function open<T>(c: C, scope: string, value: string): Promise<T> {
 }
 export async function client(c: C) {
   const token = c.req.header('Authorization')?.match(/^Bearer (.+)$/)?.[1] || c.req.query('apikey')
-  if (
-    !token ||
-    !(await c.env.DB.prepare('SELECT id FROM client_keys WHERE digest=?')
-      .bind(await digest(token))
-      .first())
-  )
-    throw new HTTPException(401)
+  if (!token) throw new HTTPException(401)
+  const row = await c.env.DB.prepare('SELECT protocols FROM client_keys WHERE digest=? AND deleted_at IS NULL')
+    .bind(await digest(token))
+    .first<{ protocols: string }>()
+  if (!row) throw new HTTPException(401)
+  c.set('protocols', row.protocols.split(','))
+}
+export const protocols = ['torrent', 'http', 'cloudshare'] as const
+export function allows(c: C, protocol: (typeof protocols)[number]) {
+  return c.get('protocols')?.includes(protocol) ?? c.req.path.startsWith('/admin/')
 }
 const cookie = { httpOnly: true, secure: true, path: '/', sameSite: 'Lax' as const }
 const session = '__Host-index'

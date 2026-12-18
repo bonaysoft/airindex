@@ -63,6 +63,7 @@ beforeEach(async () => {
     '0003_indexers',
     '0004_indexer_approvals',
     '0006_drop_indexer_names',
+    '0008_client_protocols',
   ])
     db.exec(readFileSync(`migrations/${name}.sql`, 'utf8'))
   env = {

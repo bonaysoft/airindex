@@ -1,5 +1,5 @@
 import { useMutation, useQuery } from '@tanstack/react-query'
-import { AudioLines, Download, LoaderCircle, Magnet, Search as SearchIcon } from 'lucide-react'
+import { AudioLines, Cloud, Download, LoaderCircle, Magnet, Search as SearchIcon } from 'lucide-react'
 import { useState } from 'react'
 import { type Quality, quality, resolveTrack, type Source, searchQuery, sourcesQuery, type Track } from '@/shared/api'
 import { formatDate, formatNumber, list } from '@/shared/i18n'
@@ -27,6 +27,8 @@ export function releaseFacts(track: Track) {
     track.leechers !== undefined && t.leechers(track.leechers),
     down === 0 && t.free,
     up === 2 && t.doubleUpload,
+    track.delivery === 'cloudshare' && (t.providers[track.provider] ?? track.provider),
+    track.delivery === 'cloudshare' && track.passcode && t.passcode(track.passcode),
     track.resolution,
     track.published && formatDate(track.published),
   ].filter((fact): fact is string => !!fact)
@@ -34,9 +36,11 @@ export function releaseFacts(track: Track) {
 
 function Release({ track, source }: { track: Track; source: string }) {
   const t = messages()
+  const share = track.delivery === 'cloudshare'
+  const Icon = share ? Cloud : Magnet
   return (
     <li className="flex items-center gap-3 px-4 py-3">
-      <Magnet className="text-muted-foreground size-4 shrink-0" aria-hidden />
+      <Icon className="text-muted-foreground size-4 shrink-0" aria-hidden />
       <div className="min-w-0 flex-1">
         <strong className="block truncate font-medium">
           {track.details ? (
@@ -60,8 +64,14 @@ function Release({ track, source }: { track: Track; source: string }) {
           size="sm"
           nativeButton={false}
           render={
-            <a href={track.url}>
-              {track.requiresAction ? t.confirmFirst : track.delivery === 'magnet' ? t.magnet : t.torrent}
+            <a href={track.url} target={share ? '_blank' : undefined} rel="noreferrer">
+              {share
+                ? t.openShare
+                : track.requiresAction
+                  ? t.confirmFirst
+                  : track.delivery === 'magnet'
+                    ? t.magnet
+                    : t.torrent}
             </a>
           }
         />
@@ -200,8 +210,7 @@ export function SearchPage({
   const { data, error, refetch } = useQuery(sourcesQuery)
   const searchable = data?.sources.filter((s) => s.search) ?? []
   const scoped = searchable.filter((s) => !filter || s.id === filter)
-  const music = scoped.filter((s) => !s.platform.startsWith('bt:'))
-  const offered = quality.options.filter((v) => music.some((s) => s.qualities.includes(v)))
+  const offered = quality.options.filter((v) => scoped.some((s) => s.qualities.includes(v)))
   function changeQuality(value: string) {
     const next = quality.parse(value)
     replaceParam('quality', next)

@@ -1,9 +1,9 @@
 import { type Category, category } from '../../../shared/catalog'
 import type { Kind } from './model'
 
-export const kinds = ['', 'music', 'public', 'private'] as const
+export const kinds = ['', 'music', 'public', 'private', 'telegram'] as const
 export type KindFilter = (typeof kinds)[number]
-const addKinds = ['public', 'private', 'music'] as const
+const addKinds = ['public', 'private', 'music', 'telegram'] as const
 export type AddState = { kind: Kind; category: Category | ''; query: string }
 export type IndexersState = { kind: KindFilter; q: string; open: string | null; add: AddState | null }
 

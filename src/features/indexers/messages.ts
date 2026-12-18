@@ -7,7 +7,7 @@ type Route = 'http' | 'local' | 'i2p'
 
 export const messages = defineMessages(
   {
-    kinds: { music: 'Music', public: 'Public', private: 'Private' },
+    kinds: { telegram: 'Telegram', music: 'Music', public: 'Public', private: 'Private' },
     all: 'All',
     back: 'Back',
     cancel: 'Cancel',
@@ -84,10 +84,11 @@ export const messages = defineMessages(
     choices: { changed: 'The site changed. Refresh and try again.', failed: 'Could not enable' },
     list: {
       title: 'Indexers',
-      description: 'Music platforms and BT sites live here. Clients search every enabled indexer through one address.',
+      description: 'Search music platforms, BT sites and public Telegram channels through one address.',
       add: 'Add indexer',
       empty: 'No indexers yet',
-      emptyHint: 'Add a music platform or BT site, or let browser sync add the sites you are signed in to.',
+      emptyHint:
+        'Add a music platform, BT site or Telegram channel, or let browser sync add the sites you are signed in to.',
       filterKind: 'Filter by type',
       filterName: 'Filter by name',
       filterPlaceholder: 'Filter by name…',
@@ -101,12 +102,12 @@ export const messages = defineMessages(
     },
     add: {
       title: 'Add indexer',
-      description:
-        'Pick a type, find a site or platform and connect it. Once enabled, clients can search it over Torznab.',
+      description: 'Choose a source and enable it for Torznab searches.',
       types: 'Indexer types',
       tabs: {
         public: { label: 'Public BT', hint: 'No sign-in, pick several' },
         private: { label: 'Private PT', hint: 'Account or credentials' },
+        telegram: { label: 'Telegram', hint: 'Public channels' },
         music: { label: 'Music', hint: 'Platforms and accounts' },
       },
       searchMusic: 'Search music platforms or accounts',
@@ -199,6 +200,9 @@ export const messages = defineMessages(
       tunnelHint: 'After you choose a tunnel, the test and every later request reach this site through it.',
       credentials: 'Sign-in credentials',
       testQuery: 'Test query',
+      channel: 'Public channel username',
+      channelHint: 'Start with a letter and use 5–32 letters, numbers or underscores.',
+      channelQueryHint: 'Try a title from a post with a cloud share or magnet link. Save after a successful search.',
       testQueryHint: 'Enter something this site is sure to have. It can be saved only after the search finds results.',
       action: (action: Action) =>
         `Every download needs ${{ thanks: 'a thank-you', comment: 'a comment', login: 'a fresh sign-in' }[action]} confirmed first, so clients cannot download on their own.`,
@@ -240,7 +244,7 @@ export const messages = defineMessages(
     },
   },
   {
-    kinds: { music: '音乐', public: '公开站', private: '私有站' },
+    kinds: { telegram: 'Telegram', music: '音乐', public: '公开站', private: '私有站' },
     all: '全部',
     back: '返回',
     cancel: '取消',
@@ -308,10 +312,10 @@ export const messages = defineMessages(
     choices: { changed: '站点状态已改变，请刷新。', failed: '启用失败' },
     list: {
       title: '索引器',
-      description: '音乐平台和 BT 站点都在这里，客户端通过同一个地址搜索所有启用的索引器。',
+      description: '通过同一个地址搜索音乐平台、BT 站点和 Telegram 公开频道。',
       add: '添加索引器',
       empty: '还没有索引器',
-      emptyHint: '添加音乐平台或 BT 站点，或者用浏览器同步自动添加已登录的站点。',
+      emptyHint: '添加音乐平台、BT 站点或 Telegram 频道，或者用浏览器同步自动添加已登录的站点。',
       filterKind: '按类型筛选',
       filterName: '按名称筛选',
       filterPlaceholder: '按名称筛选…',
@@ -325,11 +329,12 @@ export const messages = defineMessages(
     },
     add: {
       title: '添加索引器',
-      description: '选择类型，找到站点或平台后接入。启用后客户端即可通过 Torznab 搜索。',
+      description: '选择并启用来源，客户端即可通过 Torznab 搜索。',
       types: '索引器类型',
       tabs: {
         public: { label: '公开 BT', hint: '免登录，可多选' },
         private: { label: '私有 PT', hint: '需要账号或凭据' },
+        telegram: { label: 'Telegram', hint: '公开频道' },
         music: { label: '音乐', hint: '平台与账号' },
       },
       searchMusic: '搜索音乐平台或账号',
@@ -419,6 +424,9 @@ export const messages = defineMessages(
       tunnelHint: '选择隧道后，测试和后续请求都会通过它访问这个站点。',
       credentials: '登录凭据',
       testQuery: '测试关键词',
+      channel: '公开频道用户名',
+      channelHint: '以英文字母开头，填写 5 至 32 位英文字母、数字或下划线。',
+      channelQueryHint: '输入频道里分享过的片名，搜到网盘分享或磁力链接后即可保存。',
       testQueryHint: '填一个这个站点一定能搜到的名称，搜到结果才能保存。',
       action: (action) =>
         `每次取种需要先确认${{ thanks: '致谢', comment: '评论', login: '重新登录' }[action]}，客户端无法自动取种。`,

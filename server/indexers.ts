@@ -12,6 +12,7 @@ import { localeOf, Problem } from './i18n'
 import { adapters, nativeAccount } from './native'
 import { checkExit, exitInput, tunnelExits, withExit } from './network'
 import type { ConnectedMusicAccount } from './providers'
+import { searchChannel, telegram } from './telegram'
 export function assertTrackerExit(c: C, platform: string, exit: string) {
   if (!platform.startsWith('bt:')) return
   const rule = lookupSite(platform)
@@ -69,17 +70,20 @@ export async function trackerConnection(platform: string, input: unknown): Promi
   }
 }
 export function browserSync(platform: string) {
+  if (telegram(platform)) return false
   if (!platform.startsWith('bt:')) return !!music(platform).platform.browser
   const rule = lookupSite(platform)
   return !!rule && browserSignIn(rule)
 }
 export function platformName(platform: string, locale: Locale = 'en') {
+  if (telegram(platform)) return 'Telegram @' + platform.slice(9)
   if (!platform.startsWith('bt:')) return nameIn(music(platform).name, locale)
   return lookupSite(platform)?.name ?? platform
 }
 export async function view(c: C, row: Row) {
   const profile = (await connection(c, row))?.profile
-  const definition = row.platform.startsWith('bt:') ? undefined : music(row.platform)
+  const channel = telegram(row.platform)
+  const definition = channel || row.platform.startsWith('bt:') ? undefined : music(row.platform)
   const tracker = definition ? undefined : lookupSite(row.platform)
   const method = tracker?.login?.method
   const synced = browserSync(row.platform)
@@ -100,7 +104,7 @@ export async function view(c: C, row: Row) {
     auth: method,
     probeOnConnect: tracker?.login && !tracker.login.test ? true : undefined,
     account: tracker ? undefined : profile?.displayName,
-    search: row.status === 'enabled' && !!(definition || tracker) && (!method || !!profile),
+    search: row.status === 'enabled' && !!(channel || definition || tracker) && (!method || !!profile),
     browserSync: synced,
     signIn: synced ? (definition?.platform.browser?.signIn ?? tracker?.base) : undefined,
     directMedia: definition?.platform.directMediaHost ? true : undefined,
@@ -128,6 +132,18 @@ export async function testIndexer(c: C) {
   const input = z.union([z.object({ id: z.string(), probe: probeInput }).strict(), draft]).parse(await c.req.json())
   if ('id' in input) {
     const row = await instance(c, input.id)
+    if (telegram(row.platform)) {
+      return withExit(
+        c,
+        row.exit_name,
+        async () => {
+          if (!(await searchChannel(row.platform, input.probe)).length) throw new HTTPException(502)
+          if ((await instance(c, row.id)).revision !== row.revision) throw new HTTPException(410)
+          return { id: row.id, exit: row.exit_name }
+        },
+        row.revision,
+      )
+    }
     if (row.platform.startsWith('bt:')) {
       assertTrackerExit(c, row.platform, row.exit_name)
       return withExit(
@@ -166,6 +182,14 @@ export async function testIndexer(c: C) {
     )
   }
   const { platform, exit, account, probe } = input
+  if (platform.startsWith('telegram:')) {
+    if (account !== undefined) throw new HTTPException(400)
+    const results = await withExit(c, exit, () => searchChannel(platform, probe))
+    if (!results.length) throw new HTTPException(502)
+    return {
+      token: await seal(c, 'tested', { id: uuid7(), platform, exit, credentials: null, exp: Date.now() + 600000 }),
+    }
+  }
   if (browserSync(platform)) throw new HTTPException(400)
   if (platform.startsWith('bt:')) {
     assertTrackerExit(c, platform, exit)
@@ -229,7 +253,7 @@ export async function insertIndexer(
   { id, platform, exit, credentials }: Omit<Tested, 'exp'>,
   sync: string | null = null,
 ) {
-  const singleton = !platform.startsWith('bt:') && !music(platform).importable ? platform : null
+  const singleton = telegram(platform) || (!platform.startsWith('bt:') && !music(platform).importable) ? platform : null
   const now = Date.now()
   return c.env.DB.prepare(
     `INSERT INTO indexers(id,platform,status,exit_name,revision,generation,credentials_encrypted,cookie_sync_id,created_at,updated_at)

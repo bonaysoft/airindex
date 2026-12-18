@@ -1,5 +1,5 @@
 import { afterEach, expect, test, vi } from 'vitest'
-import { createSync, resolveTrack } from './index'
+import { createSync, issueKey, resolveTrack } from './index'
 
 afterEach(() => {
   vi.unstubAllGlobals()
@@ -49,4 +49,10 @@ test('[spec: cookiecloud/privacy] read the one-time sync key from its creation r
   const network = mock(Response.json(key, { status: 201 }))
   expect(await createSync('home')).toEqual(key)
   expect(JSON.parse(String(network.mock.calls[0][1].body))).toEqual({ exit: 'home' })
+})
+
+test('[spec: telegram/clients] send only the selected delivery protocols', async () => {
+  const network = mock(Response.json({ key: 'once' }))
+  expect(await issueKey(['cloudshare'])).toEqual({ key: 'once' })
+  expect(JSON.parse(String(network.mock.calls[0][1].body))).toEqual({ protocols: ['cloudshare'] })
 })

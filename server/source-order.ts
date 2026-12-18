@@ -14,6 +14,7 @@ function family(code: number) {
 }
 
 function priority(platform: string, cat: number[]) {
+  if (platform.startsWith('telegram:')) return 3
   if (!platform.startsWith('bt:')) return 0
   const rule = site(platform)
   if (!rule.login) return 3

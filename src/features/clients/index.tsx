@@ -1,7 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { KeyRound, Plus } from 'lucide-react'
 import { useState } from 'react'
-import { issueKey, keysQuery, removeKey } from '@/shared/api'
+import { issueKey, keysQuery, type Protocol, protocol, removeKey } from '@/shared/api'
 import { formatDateTime } from '@/shared/i18n'
 import { Button } from '@/shared/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/shared/ui/card'
@@ -12,6 +12,8 @@ import { messages } from './messages'
 
 export function Clients({ endpoint }: { endpoint: string }) {
   const t = messages()
+  const [issuing, setIssuing] = useState(false)
+  const [allowed, setAllowed] = useState<Protocol[]>(['torrent', 'http'])
   const [revoking, setRevoking] = useState('')
   const cache = useQueryClient()
   const refresh = () => void cache.invalidateQueries({ queryKey: keysQuery.queryKey })
@@ -24,6 +26,11 @@ export function Clients({ endpoint }: { endpoint: string }) {
       refresh()
     },
   })
+  function close() {
+    if (create.isPending) return
+    setIssuing(false)
+    create.reset()
+  }
   return (
     <div className="grid gap-6">
       <PageHeader title={t.title} description={t.description} />
@@ -65,12 +72,16 @@ export function Clients({ endpoint }: { endpoint: string }) {
       <section className="grid gap-3">
         <header className="flex items-center justify-between gap-3">
           <h2 className="text-lg font-semibold">{t.keys}</h2>
-          <Button disabled={create.isPending} onClick={() => create.mutate()}>
+          <Button
+            onClick={() => {
+              setAllowed(['torrent', 'http'])
+              setIssuing(true)
+            }}
+          >
             <Plus aria-hidden />
-            {create.isPending ? t.creating : t.create}
+            {t.create}
           </Button>
         </header>
-        {create.error && <Problem error={create.error} />}
         {list.error ? (
           <Problem error={list.error} retry={list.refetch} />
         ) : !list.data ? (
@@ -86,6 +97,7 @@ export function Clients({ endpoint }: { endpoint: string }) {
                 <KeyRound className="text-muted-foreground size-4" aria-hidden />
                 <div className="min-w-0 flex-1">
                   <strong className="font-mono text-sm font-medium">{key.id}…</strong>
+                  <p className="text-xs">{key.protocols.map((p) => t.protocols[p]).join(' · ')}</p>
                   <p className="text-muted-foreground text-xs">{t.created(formatDateTime(key.createdAt))}</p>
                 </div>
                 <Button
@@ -103,15 +115,43 @@ export function Clients({ endpoint }: { endpoint: string }) {
           </ul>
         )}
       </section>
-      <Dialog open={!!create.data} onOpenChange={(open) => !open && create.reset()}>
-        <DialogContent>
+      <Dialog open={issuing} onOpenChange={(open) => !open && close()}>
+        <DialogContent showCloseButton={!create.isPending}>
           <DialogHeader>
-            <DialogTitle>{t.createdTitle}</DialogTitle>
-            <DialogDescription>{t.createdHint}</DialogDescription>
+            <DialogTitle>{create.data ? t.createdTitle : t.create}</DialogTitle>
+            <DialogDescription>{create.data ? t.createdHint : t.protocolHint}</DialogDescription>
           </DialogHeader>
-          {create.data && <CopyField label={t.accessKey} value={create.data.key} />}
+          {create.data ? (
+            <CopyField label={t.accessKey} value={create.data.key} />
+          ) : (
+            <fieldset disabled={create.isPending} className="grid gap-3">
+              {protocol.options.map((p) => (
+                <label key={p} className="flex items-center gap-2 text-sm">
+                  <input
+                    type="checkbox"
+                    className="accent-primary size-4"
+                    checked={allowed.includes(p)}
+                    onChange={(e) => setAllowed(e.target.checked ? [...allowed, p] : allowed.filter((v) => v !== p))}
+                  />
+                  {t.protocols[p]}
+                </label>
+              ))}
+              {create.error && <Problem error={create.error} />}
+            </fieldset>
+          )}
           <DialogFooter>
-            <Button onClick={() => create.reset()}>{t.done}</Button>
+            {create.data ? (
+              <Button onClick={close}>{t.done}</Button>
+            ) : (
+              <>
+                <Button variant="ghost" disabled={create.isPending} onClick={close}>
+                  {t.cancel}
+                </Button>
+                <Button disabled={create.isPending || !allowed.length} onClick={() => create.mutate(allowed)}>
+                  {create.isPending ? t.creating : t.create}
+                </Button>
+              </>
+            )}
           </DialogFooter>
         </DialogContent>
       </Dialog>

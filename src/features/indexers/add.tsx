@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { AudioLines, ChevronRight, Globe, Lock, Search, SlidersHorizontal } from 'lucide-react'
+import { AudioLines, ChevronRight, Globe, Lock, Search, Send, SlidersHorizontal } from 'lucide-react'
 import { type ReactNode, useEffect, useState } from 'react'
 import { type Definition, request, type Source, sourcesQuery } from '@/shared/api'
 import { cn } from '@/shared/lib/utils'
@@ -22,6 +22,7 @@ const tabs = [
   { kind: 'public', Icon: Globe },
   { kind: 'private', Icon: Lock },
   { kind: 'music', Icon: AudioLines },
+  { kind: 'telegram', Icon: Send },
 ] as const
 const pageSize = 50
 
@@ -194,6 +195,7 @@ export function AddIndexer({
     public: sites.data && visible(items, '', 'public').length,
     private: sites.data && visible(items, '', 'private').length,
     music: music.length,
+    telegram: undefined,
   }
   const matching = visible(items, query, kind)
   const rows = visible(items, query, kind, category || undefined)
@@ -254,7 +256,9 @@ export function AddIndexer({
   const allRecommended = recommended.length > 0 && recommended.every((item) => selected.has(item.key))
 
   let pane: ReactNode
-  if (view.type === 'setup') {
+  if (kind === 'telegram') {
+    pane = <Setup key="telegram" exits={exits} done={done} />
+  } else if (view.type === 'setup') {
     const d = view.definition
     pane = (
       <Setup
@@ -401,7 +405,7 @@ export function AddIndexer({
       </>
     )
 
-  const tray = view.type === 'directory' && (kind === 'public' || chosen.length > 0 || busy)
+  const tray = kind !== 'telegram' && view.type === 'directory' && (kind === 'public' || chosen.length > 0 || busy)
   return (
     <div className="flex h-[min(44rem,calc(100dvh-2rem))] min-h-0 min-w-0 flex-col">
       <DialogHeader className="gap-1 border-b px-5 py-4 pr-12">
@@ -411,7 +415,7 @@ export function AddIndexer({
       <div className="flex min-h-0 flex-1 flex-col sm:flex-row">
         <nav
           aria-label={t.types}
-          className="bg-muted/40 flex shrink-0 gap-1 border-b p-2 sm:w-52 sm:flex-col sm:border-r sm:border-b-0 sm:p-3"
+          className="bg-muted/40 grid grid-cols-2 shrink-0 gap-1 border-b p-2 sm:w-52 sm:flex sm:flex-col sm:border-r sm:border-b-0 sm:p-3"
         >
           {tabs.map(({ kind: value, Icon }) => {
             const { label, hint } = t.tabs[value]

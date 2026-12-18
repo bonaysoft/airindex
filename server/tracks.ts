@@ -225,6 +225,7 @@ export async function find(c: C) {
   const quality = track.shape.quality.parse(c.req.query('quality'))
   const items = await Promise.all(
     hits.map(async ({ source, platform, generation, revision, track: t }) => {
+      if ('delivery' in t) return { ...t, source, platform, artists: [], qualities: [] }
       if (!('artists' in t)) {
         const { download, magnet, privateMagnet, ...listed } = t
         return {
@@ -280,6 +281,26 @@ export async function index(c: C) {
     releases
       .slice(offset, offset + limit)
       .map(async ({ track: v, source, platform, generation, revision, quality }) => {
+        if ('delivery' in v) {
+          const share = v.delivery === 'cloudshare'
+          return {
+            title: v.title,
+            guid: { '@_isPermaLink': 'false', '#text': v.id },
+            link: v.url,
+            category: v.category,
+            pubDate: v.published,
+            'torznab:attr': [
+              attribute('protocol', share ? 'cloudshare' : 'torrent'),
+              attribute('delivery', v.delivery),
+              attribute('source', 'telegram'),
+              attribute('indexer', source),
+              attribute('category', String(v.category[0])),
+              ...(share
+                ? [attribute('provider', v.provider), ...(v.passcode ? [attribute('passcode', v.passcode)] : [])]
+                : [attribute('magneturl', v.url)]),
+            ],
+          }
+        }
         if (!('artists' in v)) {
           const url = await torrentLink(c, source, generation, revision, platform, v)
           return {

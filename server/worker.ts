@@ -2,7 +2,7 @@ import { Hono } from 'hono'
 import { bodyLimit } from 'hono/body-limit'
 import { HTTPException } from 'hono/http-exception'
 import { z } from 'zod'
-import { admin, auth, client, digest, type Env, random } from './auth'
+import { admin, auth, client, digest, type Env, protocols, random } from './auth'
 import { directOnly } from './cardigann'
 import { lookupSite, trackerRoutes } from './cardigann/registry'
 import { cookieCloud, createSync, listSyncs, removeSync } from './cookiecloud'
@@ -72,15 +72,21 @@ app.get('/admin/keys', async (c) =>
   c.json({
     keys: (
       await c.env.DB.prepare(
-        `SELECT id,strftime('%Y-%m-%dT%H:%M:%fZ',created_at/1000.0,'unixepoch') AS createdAt FROM client_keys ORDER BY created_at DESC`,
-      ).all()
-    ).results,
+        `SELECT id,protocols,strftime('%Y-%m-%dT%H:%M:%fZ',created_at/1000.0,'unixepoch') AS createdAt FROM client_keys WHERE deleted_at IS NULL ORDER BY created_at DESC`,
+      ).all<{ id: string; protocols: string; createdAt: string }>()
+    ).results.map((row) => ({ ...row, protocols: row.protocols.split(',') })),
   }),
 )
 app.post('/admin/keys', async (c) => {
+  const body = await c.req.text()
+  const input = z
+    .object({ protocols: z.array(z.enum(protocols)).min(1).max(3).default(['torrent', 'http']) })
+    .strict()
+    .parse(body ? JSON.parse(body) : {})
+  const enabled = protocols.filter((p) => input.protocols.includes(p)).join(',')
   const key = random()
-  await c.env.DB.prepare('INSERT INTO client_keys(id,digest,created_at,updated_at) VALUES(?,?,?,?)')
-    .bind(key.slice(0, 10), await digest(key), Date.now(), Date.now())
+  await c.env.DB.prepare('INSERT INTO client_keys(id,digest,created_at,updated_at,protocols) VALUES(?,?,?,?,?)')
+    .bind(key.slice(0, 10), await digest(key), Date.now(), Date.now(), enabled)
     .run()
   return c.json({ key })
 })

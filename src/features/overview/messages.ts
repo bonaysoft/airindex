@@ -3,7 +3,7 @@ import { defineMessages } from '@/shared/i18n'
 export const messages = defineMessages(
   {
     title: 'Overview',
-    description: 'One Torznab address that searches every enabled music platform and BT site.',
+    description: 'One Torznab address that searches music platforms, BT sites and public Telegram channels.',
     start: 'Get started',
     startDescription: (brand: string) =>
       `Finish these three steps so media clients can search and download through ${brand}.`,
@@ -27,7 +27,7 @@ export const messages = defineMessages(
   },
   {
     title: '概览',
-    description: '一个 Torznab 地址，搜索所有启用的音乐平台和 BT 站点。',
+    description: '一个 Torznab 地址，搜索音乐平台、BT 站点和 Telegram 公开频道。',
     start: '开始使用',
     startDescription: (brand) => `完成这三步，媒体客户端就能通过 ${brand} 搜索和下载。`,
     done: '已完成',
