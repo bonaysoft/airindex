@@ -14,12 +14,20 @@ export function kindOf(source: Pick<Source, 'platform' | 'required'>): Kind {
 export type Health = { tone: Tone; label: string; fix?: { label: string; href?: string } }
 
 export function health(source: Source, exits: string[]): Health {
-  const { health: t, signIn } = messages()
+  const { health: t, signIn, channelHealth, openSettings } = messages()
   if (!source.enabled) return { tone: 'off', label: t.off }
   if (!exits.includes(source.exit)) return { tone: 'error', label: t.exitMissing, fix: { label: t.changeExit } }
   if (source.browserSync && !source.connected)
     return { tone: 'warn', label: t.sessionExpired, fix: { label: signIn, href: source.signIn } }
   if (source.required && !source.connected) return { tone: 'warn', label: t.connectNeeded, fix: { label: t.connect } }
+  if (kindOf(source) === 'telegram') {
+    const state = source.channelHealth ?? 'unknown'
+    return {
+      tone: state === 'reachable' ? 'ok' : state === 'unreachable' ? 'error' : 'off',
+      label: channelHealth[state],
+      fix: state === 'unreachable' ? { label: openSettings } : undefined,
+    }
+  }
   return { tone: 'ok', label: t.ok }
 }
 

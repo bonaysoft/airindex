@@ -1,9 +1,7 @@
 import { load } from 'cheerio'
 import { HTTPException } from 'hono/http-exception'
 import { magnet } from './cardigann/transport'
-import { Problem } from './i18n'
 import { privateTrackerFetch } from './network'
-import { confirmed } from './share-check'
 
 export function telegram(platform: string) {
   return /^telegram:[a-z][a-z0-9_]{4,31}$/.test(platform)
@@ -135,19 +133,4 @@ export async function searchChannel(platform: string, q?: string) {
     throw new HTTPException(502)
   }
   return parseChannel(await response.text(), q)
-}
-
-export async function probeChannel(platform: string, q?: string) {
-  const posts = await searchChannel(platform, q)
-  if (posts.some((post) => post.delivery === 'magnet')) return
-  const candidates = Array.from(new Map(posts.map((post) => [post.id, post])).values())
-    .reverse()
-    .slice(0, 6)
-  for (let i = 0; i < candidates.length; i += 3) {
-    const valid = await Promise.all(
-      candidates.slice(i, i + 3).map((post) => post.delivery === 'cloudshare' && confirmed(post)),
-    )
-    if (valid.some(Boolean)) return
-  }
-  throw new Problem(502, 'channel_empty')
 }

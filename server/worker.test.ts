@@ -4,6 +4,7 @@ import { gzipSync } from 'node:zlib'
 import CryptoJS from 'crypto-js'
 import { exportJWK, generateKeyPair, SignJWT } from 'jose'
 import { beforeEach, expect, test, vi } from 'vitest'
+import channels from '../shared/telegram-channels.json'
 import type { Env } from './auth'
 import { type C, digest, open, seal } from './auth'
 import { musicFetch } from './network'
@@ -142,11 +143,13 @@ beforeEach(async () => {
   db.exec(readFileSync('migrations/0006_drop_indexer_names.sql', 'utf8'))
   db.exec(readFileSync('migrations/0007_source_recovery.sql', 'utf8'))
   db.exec(readFileSync('migrations/0008_client_protocols.sql', 'utf8'))
+  db.exec(readFileSync('migrations/0009_channel_health.sql', 'utf8'))
   env = {
     DB: {
       prepare: (sql: string) => ({
         bind: (...values: string[]) => ({
           first: () => db.prepare(sql).get(...values),
+          all: () => ({ results: db.prepare(sql).all(...values) }),
           run: () => db.prepare(sql).run(...values),
         }),
         all: () => ({ results: db.prepare(sql).all() }),
@@ -497,6 +500,7 @@ async function fresh() {
   db.exec(readFileSync('migrations/0006_drop_indexer_names.sql', 'utf8'))
   db.exec(readFileSync('migrations/0007_source_recovery.sql', 'utf8'))
   db.exec(readFileSync('migrations/0008_client_protocols.sql', 'utf8'))
+  db.exec(readFileSync('migrations/0009_channel_health.sql', 'utf8'))
   const cookie = await owner()
   const { key } = (await (await call('/admin/keys', {}, '', cookie)).json()) as { key: string }
   return { cookie, key }
@@ -2103,7 +2107,12 @@ function telegramPage(channel: string, title: string) {
     { headers: { 'Content-Type': 'text/html; charset=utf-8' } },
   )
 }
-type ShareReplies = { quarkToken?: () => Response; quarkList?: () => Response; aliyunList?: () => Response }
+type ShareReplies = {
+  channel?: (channel: string, query: string | null) => Response
+  quarkToken?: () => Response
+  quarkList?: () => Response
+  aliyunList?: () => Response
+}
 function telegramUpstream(replies: ShareReplies = {}) {
   return vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
     const url = new URL(input instanceof Request ? input.url : String(input))
@@ -2126,24 +2135,25 @@ function telegramUpstream(replies: ShareReplies = {}) {
     expect(url.pathname).toMatch(/^\/s\/\w+$/)
     expect(new Headers(input instanceof Request ? input.headers : init?.headers).has('Authorization')).toBe(false)
     const q = url.searchParams.get('q')
-    if (q === null) {
-      expect(url.search).toBe('')
-      return new Response(`<section class="tgme_channel_history"><div class="tgme_widget_message_text">
-        ${movieTitle}<br/><a href="${quarkShare}">夸克</a> 提取码：a2B3
-      </div></section>`)
-    }
-    if (channel === 'timeout' && q !== 'probe') throw new DOMException('Timed out', 'TimeoutError')
-    const title = q === 'probe' ? 'probe' : q === '庆余年' ? '庆余年 S02E03' : q === movieTitle ? movieTitle : ''
+    if (replies.channel) return replies.channel(channel, q)
+    if (channel === 'timeout') throw new DOMException('Timed out', 'TimeoutError')
+    const title = q === '庆余年' ? '庆余年 S02E03' : q === movieTitle ? movieTitle : ''
     return telegramPage(channel, title)
   })
 }
-async function saveChannel(cookie: string, channel = 'movies') {
-  const input = { platform: `telegram:${channel}`, exit: 'direct', probe: 'probe' }
-  const test = await call('/admin/indexer-tests', input, '', cookie)
-  expect(test.status).toBe(200)
-  const result = await call('/admin/indexers', await test.json(), '', cookie)
+type ChannelSource = { id: string; platform: string; channelHealth: string; enabled: boolean }
+async function addChannels(cookie: string, names: string[]) {
+  const result = await call('/admin/indexers', { channels: names, exit: 'direct' }, '', cookie)
   expect(result.status).toBe(201)
-  return ((await result.json()) as { id: string }).id
+  return ((await result.json()) as { added: ChannelSource[] }).added
+}
+async function saveChannel(cookie: string, channel = 'movies') {
+  return (await addChannels(cookie, [channel]))[0].id
+}
+async function listChannels(cookie: string) {
+  const result = await call('/admin/sources', undefined, '', cookie)
+  expect(result.status).toBe(200)
+  return ((await result.json()) as { sources: ChannelSource[] }).sources
 }
 async function clientKey(cookie: string, protocols?: string[]) {
   const result = protocols
@@ -2153,24 +2163,37 @@ async function clientKey(cookie: string, protocols?: string[]) {
   return ((await result.json()) as { key: string }).key
 }
 
-test('[spec: telegram/configure] only tested public channels are available and each is managed separately', async () => {
+test('[spec: telegram/configure] save offline and check reachability independently of posts', async () => {
   const { cookie } = await fresh()
   const upstream = telegramUpstream()
   try {
-    const probe = (channel: string, probe: string) =>
-      call('/admin/indexer-tests', { platform: `telegram:${channel}`, exit: 'direct', probe }, '', cookie)
-    expect((await probe('../invalid', 'probe')).status).toBe(400)
+    for (const names of [[], ['../invalid'], ['movies', 'https://t.me/videos']])
+      expect((await call('/admin/indexers', { channels: names, exit: 'direct' }, '', cookie)).status).toBe(400)
+    expect(
+      (await call('/admin/indexer-tests', { platform: 'telegram:movies', exit: 'direct' }, '', cookie)).status,
+    ).toBe(400)
+    expect(await listChannels(cookie)).toEqual([])
+    const id = await saveChannel(cookie, 'MoVies')
+    expect(await listChannels(cookie)).toMatchObject([
+      { id, platform: 'telegram:movies', enabled: true, channelHealth: 'unknown' },
+    ])
+    const other = await saveChannel(cookie, 'timeout')
     expect(upstream).not.toHaveBeenCalled()
-    expect((await probe('movies', 'absent')).status).toBe(502)
-    const list = async () => (await call('/admin/sources', undefined, '', cookie)).json()
-    expect(await list()).toMatchObject({ sources: [] })
-    const id = await saveChannel(cookie)
-    const other = await saveChannel(cookie, 'videos')
-    expect((await call('/admin/indexer-tests', { id, probe: movieTitle }, '', cookie)).status).toBe(200)
+    expect((await call('/admin/indexer-tests', { id }, '', cookie)).status).toBe(200)
+    expect(upstream).toHaveBeenCalledOnce()
+    const [input] = upstream.mock.calls[0]
+    expect(input instanceof Request ? input.url : String(input)).toBe('https://t.me/s/movies')
+    expect((await call('/admin/indexer-tests', { id: other }, '', cookie)).status).toBe(502)
+    expect(await listChannels(cookie)).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ id, channelHealth: 'reachable' }),
+        expect.objectContaining({ id: other, channelHealth: 'unreachable', enabled: true }),
+      ]),
+    )
     expect(await (await change(cookie, id, false)).json()).toMatchObject({ enabled: false, search: false })
     expect(await (await change(cookie, id, true)).json()).toMatchObject({ enabled: true, search: true })
     expect((await change(cookie, id)).status).toBe(204)
-    expect(await list()).toMatchObject({ sources: [{ id: other, platform: 'telegram:videos', enabled: true }] })
+    expect(await listChannels(cookie)).toMatchObject([{ id: other, platform: 'telegram:timeout', enabled: true }])
   } finally {
     upstream.mockRestore()
   }
@@ -2276,7 +2299,8 @@ test('[spec: telegram/reliability] deduplicate before paging and distinguish an 
 
 test('[spec: telegram/verified] recheck listings even when the Telegram search page is cached', async () => {
   const { cookie } = await fresh()
-  const replies: ShareReplies = {}
+  const channel = vi.fn((name: string) => telegramPage(name, movieTitle))
+  const replies: ShareReplies = { channel }
   const upstream = telegramUpstream(replies)
   try {
     const id = await saveChannel(cookie)
@@ -2289,6 +2313,7 @@ test('[spec: telegram/verified] recheck listings even when the Telegram search p
     expect(await search()).toContain(quarkShare)
     replies.quarkToken = () => Response.json({ status: 200, code: 41008, message: 'locked' })
     const locked = await search()
+    expect(channel).toHaveBeenCalledOnce()
     expect(locked).not.toMatch(/pan\.quark|a2B3/)
     expect(locked).toContain('www.alipan.com')
     expect(locked).toContain(magnetLink)
@@ -2313,24 +2338,96 @@ test('[spec: telegram/verified] recheck listings even when the Telegram search p
   }
 })
 
-test('[spec: telegram/bulk] probe recent posts without a keyword and save only confirmed channels', async () => {
+test('[spec: telegram/bulk] add the complete directory offline, skipping duplicates and existing channels', async () => {
   const { cookie } = await fresh()
-  const replies: ShareReplies = { quarkList: () => Response.json({ status: 200, code: 0, data: { list: [] } }) }
-  const upstream = telegramUpstream(replies)
+  const upstream = telegramUpstream()
   try {
-    const probe = (channel: string) =>
-      call('/admin/indexer-tests', { platform: `telegram:${channel}`, exit: 'direct' }, '', cookie)
-    const refused = await probe('expired')
-    expect(refused.status).toBe(502)
-    expect(await refused.json()).not.toHaveProperty('token')
-    replies.quarkList = undefined
-    const accepted = await probe('movies')
-    expect(accepted.status).toBe(200)
-    const save = await call('/admin/indexers', await accepted.json(), '', cookie)
-    expect(save.status).toBe(201)
-    expect(await (await call('/admin/sources', undefined, '', cookie)).json()).toMatchObject({
-      sources: [{ platform: 'telegram:movies', enabled: true }],
-    })
+    const existing = await saveChannel(cookie, channels[0])
+    await change(cookie, existing, false)
+    const added = await addChannels(cookie, [...channels, channels[1].toUpperCase()])
+    expect(added.map((row) => row.platform).sort()).toEqual(
+      channels
+        .slice(1)
+        .map((name) => `telegram:${name}`)
+        .sort(),
+    )
+    expect(added.every((row) => row.enabled)).toBe(true)
+    expect(await addChannels(cookie, channels)).toEqual([])
+    const saved = await listChannels(cookie)
+    expect(saved).toHaveLength(channels.length)
+    expect(saved.find((row) => row.id === existing)).toMatchObject({ enabled: false })
+    expect(upstream).not.toHaveBeenCalled()
+  } finally {
+    upstream.mockRestore()
+  }
+})
+
+test('[spec: telegram/coverage] search the entire directory and report channel health independently of shares', async () => {
+  const { cookie } = await fresh()
+  const queried: string[] = []
+  const [healthy, unsupported, failed] = channels
+  const upstream = telegramUpstream({
+    channel(channel, query) {
+      queried.push(channel)
+      expect(query).toBe(movieTitle)
+      if (channel === failed) throw new DOMException('Timed out', 'TimeoutError')
+      if (channel === unsupported)
+        return new Response(`<section class="tgme_channel_history"><div class="tgme_widget_message_text">${movieTitle}
+          <a href="https://unknown.example/s/abc">新网盘</a></div></section>`)
+      return telegramPage(channel, channel === healthy ? movieTitle : '')
+    },
+  })
+  try {
+    await addChannels(cookie, channels)
+    const disabled = await saveChannel(cookie, 'disabled')
+    await change(cookie, disabled, false)
+    const key = await clientKey(cookie, ['cloudshare'])
+    const result = await call(`/api?t=movie&q=${movieTitle}`, undefined, key)
+    expect(result.status).toBe(200)
+    expect(queried.sort()).toEqual([...channels].sort())
+    const xml = await result.text()
+    expect(xml).toContain(quarkShare)
+    expect(xml).not.toContain('unknown.example')
+    const rows = await listChannels(cookie)
+    const unavailable = rows.find((row) => row.platform === `telegram:${failed}`)
+    expect(result.headers.get('X-Failed-Sources')).toBe(unavailable?.id)
+    expect(unavailable).toMatchObject({ channelHealth: 'unreachable', enabled: true })
+    expect(rows.find((row) => row.id === disabled)?.channelHealth).toBe('unknown')
+    expect(rows.filter((row) => row.channelHealth === 'reachable')).toHaveLength(channels.length - 1)
+    upstream.mockResolvedValueOnce(telegramPage(failed, ''))
+    const retry = await call(`/api?t=movie&q=retry&indexer=${unavailable?.id}`, undefined, key)
+    expect(retry.status).toBe(200)
+    expect(await retry.text()).not.toContain('<item>')
+    expect((await listChannels(cookie)).find((row) => row.id === unavailable?.id)?.channelHealth).toBe('reachable')
+  } finally {
+    upstream.mockRestore()
+  }
+})
+
+test('[spec: telegram/coverage] final failed batch reports failures without invalidating earlier hits', async () => {
+  const { cookie } = await fresh()
+  let offline = false
+  const upstream = telegramUpstream({
+    channel(channel) {
+      if (offline) throw new DOMException('Timed out', 'TimeoutError')
+      return telegramPage(channel, movieTitle)
+    },
+  })
+  try {
+    await addChannels(cookie, channels.slice(0, 6))
+    const key = await clientKey(cookie, ['cloudshare'])
+    const search = (batch: number) => call(`/api?t=movie&q=${movieTitle}&batch=${batch}`, undefined, key)
+    const first = await search(0)
+    expect(first.headers.get('X-Next-Batch')).toBe('1')
+    expect(await first.text()).toContain(quarkShare)
+    offline = true
+    const last = await search(1)
+    expect(last.status).toBe(200)
+    expect(last.headers.has('X-Next-Batch')).toBe(false)
+    expect(await last.text()).not.toContain('<item>')
+    const failed = (await listChannels(cookie)).filter((row) => row.channelHealth === 'unreachable')
+    expect(failed).toHaveLength(3)
+    expect(last.headers.get('X-Failed-Sources')?.split(',').sort()).toEqual(failed.map((row) => row.id).sort())
   } finally {
     upstream.mockRestore()
   }

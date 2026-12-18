@@ -60,22 +60,14 @@ export async function enable(item: Choice) {
   return saveIndexer(token)
 }
 export async function enableBatch(items: Choice[], report: (key: string, error?: string) => void) {
-  return runBatch(items, enable, (item, ...error) => report(item.key, ...error))
-}
-
-export async function runBatch<T>(
-  items: T[],
-  apply: (item: T) => Promise<Source>,
-  report: (item: T, error?: string) => void,
-) {
   const queue = [...items]
   async function next() {
     for (let item = queue.shift(); item; item = queue.shift()) {
       try {
-        await apply(item)
-        report(item)
+        await enable(item)
+        report(item.key)
       } catch (error) {
-        report(item, error instanceof Error ? error.message : messages().choices.failed)
+        report(item.key, error instanceof Error ? error.message : messages().choices.failed)
       }
     }
   }

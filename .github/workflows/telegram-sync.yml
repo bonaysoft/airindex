@@ -41,7 +41,7 @@ jobs:
           git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' commit -m "$title" -- "$file"
           git push origin "$branch"
           gh pr create --draft --base main --head "$branch" --title "$title" \
-            --body "Review the channel list from https://github.com/fish2018/pansou/tree/$upstream before merging. Each channel must still pass a live test when added."
+            --body "Review the channel list from https://github.com/fish2018/pansou/tree/$upstream before merging. Adding channels does not probe them. Searches report reachability separately."
           echo "revision=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
   checks:
     needs: propose

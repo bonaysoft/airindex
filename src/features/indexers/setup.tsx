@@ -38,29 +38,27 @@ export function Setup({
   back,
   done,
 }: {
-  definition?: Definition
+  definition: Definition
   about?: About
   exits: string[]
-  back?: () => void
+  back: () => void
   done: (source: Source) => void
 }) {
   const form = useId()
   const m = messages()
   const t = m.setup
-  const site = definition?.type !== 'music'
-  const [channel, setChannel] = useState('')
-  const username = channel.trim().replace(/^@/, '').toLowerCase()
-  const [probe, setProbe] = useState(definition ? (definition.probe ?? 'Ubuntu') : '')
-  const [exit, setExit] = useState(definition?.route ? '' : (exits[0] ?? ''))
+  const site = definition.type === 'site'
+  const [probe, setProbe] = useState(definition.probe ?? 'Ubuntu')
+  const [exit, setExit] = useState(definition.route ? '' : (exits[0] ?? ''))
   const [values, setValues] = useState<Record<string, string>>({})
-  const fields = credentialFields(definition?.fields ?? [])
+  const fields = credentialFields(definition.fields)
   const check = useMutation({
     gcTime: 0,
     mutationFn: () =>
       testIndexer({
-        platform: definition?.id ?? `telegram:${username}`,
+        platform: definition.id,
         exit,
-        account: definition?.required ? accountFrom(fields, values) : undefined,
+        account: definition.required ? accountFrom(fields, values) : undefined,
         probe: site ? probe : undefined,
       }),
   })
@@ -70,15 +68,11 @@ export function Setup({
     check.reset()
     save.reset()
   }
-  const ready =
-    (!!definition || /^[a-z][a-z0-9_]{4,31}$/.test(username)) &&
-    !!exit &&
-    (!site || !!probe.trim()) &&
-    (!definition?.required || complete(fields, values))
-  const note = t.notes[site ? (definition?.required ? 'private' : 'public') : 'music']
+  const ready = !!exit && (!site || !!probe.trim()) && (!definition.required || complete(fields, values))
+  const note = t.notes[site ? (definition.required ? 'private' : 'public') : 'music']
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      {definition && back && <DetailHeader name={definition.name} note={note} back={back} />}
+      <DetailHeader name={definition.name} note={note} back={back} />
       <form
         id={form}
         className="min-h-0 flex-1 overflow-y-auto"
@@ -89,25 +83,6 @@ export function Setup({
         }}
       >
         <fieldset disabled={busy} className="grid max-w-lg gap-5 px-5 py-5">
-          {!definition && (
-            <div className="grid gap-2">
-              <Label htmlFor="indexer-channel">{t.channel}</Label>
-              <Input
-                id="indexer-channel"
-                placeholder="@channel"
-                autoCapitalize="none"
-                autoComplete="off"
-                spellCheck={false}
-                maxLength={33}
-                value={channel}
-                onChange={(e) => {
-                  reset()
-                  setChannel(e.target.value)
-                }}
-              />
-              <p className="text-muted-foreground text-xs">{t.channelHint}</p>
-            </div>
-          )}
           {about && <AboutSite about={about} />}
           <div className="grid gap-2">
             <Label htmlFor="indexer-exit">{t.exit}</Label>
@@ -120,7 +95,7 @@ export function Setup({
                 setExit(e.target.value)
               }}
             >
-              {definition?.route && (
+              {definition.route && (
                 <NativeSelectOption value="" disabled>
                   {t.chooseTunnel}
                 </NativeSelectOption>
@@ -131,10 +106,10 @@ export function Setup({
                 </NativeSelectOption>
               ))}
             </NativeSelect>
-            {definition?.directMedia && <p className="text-muted-foreground text-xs">{directMediaHint()}</p>}
-            {definition?.route && <p className="text-muted-foreground text-xs">{t.tunnelHint}</p>}
+            {definition.directMedia && <p className="text-muted-foreground text-xs">{directMediaHint()}</p>}
+            {definition.route && <p className="text-muted-foreground text-xs">{t.tunnelHint}</p>}
           </div>
-          {definition?.required && fields.length > 0 && (
+          {definition.required && fields.length > 0 && (
             <div className="grid gap-4 rounded-xl border p-4">
               <p className="text-sm font-medium">{t.credentials}</p>
               <Credentials
@@ -159,10 +134,10 @@ export function Setup({
                   setProbe(e.target.value)
                 }}
               />
-              <p className="text-muted-foreground text-xs">{definition ? t.testQueryHint : t.channelQueryHint}</p>
+              <p className="text-muted-foreground text-xs">{t.testQueryHint}</p>
             </div>
           )}
-          {definition?.action && (
+          {definition.action && (
             <p className="bg-muted text-muted-foreground rounded-lg px-3 py-2 text-xs">{t.action(definition.action)}</p>
           )}
           {check.data && (
@@ -188,11 +163,9 @@ export function Setup({
           </Step>
         </div>
         <div className="flex gap-2">
-          {back && (
-            <Button variant="ghost" disabled={busy} onClick={back}>
-              {m.back}
-            </Button>
-          )}
+          <Button variant="ghost" disabled={busy} onClick={back}>
+            {m.back}
+          </Button>
           <Button type="submit" form={form} disabled={busy || !ready}>
             {check.data ? (save.isPending ? t.saving : t.save) : check.isPending ? t.testing : t.test}
           </Button>

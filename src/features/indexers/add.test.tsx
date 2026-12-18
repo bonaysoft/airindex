@@ -6,6 +6,8 @@ import type { Definition, Source } from '@/shared/api'
 import { Dialog } from '@/shared/ui/dialog'
 import { AddIndexer } from './add'
 import { choices, enableBatch } from './choices'
+import { ManageIndexer } from './manage'
+import { health } from './model'
 import { MusicDirectory } from './music'
 import { definitionRow } from './rows'
 
@@ -206,23 +208,26 @@ test('[spec: indexers/public-music] activate a public source without opening acc
   cache.clear()
 })
 
-test('[spec: telegram/configure] a channel needs a title and a fresh test after any edit', async () => {
+test('[spec: telegram/configure] save a unique username without a search', async () => {
   const cache = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity } } })
   cache.setQueryData(['cardigann'], { sites: [] })
-  const fetcher = vi.spyOn(globalThis, 'fetch').mockResolvedValue(Response.json({ token: 'tested' }))
+  const done = vi.fn()
+  const fetcher = vi
+    .spyOn(globalThis, 'fetch')
+    .mockResolvedValue(Response.json({ added: [{ ...source(a), platform: 'telegram:my_channel' }] }, { status: 201 }))
   mount(
     <QueryClientProvider client={cache}>
       <Dialog open>
         <AddIndexer
           directory={[]}
           routes={{}}
-          sources={[]}
+          sources={[{ ...source(a), platform: 'telegram:saved1', enabled: false }]}
           exits={['direct']}
           synced={false}
           initial={{ kind: 'public', category: '', query: '' }}
           lock={vi.fn()}
           finish={vi.fn()}
-          done={vi.fn()}
+          done={done}
         />
       </Dialog>
     </QueryClientProvider>,
@@ -236,56 +241,48 @@ test('[spec: telegram/configure] a channel needs a title and a fresh test after 
       input.dispatchEvent(new Event('input', { bubbles: true }))
     })
   }
-  enter('channel', '@My_Channel')
-  expect(button('Test').disabled).toBe(true)
-  enter('probe', '测试电影')
+  expect(host.querySelector('#indexer-probe')).toBeNull()
   enter('channel', '1invalid')
-  expect(button('Test').disabled).toBe(true)
+  expect(button('Save').disabled).toBe(true)
+  enter('channel', '@SAVED1')
+  expect(host.textContent).toContain('already added')
+  expect(button('Save').disabled).toBe(true)
   enter('channel', '@My_Channel')
-  expect(button('Test').disabled).toBe(false)
+  expect(button('Save').disabled).toBe(false)
   await act(async () => {
     host.querySelector('form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }))
-    await vi.waitFor(() => expect(fetcher).toHaveBeenCalledOnce())
+    await vi.waitFor(() => expect(done).toHaveBeenCalledOnce())
   })
-  expect(JSON.parse(String(fetcher.mock.calls[0][1]?.body))).toEqual({
-    platform: 'telegram:my_channel',
-    exit: 'direct',
-    probe: '测试电影',
-  })
-  expect(button('Save').disabled).toBe(false)
-  enter('channel', 'second')
-  expect(button('Test').disabled).toBe(false)
-  expect(host.textContent).not.toContain('Test passed')
+  expect(fetcher).toHaveBeenCalledOnce()
+  expect(fetcher.mock.calls[0][0]).toBe('/admin/indexers')
+  expect(JSON.parse(String(fetcher.mock.calls[0][1]?.body))).toEqual({ channels: ['my_channel'], exit: 'direct' })
   cache.clear()
 })
 
-test('[spec: telegram/bulk] test the selection three at a time, skip existing channels and retry only failures', async () => {
+test('[spec: telegram/bulk] save all new channels together and keep selection on write failure', async () => {
   const cache = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity } } })
   cache.setQueryData(['cardigann'], { sites: [] })
   const finish = vi.fn()
   const lock = vi.fn()
-  const tests: string[] = []
-  const saves: string[] = []
   const channels = (await import('../../../shared/telegram-channels.json')).default
   const saved = channels.slice(4).map((name) => ({ ...source(a), platform: 'telegram:' + name, enabled: false }))
-  const ids = channels.slice(0, 4).map((name) => 'telegram:' + name)
+  const names = channels.slice(0, 4)
   let release!: () => void
   const gate = new Promise<void>((resolve) => {
     release = resolve
   })
-  vi.spyOn(globalThis, 'fetch').mockImplementation(async (url, options) => {
-    const body = JSON.parse(String(options?.body))
-    if (url === '/admin/indexer-tests') {
-      expect(body).toEqual({ platform: expect.any(String), exit: 'direct' })
-      tests.push(body.platform)
+  const fetcher = vi
+    .spyOn(globalThis, 'fetch')
+    .mockImplementationOnce(async () => {
       await gate
-      if (body.platform === ids[0] && tests.length <= 4)
-        return Response.json({ detail: 'No verified link' }, { status: 502 })
-      return Response.json({ token: body.platform })
-    }
-    saves.push(body.token)
-    return Response.json({ ...source(a), platform: body.token }, { status: 201 })
-  })
+      return Response.json({ detail: 'Save failed' }, { status: 502 })
+    })
+    .mockResolvedValueOnce(
+      Response.json(
+        { added: names.slice(1).map((name) => ({ ...source(a), platform: 'telegram:' + name })) },
+        { status: 201 },
+      ),
+    )
   mount(
     <QueryClientProvider client={cache}>
       <Dialog open>
@@ -309,23 +306,53 @@ test('[spec: telegram/bulk] test the selection three at a time, skip existing ch
   expect(host.querySelectorAll('input:checked')).toHaveLength(4)
   await act(async () => {
     button('Add selected').click()
-    await vi.waitFor(() => expect(tests).toEqual(ids.slice(0, 3)))
+    await vi.waitFor(() => expect(fetcher).toHaveBeenCalledOnce())
   })
   expect(button('Music').disabled).toBe(true)
-  expect(host.textContent).toContain('Testing and enabling 0 / 4')
+  expect(host.textContent).toContain('Saving…')
   await act(async () => {
     release()
     await vi.waitFor(() => expect(lock).toHaveBeenCalledWith(false))
   })
-  expect(host.textContent).toContain('No verified link')
-  expect(host.textContent).toContain('3 added · 1 failed')
-  expect(host.querySelectorAll('input:checked')).toHaveLength(1)
-  expect(saves).toEqual(ids.slice(1))
+  expect(host.textContent).toContain('Save failed')
+  expect(host.querySelectorAll('input:checked')).toHaveLength(4)
   await act(async () => {
     button('Retry selected').click()
-    await vi.waitFor(() => expect(finish).toHaveBeenCalledWith(4, 'telegram'))
+    await vi.waitFor(() => expect(finish).toHaveBeenCalledWith(3, 'telegram'))
   })
-  expect(tests).toEqual([...ids, ids[0]])
-  expect(saves).toEqual([...ids.slice(1), ids[0]])
+  expect(fetcher).toHaveBeenCalledTimes(2)
+  for (const [url, options] of fetcher.mock.calls) {
+    expect(url).toBe('/admin/indexers')
+    expect(options?.method).toBe('POST')
+    expect(JSON.parse(String(options?.body))).toEqual({ channels: names, exit: 'direct' })
+  }
+  cache.clear()
+})
+
+test('[spec: telegram/coverage] show reachability and check a saved channel without a keyword', async () => {
+  const cache = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity } } })
+  cache.setQueryData(['exits'], { sources: [], exits: ['direct'] })
+  const done = vi.fn()
+  const channel = { ...source(a), platform: 'telegram:movies1' }
+  expect(health(channel, ['direct']).label).toBe('Channel not checked')
+  expect(health({ ...channel, channelHealth: 'unreachable' }, ['direct']).label).toBe('Channel unreachable')
+  expect(health({ ...channel, channelHealth: 'reachable' }, ['direct']).label).toBe('Channel reachable')
+  const fetcher = vi.spyOn(globalThis, 'fetch').mockResolvedValue(Response.json({ id: channel.id, exit: 'direct' }))
+  mount(
+    <QueryClientProvider client={cache}>
+      <Dialog open>
+        <ManageIndexer source={channel} done={done} />
+      </Dialog>
+    </QueryClientProvider>,
+  )
+  expect(host.querySelector('#manage-probe')).toBeNull()
+  await act(async () => {
+    button('Check channel').click()
+    await vi.waitFor(() => expect(done).toHaveBeenCalledOnce())
+  })
+  expect(fetcher).toHaveBeenCalledOnce()
+  expect(fetcher.mock.calls[0][0]).toBe('/admin/indexer-tests')
+  expect(JSON.parse(String(fetcher.mock.calls[0][1]?.body))).toEqual({ id: channel.id })
+  expect(host.textContent).toContain('Channel reachable')
   cache.clear()
 })
