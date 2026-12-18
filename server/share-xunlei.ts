@@ -1,79 +1,88 @@
-import { type Browser, launch } from '@cloudflare/puppeteer'
-import type { C } from './auth'
+import { createHash } from 'node:crypto'
+import { z } from 'zod'
+import { privateTrackerFetch } from './network'
 
-const allowedDomains = [
-  'pan.xunlei.com',
-  'static-pan.xunlei.com',
-  'api-pan.xunlei.com',
-  'xluser-ssl.xunlei.com',
-  'xluser2-ssl.xunlei.com',
-  'xluser3-ssl.xunlei.com',
-  'static.xbase.cloud',
+const client = 'ZUBzD9J_XPXfn7f7'
+const version = '1.10.0.2633'
+const packageName = 'com.xunlei.browser'
+const parts = [
+  'uWRwO7gPfdPB/0NfPtfQO+71',
+  'F93x+qPluYy6jdgNpq+lwdH1ap6WOM+nfz8/V',
+  '0HbpxvpXFsBK5CoTKam',
+  'dQhzbhzFRcawnsZqRETT9AuPAJ+wTQso82mRv',
+  'SAH98AmLZLRa6DB2u68sGhyiDh15guJpXhBzI',
+  'unqfo7Z64Rie9RNHMOB',
+  '7yxUdFADp3DOBvXdz0DPuKNVT35wqa5z0DEyEvf',
+  'RBG',
+  'ThTWPG5eC0UBqlbQ+04nZAptqGCdpv9o55A',
 ]
-export type ReadXunlei = (code: string, pwd: string, signal: AbortSignal) => Promise<unknown>
+const guest = z.object({
+  captcha_token: z.string().trim().min(1),
+  url: z.literal('').optional(),
+  error: z.literal('').optional(),
+  error_code: z.literal(0).optional(),
+})
 
-export function xunleiSessions(c: C) {
-  const sessions = new Map<string, Promise<Browser>>()
-  async function open(exit: string) {
-    const endpoint = c.env.BROWSER
-    if (!endpoint) throw Error('Missing browser binding')
-    const tunnel =
-      exit === 'direct'
-        ? undefined
-        : ((c.env as Record<string, unknown>)['EXIT_' + exit.toUpperCase()] as Fetcher | undefined)
-    if (exit !== 'direct' && !tunnel) throw Error('Missing exit')
-    return launch(endpoint, {
-      guardrails: { allowedDomains },
-      ...(tunnel ? { outboundByHost: Object.fromEntries(allowedDomains.map((host) => [host, tunnel])) } : {}),
-    })
+export async function xunleiListing(code: string, pwd: string, signal: AbortSignal) {
+  if (!/^[\w-]{3,128}$/.test(code)) return null
+  const device = crypto.randomUUID().replaceAll('-', '')
+  const timestamp = String(Date.now())
+  const signature = parts.reduce(
+    (value, part) =>
+      createHash('md5')
+        .update(value + part)
+        .digest('hex'),
+    client + version + packageName + device + timestamp,
+  )
+  const headers = {
+    'x-device-id': device,
+    'x-client-id': client,
+    'content-type': 'application/json',
+    accept: 'application/json',
   }
-  function reader(exit: string): ReadXunlei {
-    return async (code, pwd, signal) => {
-      if (!/^[\w-]{3,128}$/.test(code)) return null
-      const session = sessions.get(exit) ?? open(exit)
-      sessions.set(exit, session)
-      const browser = await session
-      signal.throwIfAborted()
-      const context = await browser.createBrowserContext()
-      try {
-        const page = await context.newPage()
-        const url = new URL('/s/' + code, 'https://pan.xunlei.com')
-        if (pwd) url.searchParams.set('pwd', pwd)
-        await page.setRequestInterception(true)
-        page.on('request', (req) => {
-          const dest = new URL(req.url())
-          const allowed =
-            dest.protocol === 'https:' &&
-            allowedDomains.includes(dest.host) &&
-            !['image', 'font', 'media'].includes(req.resourceType())
-          void (allowed ? req.continue() : req.abort()).catch(() => {})
-        })
-        const [response] = await Promise.all([
-          page.waitForResponse(
-            (resp) => {
-              const api = new URL(resp.url())
-              return (
-                api.origin === 'https://api-pan.xunlei.com' &&
-                api.pathname === '/drive/v1/share' &&
-                resp.request().method() === 'GET' &&
-                api.searchParams.get('share_id') === code
-              )
-            },
-            { signal },
-          ),
-          page.goto(url.href, { waitUntil: 'domcontentloaded', signal }),
-        ])
-        if (!response.ok() || signal.aborted) return null
-        return await response.json()
-      } finally {
-        await context.close()
-      }
-    }
+  const auth = 'https://xluser-ssl.xunlei.com'
+  const init = await privateTrackerFetch(auth, auth + '/v1/shield/captcha/init', {
+    method: 'POST',
+    signal,
+    credentials: 'omit',
+    headers: { ...headers, 'x-client-version': version },
+    body: JSON.stringify({
+      action: 'get:/drive/v1/share',
+      captcha_token: '',
+      client_id: client,
+      device_id: device,
+      meta: { timestamp, captcha_sign: '1.' + signature, client_version: version, package_name: packageName },
+      redirect_uri: 'xlaccsdk01://xunlei.com/callback?state=harbor',
+    }),
+  })
+  if (init.status !== 200) {
+    await init.body?.cancel()
+    return null
   }
-  return {
-    reader,
-    async close() {
-      await Promise.allSettled([...sessions.values()].map(async (session) => (await session).close()))
+  const grant = guest.parse(await init.json())
+  const query = new URLSearchParams({
+    share_id: code,
+    pass_code: pwd,
+    limit: '100',
+    pass_code_token: '',
+    page_token: '',
+    thumbnail_size: 'SIZE_SMALL',
+  })
+  const api = 'https://api-pan.xunlei.com'
+  const listing = await privateTrackerFetch(api, api + '/drive/v1/share?' + query, {
+    method: 'GET',
+    signal,
+    credentials: 'omit',
+    headers: {
+      ...headers,
+      origin: 'https://pan.xunlei.com',
+      referer: 'https://pan.xunlei.com/',
+      'x-captcha-token': grant.captcha_token,
     },
+  })
+  if (listing.status !== 200) {
+    await listing.body?.cancel()
+    return null
   }
+  return listing.json()
 }

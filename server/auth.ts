@@ -6,7 +6,6 @@ import { base64url, createRemoteJWKSet, jwtVerify } from 'jose'
 export type Env = {
   Bindings: {
     DB: D1Database
-    BROWSER?: BrowserRun
     MASTER_KEY: string
     ADMIN_PASSWORD?: string
     ADMIN_USERNAME?: string

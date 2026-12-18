@@ -110,14 +110,30 @@ test('[spec: telegram/xunlei] require a live matching share with readable files,
     file_num: 1,
     files: [{ id: 'f', kind: 'drive#file', name: 'Test.mkv', size: '128' }],
   }
-  const read = vi.fn().mockResolvedValue(listing)
-  expect(await confirmed(share, 6000, read)).toMatchObject({
+  const read = vi
+    .fn()
+    .mockResolvedValueOnce(Response.json({ captcha_token: 'grant' }))
+    .mockResolvedValueOnce(Response.json(listing))
+  vi.stubGlobal('fetch', read)
+  expect(await confirmed(share)).toMatchObject({
     shareName: 'Test.mkv',
     shareKind: 'file',
     size: 128,
     files: 1,
   })
-  expect(read).toHaveBeenCalledWith('abc123', 'test', expect.any(AbortSignal))
+  expect(read).toHaveBeenCalledTimes(2)
+  const [[init, post], [url, get]] = read.mock.calls
+  expect(init).toBe('https://xluser-ssl.xunlei.com/v1/shield/captcha/init')
+  expect(post.method).toBe('POST')
+  expect(JSON.parse(post.body)).toMatchObject({
+    action: 'get:/drive/v1/share',
+    meta: { timestamp: expect.any(String), captcha_sign: expect.stringMatching(/^1[.][a-f0-9]{32}$/) },
+  })
+  expect(url.split('?')[0]).toBe('https://api-pan.xunlei.com/drive/v1/share')
+  expect(new URL(url).searchParams.get('share_id')).toBe('abc123')
+  expect(new URL(url).searchParams.get('pass_code')).toBe('test')
+  expect(get.headers['x-captcha-token']).toBe('grant')
+  expect(get.signal).toBe(post.signal)
   for (const bad of [
     { share_status: 'PASS_CODE_ERROR' },
     { share_status: 'EXPIRED' },
@@ -128,11 +144,13 @@ test('[spec: telegram/xunlei] require a live matching share with readable files,
     { expiration_left_seconds: 0 },
     { expiration_at: 1 },
   ]) {
-    read.mockResolvedValueOnce({ ...listing, ...bad })
-    expect(await confirmed(share, 6000, read)).toBe(false)
+    read
+      .mockResolvedValueOnce(Response.json({ captcha_token: 'grant' }))
+      .mockResolvedValueOnce(Response.json({ ...listing, ...bad }))
+    expect(await confirmed(share)).toBe(false)
   }
   read.mockRejectedValueOnce(new Error('challenge'))
-  expect(await confirmed(share, 6000, read)).toBe(false)
+  expect(await confirmed(share)).toBe(false)
 })
 test('[spec: telegram/drives] PikPak accepts only the public root listing for the same share', async () => {
   const fetch = vi

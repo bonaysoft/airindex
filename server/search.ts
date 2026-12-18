@@ -9,7 +9,6 @@ import { currentRevision, TunnelError, withExit } from './network'
 import { MusicResourceUnavailableError, type SearchTrack } from './providers'
 import { searchCache } from './search-cache'
 import { confirmed } from './share-check'
-import { xunleiSessions } from './share-xunlei'
 import { batchSize, musicCategory, sourceBatches } from './source-order'
 import { withRecovery } from './source-recovery'
 import { searchChannel, type TelegramResult, telegram } from './telegram'
@@ -203,9 +202,6 @@ export async function matches(c: C) {
   }
   const exits = new Map(active.map((row) => [row.id, row.exit_name]))
   const checked = new Map<string, ReturnType<typeof confirmed>>()
-  const sessions = xunleiSessions(c)
-  const browserSlots = Array.from({ length: 2 }, () => Promise.resolve())
-  let nextBrowser = 0
   const deadline = Date.now() + 12000
   const available = await Promise.all(
     hits.map(({ track, source }) => {
@@ -214,29 +210,23 @@ export async function matches(c: C) {
       const identity = JSON.stringify([exit, track.id, track.passcode])
       const existing = checked.get(identity)
       if (existing) return existing
-      const browser = track.provider === 'xunlei'
-      const queue = browser ? browserSlots : slots
-      const slot = browser ? nextBrowser++ % queue.length : nextSlot++ % queue.length
-      const check: ReturnType<typeof confirmed> = queue[slot]
+      const slot = nextSlot++ % slots.length
+      const check: ReturnType<typeof confirmed> = slots[slot]
         .then(() => {
-          const remaining = deadline + (browser ? 6000 : 0) - Date.now()
+          const remaining = deadline - Date.now()
           return (
             remaining > 0 &&
             withExit(c, exit, () =>
-              confirmed(
-                track,
-                browser ? remaining : Math.min(remaining, 6000),
-                browser ? sessions.reader(exit) : undefined,
-              ),
+              confirmed(track, track.provider === 'xunlei' ? remaining : Math.min(remaining, 6000)),
             )
           )
         })
         .catch(() => false as const)
       checked.set(identity, check)
-      queue[slot] = check.then(() => {})
+      slots[slot] = check.then(() => {})
       return check
     }),
-  ).finally(sessions.close)
+  )
   const seen = new Set<string>()
   return {
     hits: hits.flatMap<Match>((hit, index) => {
