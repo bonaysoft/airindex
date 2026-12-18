@@ -96,7 +96,7 @@ export async function matches(c: C) {
   const musicTracker = album || (mode === 'music' && batch !== undefined && !!c.req.query('track'))
   const eligible = instances.filter((r) => {
     if (group && !cat.length) return false
-    if (telegram(r.platform)) return !selected && (!cat.length || cat.includes(2000) || cat.includes(5000))
+    if (telegram(r.platform)) return !platform && !prefix && (!cat.length || cat.includes(2000) || cat.includes(5000))
     if (!r.platform.startsWith('bt:')) return !album && accepts(cat, 3000) && (!selected || r.platform === selected)
     if (prefix || (mode === 'music' && !musicTracker)) return false
     return (
@@ -115,7 +115,7 @@ export async function matches(c: C) {
   if (more) c.header('X-Next-Batch', String(batch + 1))
   const expired: string[] = []
   if (!active.length) return { hits: [], failed: [], tunnelFailures: [], expired }
-  const slots = Array.from({ length: batchSize }, () => Promise.resolve())
+  const slots = Array.from({ length: batch === undefined ? 6 : batchSize }, () => Promise.resolve())
   let nextSlot = 0
   const pages = await Promise.allSettled(
     active.map(async (row) => {
@@ -181,9 +181,21 @@ export async function matches(c: C) {
     failed.push(active[i].id)
     return []
   })
-  if (!more && tunnelFailures.length === active.length) throw new TunnelError()
-  if (!more && expired.length && failed.length === active.length) throw new TrackerLoginError()
-  if (!more && failed.length === active.length) throw new HTTPException(502)
+  const reached = active.filter(
+    (row, i) => telegram(row.platform) && !row.channel_checked_at && pages[i].status === 'fulfilled',
+  )
+  if (reached.length) {
+    await c.env.DB.prepare(`UPDATE indexers SET channel_checked_at=?
+      WHERE (id,revision,generation) IN (SELECT json_extract(value,'$[0]'),json_extract(value,'$[1]'),json_extract(value,'$[2]') FROM json_each(?))
+      AND deleted_at IS NULL AND channel_checked_at IS NULL`)
+      .bind(Date.now(), JSON.stringify(reached.map((row) => [row.id, row.revision, row.generation])))
+      .run()
+  }
+  if (!more && !batch && failed.length === active.length) {
+    if (tunnelFailures.length === active.length) throw new TunnelError()
+    if (expired.length) throw new TrackerLoginError()
+    throw new HTTPException(502)
+  }
   const hits: Match[] = []
   for (let i = 0; i < Math.max(...lists.map((list) => list.length)); i++) {
     for (const list of lists) if (list[i]) hits.push(list[i])

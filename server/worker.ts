@@ -129,7 +129,7 @@ app.get('/admin/sources', async (c) => {
 app.post('/admin/indexer-tests', async (c) => c.json(await testIndexer(c)))
 app.post('/admin/indexers', async (c) => {
   const result = await create(c)
-  c.header('Location', `/admin/indexers/${result.id}`)
+  if ('id' in result) c.header('Location', `/admin/indexers/${result.id}`)
   return c.json(result, 201)
 })
 app.get('/admin/indexers/:id', async (c) => c.json(await view(c, await instance(c, c.req.param('id')))))

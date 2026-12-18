@@ -2,10 +2,10 @@ Feature: Search public Telegram channels from NabMux
 
   @telegram/configure
   Scenario: Configure channels
-    Given an administrator enters a public channel username and a test title
-    When a search finds a usable result
+    Given an administrator enters a valid public channel username
+    When they save it without a keyword, a Telegram request or a provider check
     Then the administrator can save, test, disable, enable and remove that channel independently
-    And an invalid name or a probe without a usable result cannot be saved
+    And invalid and duplicate names cannot create new channels
 
   @telegram/clients
   Scenario: Client delivery choices
@@ -43,6 +43,15 @@ Feature: Search public Telegram channels from NabMux
   @telegram/bulk
   Scenario: Add selected channels together
     When an administrator selects all suggested channels and adds them
-    Then existing channels are skipped and only channels with a usable recent result are saved
+    Then every new channel is enabled without a network probe regardless of its posts or drive types
+    And already configured channels are skipped
     And progress and failures are shown separately so failed channels can be retried
     And manual channel setup stays available
+
+  @telegram/coverage
+  Scenario: Search all configured channels
+    Given channels with empty posts, unfamiliar services and known providers
+    When a client searches with a title
+    Then every enabled channel is queried independently of the storage services it uses
+    And an unavailable channel or batch cannot hide verified results from other channels
+    And the console reports channel reachability separately from share availability

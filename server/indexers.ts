@@ -12,7 +12,7 @@ import { localeOf, Problem } from './i18n'
 import { adapters, nativeAccount } from './native'
 import { checkExit, exitInput, tunnelExits, withExit } from './network'
 import type { ConnectedMusicAccount } from './providers'
-import { probeChannel, telegram } from './telegram'
+import { searchChannel, telegram } from './telegram'
 export function assertTrackerExit(c: C, platform: string, exit: string) {
   if (!platform.startsWith('bt:')) return
   const rule = lookupSite(platform)
@@ -26,6 +26,7 @@ export class AccountMismatch extends Problem {
 }
 export type Connection = { account: unknown; profile: ConnectedMusicAccount }
 type Row = {
+  channel_checked_at: number | null
   search_failures: number
   retry_at: number
   id: string
@@ -100,6 +101,13 @@ export async function view(c: C, row: Row) {
     exit: row.exit_name,
     enabled: row.status === 'enabled',
     connected: !!profile,
+    channelHealth: channel
+      ? row.search_failures
+        ? 'unreachable'
+        : row.channel_checked_at
+          ? 'reachable'
+          : 'unknown'
+      : undefined,
     probe: tracker?.probe,
     auth: method,
     probeOnConnect: tracker?.login && !tracker.login.test ? true : undefined,
@@ -133,16 +141,20 @@ export async function testIndexer(c: C) {
   if ('id' in input) {
     const row = await instance(c, input.id)
     if (telegram(row.platform)) {
-      return withExit(
-        c,
-        row.exit_name,
-        async () => {
-          await probeChannel(row.platform, input.probe)
-          if ((await instance(c, row.id)).revision !== row.revision) throw new HTTPException(410)
-          return { id: row.id, exit: row.exit_name }
-        },
-        row.revision,
-      )
+      const record = (failed: number) =>
+        c.env.DB.prepare(
+          'UPDATE indexers SET channel_checked_at=?,search_failures=?,retry_at=0 WHERE id=? AND revision=? AND generation=? AND deleted_at IS NULL RETURNING id',
+        )
+          .bind(Date.now(), failed, row.id, row.revision, row.generation)
+          .first()
+      try {
+        await withExit(c, row.exit_name, () => searchChannel(row.platform), row.revision)
+      } catch (error) {
+        await record(1)
+        throw error
+      }
+      if (!(await record(0))) throw new HTTPException(410)
+      return { id: row.id, exit: row.exit_name }
     }
     if (row.platform.startsWith('bt:')) {
       assertTrackerExit(c, row.platform, row.exit_name)
@@ -182,13 +194,7 @@ export async function testIndexer(c: C) {
     )
   }
   const { platform, exit, account, probe } = input
-  if (platform.startsWith('telegram:')) {
-    if (account !== undefined) throw new HTTPException(400)
-    await withExit(c, exit, () => probeChannel(platform, probe))
-    return {
-      token: await seal(c, 'tested', { id: uuid7(), platform, exit, credentials: null, exp: Date.now() + 600000 }),
-    }
-  }
+  if (platform.startsWith('telegram:')) throw new HTTPException(400)
   if (browserSync(platform)) throw new HTTPException(400)
   if (platform.startsWith('bt:')) {
     assertTrackerExit(c, platform, exit)
@@ -293,10 +299,47 @@ export async function setExit(c: C, row: Row, exit: string) {
 }
 
 export async function create(c: C) {
-  const { token } = z
-    .object({ token: z.string() })
-    .strict()
+  const input = z
+    .union([
+      exitInput.extend({
+        channels: z
+          .array(
+            z
+              .string()
+              .trim()
+              .toLowerCase()
+              .transform((name) => 'telegram:' + name)
+              .refine(telegram),
+          )
+          .min(1)
+          .max(200),
+      }),
+      z.object({ token: z.string() }).strict(),
+    ])
     .parse(await c.req.json())
+  if ('channels' in input) {
+    const requested = [...new Set(input.channels)].map((platform) => ({
+      id: uuid7(),
+      platform,
+      revision: random(),
+      generation: random(),
+    }))
+    const now = Date.now()
+    const result = await withExit(c, input.exit, () =>
+      c.env.DB.prepare(
+        `INSERT INTO indexers(id,platform,status,exit_name,revision,generation,created_at,updated_at)
+       SELECT json_extract(value,'$.id'),json_extract(value,'$.platform'),'enabled',?,
+              json_extract(value,'$.revision'),json_extract(value,'$.generation'),?,?
+       FROM json_each(?) AS requested
+       WHERE NOT EXISTS (SELECT 1 FROM indexers WHERE platform=json_extract(requested.value,'$.platform') AND deleted_at IS NULL)
+       RETURNING *`,
+      )
+        .bind(input.exit, now, now, JSON.stringify(requested))
+        .all<Row>(),
+    )
+    return { added: await Promise.all(result.results.map((row) => view(c, row))) }
+  }
+  const { token } = input
   const { id, platform, exit, credentials, exp } = await open<Tested>(c, 'tested', token)
   if (exp <= Date.now()) throw new HTTPException(410)
   assertTrackerExit(c, platform, exit)

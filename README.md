@@ -91,7 +91,7 @@ Use only accounts and content you have permission to access. Treat private torre
 
 ## Public Telegram channels
 
-Open **Indexers → Add indexer → Telegram**. Select individual channels or choose **Select all**, then **Add selected**. NabMux skips configured channels and checks up to six recent shares per channel. A channel needs a publicly readable share listing or a magnet before it is saved. Failed channels stay selected for retry. **Add manually** lets you test another channel with a title from a post.
+Open **Indexers → Add indexer → Telegram**. Select individual channels or choose **Select all**, then **Add selected**. NabMux saves and enables new usernames together, preserving existing settings. **Add manually** accepts a public username. Saving requires no Telegram access, example query or supported drive. A search or **Test** updates the channel’s reachability. An empty result still counts as reachable. Unavailable channels stay configured and retry with backoff.
 
 The suggestions come from [PanSou's default configuration](https://github.com/fish2018/pansou/blob/main/config/config.go) and [deployment example](https://github.com/fish2018/pansou/blob/main/README.md). A weekly job proposes changes for review. Run `node scripts/sync/telegram.mjs` to refresh the bundled list in a fork. No Telegram account or external search service is required. Updating suggestions leaves configured channels alone.
 

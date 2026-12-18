@@ -129,12 +129,17 @@ type Mode = 'edit' | 'connect' | 'disconnect' | 'delete'
 export function ManageIndexer({ source, done }: { source: Source; done: (closed?: boolean) => void }) {
   const [mode, setMode] = useState<Mode>('edit')
   const channel = source.platform.startsWith('telegram:')
-  const [probe, setProbe] = useState(source.probe ?? (channel ? '' : 'Ubuntu'))
+  const [probe, setProbe] = useState(source.probe ?? 'Ubuntu')
   const network = useQuery(exitsQuery)
-  const site = channel || source.platform.startsWith('bt:')
+  const site = source.platform.startsWith('bt:')
   const m = messages()
   const t = m.manage
-  const check = useMutation({ mutationFn: () => diagnoseIndexer(source.id, site ? probe : undefined) })
+  const check = useMutation({
+    mutationFn: () => diagnoseIndexer(source.id, site ? probe : undefined),
+    onSettled: () => {
+      if (channel) done()
+    },
+  })
   const remove = useMutation({ mutationFn: () => removeIndexer(source.id), onSuccess: () => done(true) })
   const signOut = useMutation({
     mutationFn: () => disconnect(source.id),
@@ -189,7 +194,17 @@ export function ManageIndexer({ source, done }: { source: Source; done: (closed?
         <DialogTitle>{instanceLabel(source)}</DialogTitle>
         <DialogDescription className="font-mono text-xs">{source.id}</DialogDescription>
       </DialogHeader>
-      {network.data && <ExitChoice source={source} exits={exits} allowed={allowed} done={() => done()} />}
+      {network.data && (
+        <ExitChoice
+          source={source}
+          exits={exits}
+          allowed={allowed}
+          done={() => {
+            check.reset()
+            done()
+          }}
+        />
+      )}
       {network.error && <Problem error={network.error} retry={network.refetch} />}
       {(source.browserSync || source.importable) && (
         <div className="grid gap-2">
@@ -229,13 +244,16 @@ export function ManageIndexer({ source, done }: { source: Source; done: (closed?
         </div>
       )}
       <div className="grid gap-2">
-        <Label htmlFor="manage-probe">{t.test}</Label>
+        {channel ? (
+          <p className="text-muted-foreground text-xs">{t.channelHint}</p>
+        ) : (
+          <Label htmlFor="manage-probe">{t.test}</Label>
+        )}
         <div className="flex gap-2">
           {site && (
             <Input
               id="manage-probe"
               aria-label={t.testQuery}
-              placeholder={channel ? t.testQuery : undefined}
               maxLength={160}
               value={probe}
               onChange={(e) => {
@@ -249,12 +267,12 @@ export function ManageIndexer({ source, done }: { source: Source; done: (closed?
             disabled={check.isPending || (site && !probe.trim())}
             onClick={() => check.mutate()}
           >
-            {check.isPending ? t.testing : t.testSearch}
+            {check.isPending ? t.testing : channel ? t.checkChannel : t.testSearch}
           </Button>
         </div>
         {check.data && (
           <p role="status" className="text-success text-xs">
-            {t.passed(source.connected, exitLabel(check.data.exit))}
+            {channel ? m.channelHealth.reachable : t.passed(source.connected, exitLabel(check.data.exit))}
             {check.data.region && ` · ${check.data.region} / ${check.data.colo}`}
           </p>
         )}

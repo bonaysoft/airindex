@@ -72,6 +72,7 @@ const source = z.object({
   exit: z.string(),
   enabled: z.boolean(),
   connected: z.boolean(),
+  channelHealth: z.enum(['unknown', 'reachable', 'unreachable']).optional(),
   probeOnConnect: z.boolean().optional(),
   account: z.string().nullish(),
   search: z.boolean(),
@@ -107,6 +108,8 @@ export const diagnoseIndexer = (id: string, probe?: string) =>
     'POST',
     { id, probe },
   )
+export const addChannels = (channels: string[], exit: string) =>
+  request('/admin/indexers', z.object({ added: z.array(source) }), 'POST', { channels, exit })
 export const saveIndexer = (token: string) => request('/admin/indexers', source, 'POST', { token })
 export const updateIndexer = (id: string, enabled: boolean) =>
   request(`/admin/indexers/${encodeURIComponent(id)}`, source, 'PUT', { enabled })
