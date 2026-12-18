@@ -265,12 +265,12 @@ export function Indexers({ initial }: { initial: IndexersState }) {
               directory={data.directory}
               initial={adding}
               lock={lock}
-              finish={(count) => {
+              finish={(count, target = 'public') => {
                 stopAdding()
-                setNotice(t.enabledSites(count))
-                setKind('public')
+                setNotice(target === 'telegram' ? t.addedChannels(count) : t.enabledSites(count))
+                setKind(target)
                 setQ('')
-                writeState({ kind: 'public', q: '' })
+                writeState({ kind: target, q: '' })
               }}
               routes={data.routes}
               exits={data.exits}

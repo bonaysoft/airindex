@@ -1,7 +1,9 @@
 import { load } from 'cheerio'
 import { HTTPException } from 'hono/http-exception'
 import { magnet } from './cardigann/transport'
+import { Problem } from './i18n'
 import { privateTrackerFetch } from './network'
+import { confirmed } from './share-check'
 
 export function telegram(platform: string) {
   return /^telegram:[a-z][a-z0-9_]{4,31}$/.test(platform)
@@ -19,6 +21,7 @@ const hosts = new Map([
   ['123pan.cn', '123pan'],
   ['123684.com', '123pan'],
   ['123865.com', '123pan'],
+  ['123912.com', '123pan'],
 ])
 type Resource = { id: string; url: string } & (
   | { delivery: 'cloudshare'; provider: string; passcode?: string }
@@ -38,13 +41,14 @@ function resource(raw: string, context: string): Resource | undefined {
     url.searchParams.get('password'),
     url.searchParams.get('receive_code'),
     url.hash.slice(1),
+    /^提取码[:：]([a-z0-9]{3,12})$/i.exec([...url.searchParams.keys()][0] ?? '')?.[1],
     /(?:提取码|访问码|密码|接收码|口令)\s*[:：]?\s*([a-z0-9]{3,12})\b/i.exec(context)?.[1],
   ].find((v) => v && /^[a-z0-9]{3,12}$/i.test(v))
   return {
     delivery: 'cloudshare',
     id: provider + ':' + code,
     provider,
-    url: 'https://' + url.hostname + url.pathname,
+    url: 'https://' + (provider === '123pan' ? 'www.123865.com' : url.hostname) + url.pathname,
     passcode: passcode ?? undefined,
   }
 }
@@ -67,13 +71,13 @@ function markers(title: string) {
     )
     .trim()
 }
-export function parseChannel(html: string, q: string) {
+export function parseChannel(html: string, q?: string) {
   const $ = load(html)
   const messages = $('.tgme_widget_message_text')
   if (!messages.length && !$('.tgme_channel_history').length) throw new HTTPException(502)
   const items: TelegramResult[] = []
-  const query = words(q)
-  if (!query) return items
+  const query = words(q ?? '')
+  if (q !== undefined && !query) return items
   messages.each((_, node) => {
     const message = $(node)
     const date = message.closest('.tgme_widget_message_wrap, .tgme_widget_message').find('time').attr('datetime')
@@ -120,8 +124,8 @@ export function parseChannel(html: string, q: string) {
   return items
 }
 export async function searchChannel(platform: string, q?: string) {
-  if (!telegram(platform) || !q) throw new HTTPException(400)
-  const url = 'https://t.me/s/' + platform.slice(9) + '?q=' + encodeURIComponent(q)
+  if (!telegram(platform)) throw new HTTPException(400)
+  const url = 'https://t.me/s/' + platform.slice(9) + (q ? '?q=' + encodeURIComponent(q) : '')
   const response = await privateTrackerFetch('https://t.me', url, {
     signal: AbortSignal.timeout(8000),
     credentials: 'omit',
@@ -131,4 +135,19 @@ export async function searchChannel(platform: string, q?: string) {
     throw new HTTPException(502)
   }
   return parseChannel(await response.text(), q)
+}
+
+export async function probeChannel(platform: string, q?: string) {
+  const posts = await searchChannel(platform, q)
+  if (posts.some((post) => post.delivery === 'magnet')) return
+  const candidates = Array.from(new Map(posts.map((post) => [post.id, post])).values())
+    .reverse()
+    .slice(0, 6)
+  for (let i = 0; i < candidates.length; i += 3) {
+    const valid = await Promise.all(
+      candidates.slice(i, i + 3).map((post) => post.delivery === 'cloudshare' && confirmed(post)),
+    )
+    if (valid.some(Boolean)) return
+  }
+  throw new Problem(502, 'channel_empty')
 }

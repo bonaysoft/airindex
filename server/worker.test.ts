@@ -2103,14 +2103,35 @@ function telegramPage(channel: string, title: string) {
     { headers: { 'Content-Type': 'text/html; charset=utf-8' } },
   )
 }
-function telegramUpstream() {
+type ShareReplies = { quarkToken?: () => Response; quarkList?: () => Response; aliyunList?: () => Response }
+function telegramUpstream(replies: ShareReplies = {}) {
   return vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
     const url = new URL(input instanceof Request ? input.url : String(input))
+    if (url.origin === 'https://drive-pc.quark.cn' && url.pathname.endsWith('/sharepage/token')) {
+      const body = input instanceof Request ? await input.text() : String(init?.body)
+      expect(JSON.parse(body)).toMatchObject({ pwd_id: 'abcdef012345', passcode: 'a2B3' })
+      return replies.quarkToken?.() ?? Response.json({ status: 200, code: 0, data: { stoken: 'ok' } })
+    }
+    if (url.origin === 'https://drive-pc.quark.cn' && url.pathname.endsWith('/sharepage/detail')) {
+      expect(url.searchParams.get('stoken')).toBe('ok')
+      return replies.quarkList?.() ?? Response.json({ status: 200, code: 0, data: { list: [{ fid: 'abc' }] } })
+    }
+    if (url.origin === 'https://api.aliyundrive.com') {
+      if (url.pathname === '/v2/share_link/get_share_token') return Response.json({ share_token: 'ok' })
+      if (url.pathname === '/adrive/v2/file/list_by_share')
+        return replies.aliyunList?.() ?? Response.json({ items: [{ file_id: 'abc' }] })
+    }
     const channel = url.pathname.slice(3)
     expect(url.origin).toBe('https://t.me')
     expect(url.pathname).toMatch(/^\/s\/\w+$/)
     expect(new Headers(input instanceof Request ? input.headers : init?.headers).has('Authorization')).toBe(false)
     const q = url.searchParams.get('q')
+    if (q === null) {
+      expect(url.search).toBe('')
+      return new Response(`<section class="tgme_channel_history"><div class="tgme_widget_message_text">
+        ${movieTitle}<br/><a href="${quarkShare}">夸克</a> 提取码：a2B3
+      </div></section>`)
+    }
     if (channel === 'timeout' && q !== 'probe') throw new DOMException('Timed out', 'TimeoutError')
     const title = q === 'probe' ? 'probe' : q === '庆余年' ? '庆余年 S02E03' : q === movieTitle ? movieTitle : ''
     return telegramPage(channel, title)
@@ -2248,6 +2269,68 @@ test('[spec: telegram/reliability] deduplicate before paging and distinguish an 
     expect(empty.headers.get('X-Failed-Sources')).toBeNull()
     expect(await empty.text()).not.toContain('<item>')
     expect((await call(`/api?t=movie&q=absent&indexer=${failed}`, undefined, key)).status).toBe(502)
+  } finally {
+    upstream.mockRestore()
+  }
+})
+
+test('[spec: telegram/verified] recheck listings even when the Telegram search page is cached', async () => {
+  const { cookie } = await fresh()
+  const replies: ShareReplies = {}
+  const upstream = telegramUpstream(replies)
+  try {
+    const id = await saveChannel(cookie)
+    const key = await clientKey(cookie, ['cloudshare', 'torrent'])
+    const search = async () => {
+      const response = await call(`/api?t=movie&q=${movieTitle}&indexer=${id}&batch=0`, undefined, key)
+      expect(response.status).toBe(200)
+      return response.text()
+    }
+    expect(await search()).toContain(quarkShare)
+    replies.quarkToken = () => Response.json({ status: 200, code: 41008, message: 'locked' })
+    const locked = await search()
+    expect(locked).not.toMatch(/pan\.quark|a2B3/)
+    expect(locked).toContain('www.alipan.com')
+    expect(locked).toContain(magnetLink)
+    replies.quarkToken = undefined
+    replies.aliyunList = () => Response.json({ code: 'ShareExpiredError' })
+    replies.quarkList = () => Response.json({ status: 200, code: 0, data: { list: [] } })
+    const empty = await search()
+    expect(empty).not.toMatch(/cloudshare|pan\.quark|alipan|a2B3/)
+    expect(empty).toContain(magnetLink)
+    replies.quarkList = () => {
+      throw new DOMException('Timed out', 'TimeoutError')
+    }
+    replies.aliyunList = () => new Response('challenge', { status: 403 })
+    const consoleResults = await call(`/admin/search?q=${movieTitle}&indexer=${id}`, undefined, '', cookie)
+    expect(consoleResults.status).toBe(200)
+    expect(await consoleResults.json()).toMatchObject({ items: [{ delivery: 'magnet', url: magnetLink }] })
+    replies.quarkList = () => new Response('<html>verification required</html>')
+    replies.aliyunList = () => Response.json({ items: [] })
+    expect(await search()).not.toMatch(/cloudshare|pan\.quark|alipan|a2B3/)
+  } finally {
+    upstream.mockRestore()
+  }
+})
+
+test('[spec: telegram/bulk] probe recent posts without a keyword and save only confirmed channels', async () => {
+  const { cookie } = await fresh()
+  const replies: ShareReplies = { quarkList: () => Response.json({ status: 200, code: 0, data: { list: [] } }) }
+  const upstream = telegramUpstream(replies)
+  try {
+    const probe = (channel: string) =>
+      call('/admin/indexer-tests', { platform: `telegram:${channel}`, exit: 'direct' }, '', cookie)
+    const refused = await probe('expired')
+    expect(refused.status).toBe(502)
+    expect(await refused.json()).not.toHaveProperty('token')
+    replies.quarkList = undefined
+    const accepted = await probe('movies')
+    expect(accepted.status).toBe(200)
+    const save = await call('/admin/indexers', await accepted.json(), '', cookie)
+    expect(save.status).toBe(201)
+    expect(await (await call('/admin/sources', undefined, '', cookie)).json()).toMatchObject({
+      sources: [{ platform: 'telegram:movies', enabled: true }],
+    })
   } finally {
     upstream.mockRestore()
   }
