@@ -141,6 +141,7 @@ beforeEach(async () => {
   db.exec(readFileSync('migrations/0005_download_only_music.sql', 'utf8'))
   db.exec(readFileSync('migrations/0006_drop_indexer_names.sql', 'utf8'))
   db.exec(readFileSync('migrations/0007_source_recovery.sql', 'utf8'))
+  db.exec(readFileSync('migrations/0008_client_protocols.sql', 'utf8'))
   env = {
     DB: {
       prepare: (sql: string) => ({
@@ -495,6 +496,7 @@ async function fresh() {
   db.exec(upgrade)
   db.exec(readFileSync('migrations/0006_drop_indexer_names.sql', 'utf8'))
   db.exec(readFileSync('migrations/0007_source_recovery.sql', 'utf8'))
+  db.exec(readFileSync('migrations/0008_client_protocols.sql', 'utf8'))
   const cookie = await owner()
   const { key } = (await (await call('/admin/keys', {}, '', cookie)).json()) as { key: string }
   return { cookie, key }
@@ -2081,5 +2083,172 @@ test('[spec: torznab/recovery] one probe across concurrent clients, increasing d
     expect(provider.qq).toHaveBeenCalledTimes(5)
   } finally {
     now.mockRestore()
+  }
+})
+
+const quarkShare = 'https://pan.quark.cn/s/abcdef012345'
+const movieTitle = '流浪地球2'
+const magnetLink = `magnet:?xt=urn:btih:${hash}`
+function telegramPage(channel: string, title: string) {
+  const post = `<div class="tgme_widget_message_wrap"><div class="tgme_widget_message" data-post="${channel}/123">
+    <div class="tgme_widget_message_text"><b>${title} 2160p HDR</b><br/>
+    <a href="${quarkShare}">夸克</a> 提取码：a2B3<br/>
+    <a href="https://www.alipan.com/s/AbC1234DefG">阿里云盘</a><br/>
+    <a href="${magnetLink}">${magnetLink}</a></div>
+    <a class="tgme_widget_message_date" href="https://t.me/${channel}/123"><time datetime="2026-01-01T12:00:00+00:00"></time></a>
+    </div></div>`
+  return new Response(
+    `<div class="tgme_channel_info_header_username">@${channel}</div>
+    <section class="tgme_channel_history">${title ? post : '<div class="tme_no_messages_found">No posts found</div>'}</section>`,
+    { headers: { 'Content-Type': 'text/html; charset=utf-8' } },
+  )
+}
+function telegramUpstream() {
+  return vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+    const url = new URL(input instanceof Request ? input.url : String(input))
+    const channel = url.pathname.slice(3)
+    expect(url.origin).toBe('https://t.me')
+    expect(url.pathname).toMatch(/^\/s\/\w+$/)
+    expect(new Headers(input instanceof Request ? input.headers : init?.headers).has('Authorization')).toBe(false)
+    const q = url.searchParams.get('q')
+    if (channel === 'timeout' && q !== 'probe') throw new DOMException('Timed out', 'TimeoutError')
+    const title = q === 'probe' ? 'probe' : q === '庆余年' ? '庆余年 S02E03' : q === movieTitle ? movieTitle : ''
+    return telegramPage(channel, title)
+  })
+}
+async function saveChannel(cookie: string, channel = 'movies') {
+  const input = { platform: `telegram:${channel}`, exit: 'direct', probe: 'probe' }
+  const test = await call('/admin/indexer-tests', input, '', cookie)
+  expect(test.status).toBe(200)
+  const result = await call('/admin/indexers', await test.json(), '', cookie)
+  expect(result.status).toBe(201)
+  return ((await result.json()) as { id: string }).id
+}
+async function clientKey(cookie: string, protocols?: string[]) {
+  const result = protocols
+    ? await call('/admin/keys', { protocols }, '', cookie)
+    : await app.request(origin + '/admin/keys', { method: 'POST', headers: { Origin: origin, Cookie: cookie } }, env)
+  expect(result.ok).toBe(true)
+  return ((await result.json()) as { key: string }).key
+}
+
+test('[spec: telegram/configure] only tested public channels are available and each is managed separately', async () => {
+  const { cookie } = await fresh()
+  const upstream = telegramUpstream()
+  try {
+    const probe = (channel: string, probe: string) =>
+      call('/admin/indexer-tests', { platform: `telegram:${channel}`, exit: 'direct', probe }, '', cookie)
+    expect((await probe('../invalid', 'probe')).status).toBe(400)
+    expect(upstream).not.toHaveBeenCalled()
+    expect((await probe('movies', 'absent')).status).toBe(502)
+    const list = async () => (await call('/admin/sources', undefined, '', cookie)).json()
+    expect(await list()).toMatchObject({ sources: [] })
+    const id = await saveChannel(cookie)
+    const other = await saveChannel(cookie, 'videos')
+    expect((await call('/admin/indexer-tests', { id, probe: movieTitle }, '', cookie)).status).toBe(200)
+    expect(await (await change(cookie, id, false)).json()).toMatchObject({ enabled: false, search: false })
+    expect(await (await change(cookie, id, true)).json()).toMatchObject({ enabled: true, search: true })
+    expect((await change(cookie, id)).status).toBe(204)
+    expect(await list()).toMatchObject({ sources: [{ id: other, platform: 'telegram:videos', enabled: true }] })
+  } finally {
+    upstream.mockRestore()
+  }
+})
+
+test('[spec: telegram/clients] each key limits capabilities and releases even when selecting an exact source', async () => {
+  const cookie = await owner()
+  const upstream = telegramUpstream()
+  try {
+    const id = await saveChannel(cookie)
+    const shares = await clientKey(cookie, ['cloudshare'])
+    const audio = await clientKey(cookie, ['http'])
+    const defaultKey = await clientKey(cookie)
+    const get = async (key: string, query: string) => {
+      const result = await call(`/api?t=${query}`, undefined, key)
+      expect(result.status).toBe(200)
+      return result.text()
+    }
+    const movie = `movie&q=${movieTitle}&indexer=${id}`
+    const list = await (await call('/admin/keys', undefined, '', cookie)).json()
+    expect(list).toMatchObject({
+      keys: expect.arrayContaining([expect.objectContaining({ id: shares.slice(0, 10), protocols: ['cloudshare'] })]),
+    })
+    expect((await call('/admin/keys', { protocols: ['bogus'] }, '', cookie)).status).toBe(400)
+    expect(await get(shares, 'caps')).toContain('<movie-search available="yes"')
+    expect(await get(shares, 'caps')).toContain('<music-search available="no"')
+    expect(await get(shares, 'music&q=Song&indexer=netease')).not.toContain('<item>')
+    const restricted = await get(shares, movie)
+    expect(restricted).toContain(quarkShare)
+    expect(restricted).not.toContain('magnet:')
+    expect(await get(audio, `caps&indexer=${id}`)).toContain('<movie-search available="no"')
+    expect(await get(audio, movie)).not.toContain('<item>')
+    for (const key of ['client', defaultKey]) {
+      const feed = await get(key, movie)
+      expect(feed).toContain(magnetLink)
+      expect(feed).not.toMatch(/cloudshare|passcode|pan\.quark|alipan/)
+      expect(await get(key, 'music&q=Song&indexer=netease')).toContain('audio/mpeg')
+    }
+  } finally {
+    upstream.mockRestore()
+  }
+})
+
+test('[spec: telegram/videos] one post delivers distinct shares and a magnet in the matching movie or episode search', async () => {
+  const { cookie } = await fresh()
+  const upstream = telegramUpstream()
+  try {
+    const id = await saveChannel(cookie)
+    const key = await clientKey(cookie, ['cloudshare', 'torrent'])
+    const search = async (query: string) => (await call(`/api?t=${query}`, undefined, key)).text()
+    const feed = await search(`movie&q=${movieTitle}`)
+    const items = feed.match(/<item>.*?<\/item>/gs) ?? []
+    expect(items).toHaveLength(3)
+    const quark = items.find((item) => item.includes('name="provider" value="quark"'))
+    expect(quark).toContain(`<link>${quarkShare}</link>`)
+    expect(quark).toContain('name="protocol" value="cloudshare"')
+    expect(quark).toContain('name="passcode" value="a2B3"')
+    expect(quark).not.toContain('<enclosure')
+    const aliyun = items.find((item) => item.includes('name="provider" value="aliyundrive"'))
+    expect(aliyun).toContain('https://www.alipan.com/s/AbC1234DefG')
+    expect(aliyun).not.toContain('passcode')
+    expect(feed).toContain(`name="magneturl" value="${magnetLink}"`)
+    const ids = (xml: string) => new Set([...xml.matchAll(/<guid[^>]*>([^<]+)<\/guid>/g)].map((m) => m[1]))
+    expect(ids(feed).size).toBe(3)
+    expect(ids(await search(`movie&q=${movieTitle}`))).toEqual(ids(feed))
+    expect(await search('tvsearch&q=庆余年&season=2&ep=3')).toContain('S02E03')
+    expect(await search('tvsearch&q=庆余年&season=2&ep=4')).not.toContain('<item>')
+    const results = await (await call(`/admin/search?q=${movieTitle}&indexer=${id}`, undefined, '', cookie)).json()
+    expect(results).toMatchObject({
+      items: expect.arrayContaining([
+        expect.objectContaining({ delivery: 'cloudshare', provider: 'quark', url: quarkShare }),
+      ]),
+    })
+  } finally {
+    upstream.mockRestore()
+  }
+})
+
+test('[spec: telegram/reliability] deduplicate before paging and distinguish an unavailable channel from no hits', async () => {
+  const { cookie } = await fresh()
+  const upstream = telegramUpstream()
+  try {
+    const healthy = await saveChannel(cookie)
+    await saveChannel(cookie, 'reposts')
+    const failed = await saveChannel(cookie, 'timeout')
+    const key = await clientKey(cookie, ['cloudshare'])
+    const mixed = await call(`/api?t=movie&q=${movieTitle}`, undefined, key)
+    expect(mixed.headers.get('X-Failed-Sources')).toBe(failed)
+    const xml = await mixed.text()
+    expect(xml.match(/<item>/g)).toHaveLength(2)
+    expect(xml).toContain('total="2"')
+    const page = await call(`/api?t=movie&q=${movieTitle}&limit=1&offset=1`, undefined, key)
+    expect(await page.text()).toContain('offset="1" total="2"')
+    const empty = await call(`/api?t=movie&q=absent&indexer=${healthy}`, undefined, key)
+    expect(empty.status).toBe(200)
+    expect(empty.headers.get('X-Failed-Sources')).toBeNull()
+    expect(await empty.text()).not.toContain('<item>')
+    expect((await call(`/api?t=movie&q=absent&indexer=${failed}`, undefined, key)).status).toBe(502)
+  } finally {
+    upstream.mockRestore()
   }
 })

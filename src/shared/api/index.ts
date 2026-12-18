@@ -121,13 +121,12 @@ const downloadUrl = z.string().refine((value) => {
   const url = new URL(value, location.origin)
   return url.origin === location.origin && url.protocol === location.protocol && url.pathname.startsWith('/dl/')
 })
-const track = z.object({
+const result = z.object({
   id: z.string(),
   title: z.string(),
   artists: z.array(z.string()),
   album: z.string().nullish(),
   details: z.url({ protocol: /^https$/ }).optional(),
-  delivery: z.enum(['torrent', 'magnet']).optional(),
   resolution: z.string().optional(),
   category: z.array(z.number()).optional(),
   size: z.number().optional(),
@@ -141,8 +140,25 @@ const track = z.object({
   source: z.string(),
   platform: z.string(),
   qualities: z.array(quality),
-  url: downloadUrl.optional(),
 })
+const track = z.union([
+  result.extend({
+    delivery: z.enum(['torrent', 'magnet']).optional(),
+    url: downloadUrl.optional(),
+  }),
+  result.extend({
+    category: z.array(z.number()),
+    delivery: z.literal('magnet'),
+    url: z.string().regex(/^magnet:\?xt=urn:btih:/i),
+  }),
+  result.extend({
+    category: z.array(z.number()),
+    delivery: z.literal('cloudshare'),
+    provider: z.string(),
+    passcode: z.string().optional(),
+    url: z.url({ protocol: /^https$/ }),
+  }),
+])
 export type Track = z.infer<typeof track>
 export async function resolveTrack(item: Pick<Track, 'url'>, selected: Quality) {
   if (!item.url) throw new RequestError(409, messages().noDownload)
@@ -170,12 +186,17 @@ export const searchQuery = (q: string, source = '') =>
       ),
   })
 
-const keys = z.object({ keys: z.array(z.object({ id: z.string(), createdAt: z.string() })) })
+export const protocol = z.enum(['torrent', 'http', 'cloudshare'])
+export type Protocol = z.infer<typeof protocol>
+const keys = z.object({
+  keys: z.array(z.object({ id: z.string(), createdAt: z.string(), protocols: z.array(protocol) })),
+})
 export const keysQuery = queryOptions({
   queryKey: ['keys'],
   queryFn: ({ signal }) => request('/admin/keys', keys, 'GET', undefined, signal),
 })
-export const issueKey = () => request('/admin/keys', z.object({ key: z.string().min(1) }), 'POST')
+export const issueKey = (protocols: Protocol[]) =>
+  request('/admin/keys', z.object({ key: z.string().min(1) }), 'POST', { protocols })
 export const removeKey = (id: string) => request(`/admin/keys/${encodeURIComponent(id)}`, z.unknown(), 'DELETE')
 const path = (id: string) => `/admin/sources/${encodeURIComponent(id)}`
 export const disconnect = (id: string) => request(path(id), z.unknown(), 'DELETE')

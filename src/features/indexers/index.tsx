@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { AudioLines, Globe, Lock, Plus, Search, Settings2 } from 'lucide-react'
+import { AudioLines, Globe, Lock, Plus, Search, Send, Settings2 } from 'lucide-react'
 import { useState } from 'react'
 import { type Source, sourcesQuery, syncsQuery, updateIndexer } from '@/shared/api'
 import { Badge } from '@/shared/ui/badge'
@@ -18,7 +18,7 @@ import { type AddState, type IndexersState, type KindFilter, kinds, writeState }
 export { accountLabel, type Health, health, instanceLabel, kindOf } from './model'
 export { type IndexersState, readIndexersState } from './state'
 
-const icons: Record<Kind, typeof AudioLines> = { music: AudioLines, public: Globe, private: Lock }
+const icons: Record<Kind, typeof AudioLines> = { music: AudioLines, public: Globe, private: Lock, telegram: Send }
 export function matches(source: Source, kind: KindFilter, q: string) {
   const needle = q.trim().toLowerCase()
   return (
@@ -194,7 +194,7 @@ export function Indexers({ initial }: { initial: IndexersState }) {
       ) : (
         <section className="grid gap-3">
           <div className="flex flex-wrap items-center gap-2">
-            <fieldset className="flex gap-1" aria-label={t.filterKind}>
+            <fieldset className="flex flex-wrap gap-1" aria-label={t.filterKind}>
               {kinds.map((value) => (
                 <Button
                   key={value}

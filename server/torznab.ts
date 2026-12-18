@@ -1,11 +1,12 @@
 import { HTTPException } from 'hono/http-exception'
 import { z } from 'zod'
-import type { C } from './auth'
+import { allows, type C } from './auth'
 import { groups, site } from './cardigann'
 import { lookupSite } from './cardigann/registry'
 import { musicIds } from './definitions'
 import { rows } from './indexers'
 import { batchSize, musicCategory } from './source-order'
+import { telegram } from './telegram'
 
 export const sourceId = z.enum(musicIds)
 const selector = z.union([sourceId, z.uuidv7()]).optional()
@@ -19,6 +20,9 @@ export async function enabled(c: C) {
   const instances = (await rows(c)).filter(
     (row) =>
       row.status === 'enabled' &&
+      (telegram(row.platform)
+        ? allows(c, 'cloudshare') || allows(c, 'torrent')
+        : allows(c, row.platform.startsWith('bt:') ? 'torrent' : 'http')) &&
       (!row.platform.startsWith('bt:') || !!lookupSite(row.platform)) &&
       (!exact || row.id === exact) &&
       (!platform || row.platform === platform) &&
@@ -31,12 +35,17 @@ export async function enabled(c: C) {
 }
 
 export function categories(platform: string) {
+  if (telegram(platform))
+    return [
+      { code: 2000, cat: 'Movies' },
+      { code: 5000, cat: 'TV' },
+    ]
   return platform.startsWith('bt:') ? site(platform).categories : [{ code: 3000, cat: 'Audio' }]
 }
 
 export async function capabilities(c: C) {
   const { instances } = await enabled(c)
-  const audio = instances.some((row) => !row.platform.startsWith('bt:'))
+  const audio = instances.some((row) => !telegram(row.platform) && !row.platform.startsWith('bt:'))
   const codes = new Map(instances.flatMap((row) => categories(row.platform)).map(({ code, cat }) => [code, cat]))
   const category = groups.flatMap((name, i) => {
     const id = (i + 1) * 1000

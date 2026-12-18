@@ -1,6 +1,6 @@
 import { HTTPException } from 'hono/http-exception'
 import { z } from 'zod'
-import { type C, digest } from './auth'
+import { allows, type C, digest } from './auth'
 import { accepts, directOnly, type Release, searchSite } from './cardigann'
 import { TrackerLoginError } from './cardigann/transport'
 import { music } from './definitions'
@@ -8,11 +8,18 @@ import { connection, type rows } from './indexers'
 import { currentRevision, TunnelError, withExit } from './network'
 import { MusicResourceUnavailableError, type SearchTrack } from './providers'
 import { searchCache } from './search-cache'
-import { musicCategory, sourceBatches } from './source-order'
+import { batchSize, musicCategory, sourceBatches } from './source-order'
 import { withRecovery } from './source-recovery'
+import { searchChannel, type TelegramResult, telegram } from './telegram'
 import { categories, enabled, videoFilter } from './torznab'
 
-type Match = { source: string; platform: string; generation: string; revision: string; track: SearchTrack | Release }
+type Match = {
+  source: string
+  platform: string
+  generation: string
+  revision: string
+  track: SearchTrack | Release | TelegramResult
+}
 const cached = searchCache<Match[]>()
 async function catalogue(
   c: C,
@@ -21,6 +28,15 @@ async function catalogue(
   cat: number[],
 ): Promise<Match[]> {
   const { id: source, platform, generation } = row
+  if (telegram(platform)) {
+    return (await searchChannel(platform, q)).map((track) => ({
+      source,
+      platform,
+      generation,
+      revision: currentRevision(),
+      track,
+    }))
+  }
   if (platform.startsWith('bt:')) {
     if (directOnly(platform) && row.exit_name !== 'direct') throw new HTTPException(403)
     return (
@@ -79,6 +95,7 @@ export async function matches(c: C) {
   const musicTracker = album || (mode === 'music' && batch !== undefined && !!c.req.query('track'))
   const eligible = instances.filter((r) => {
     if (group && !cat.length) return false
+    if (telegram(r.platform)) return !selected && (!cat.length || cat.includes(2000) || cat.includes(5000))
     if (!r.platform.startsWith('bt:')) return !album && accepts(cat, 3000) && (!selected || r.platform === selected)
     if (prefix || (mode === 'music' && !musicTracker)) return false
     return (
@@ -97,11 +114,23 @@ export async function matches(c: C) {
   if (more) c.header('X-Next-Batch', String(batch + 1))
   const expired: string[] = []
   if (!active.length) return { hits: [], failed: [], tunnelFailures: [], expired }
+  const slots = Array.from({ length: batchSize }, () => Promise.resolve())
+  let nextSlot = 0
   const pages = await Promise.allSettled(
     active.map(async (row) => {
-      const load = () =>
+      const run = () =>
         withRecovery(c, row, () => withExit(c, row.exit_name, () => catalogue(c, row, q, cat), row.revision))
-      if (batch === undefined || row.search_failures) return load()
+      const load = () => {
+        if (!telegram(row.platform)) return run()
+        const slot = nextSlot++ % slots.length
+        const page = slots[slot].then(run)
+        slots[slot] = page.then(
+          () => {},
+          () => {},
+        )
+        return page
+      }
+      if ((batch === undefined && !telegram(row.platform)) || row.search_failures) return load()
       const source = await digest(
         JSON.stringify([
           row.id,
@@ -128,11 +157,16 @@ export async function matches(c: C) {
   const lists = pages.map((page, i) => {
     if (page.status === 'fulfilled')
       return page.value.filter(({ track }) => {
+        if (
+          'delivery' in track &&
+          (!allows(c, track.delivery === 'magnet' ? 'torrent' : 'cloudshare') || !accepts(cat, track.category[0]))
+        )
+          return false
         if ('category' in track && musicTracker) return track.category.some(musicCategory)
         if ('category' in track && mode === 'book') return track.category.some((code) => code === 7000 || code === 7020)
         return video.matches(track.title)
       })
-    if (!active[i].platform.startsWith('bt:'))
+    if (!telegram(active[i].platform) && !active[i].platform.startsWith('bt:'))
       console.warn(
         JSON.stringify({
           event: 'music_search_failed',
@@ -153,5 +187,16 @@ export async function matches(c: C) {
   for (let i = 0; i < Math.max(...lists.map((list) => list.length)); i++) {
     for (const list of lists) if (list[i]) hits.push(list[i])
   }
-  return { hits, failed, tunnelFailures, expired }
+  const seen = new Set<string>()
+  return {
+    hits: hits.filter(({ track }) => {
+      if (!('delivery' in track)) return true
+      if (seen.has(track.id)) return false
+      seen.add(track.id)
+      return true
+    }),
+    failed,
+    tunnelFailures,
+    expired,
+  }
 }

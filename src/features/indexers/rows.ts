@@ -2,6 +2,7 @@ import { type Category, type Entry, platformId } from '../../../shared/catalog'
 import type { Definition } from '../../shared/api'
 import { languageTag } from '../../shared/i18n'
 import { messages } from './messages'
+import type { KindFilter } from './state'
 
 export type Kind = 'music' | Entry['access']
 type Action = { type: 'signin'; href: string } | { type: 'add'; definition: Definition } | { type: 'none' }
@@ -29,7 +30,7 @@ export function facts({ categories, language }: About, shown = 3) {
     .join(' · ')
 }
 
-export type Filter = '' | 'public' | 'private' | 'music'
+export type Filter = KindFilter
 
 export function siteRow(group: Entry[], routes: Record<string, string[]>): Row {
   const t = messages().rows

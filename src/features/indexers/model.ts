@@ -2,10 +2,11 @@ import type { Source } from '@/shared/api'
 import type { Tone } from '@/shared/ui/feedback'
 import { messages } from './messages'
 
-export type Kind = 'music' | 'public' | 'private'
+export type Kind = 'music' | 'public' | 'private' | 'telegram'
 export const kindName = (kind: Kind) => messages().kinds[kind]
 
 export function kindOf(source: Pick<Source, 'platform' | 'required'>): Kind {
+  if (source.platform.startsWith('telegram:')) return 'telegram'
   if (!source.platform.startsWith('bt:')) return 'music'
   return source.required ? 'private' : 'public'
 }

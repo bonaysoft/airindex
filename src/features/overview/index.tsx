@@ -1,5 +1,6 @@
 import { useQuery } from '@tanstack/react-query'
 import { ArrowRight, CheckCircle2, Circle, ExternalLink } from 'lucide-react'
+import { kindOf } from '@/features/indexers'
 import { keysQuery, sourcesQuery } from '@/shared/api'
 import { brand } from '@/shared/config'
 import { instanceLabel } from '@/shared/lib/instance'
@@ -69,17 +70,22 @@ export function Overview({ endpoint }: { endpoint: string }) {
           </CardContent>
         </Card>
       )}
-      <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+      <div className="grid grid-cols-2 gap-3 sm:grid-cols-5">
         <Stat label={t.enabled} value={enabled.length} href="/?page=indexers" />
         <Stat
           label={t.music}
-          value={enabled.filter((s) => !s.platform.startsWith('bt:')).length}
+          value={enabled.filter((s) => kindOf(s) === 'music').length}
           href="/?page=indexers&kind=music"
         />
         <Stat
           label={t.trackers}
           value={enabled.filter((s) => s.platform.startsWith('bt:')).length}
           href="/?page=indexers"
+        />
+        <Stat
+          label="Telegram"
+          value={enabled.filter((s) => kindOf(s) === 'telegram').length}
+          href="/?page=indexers&kind=telegram"
         />
         <Stat label={t.keys} value={keys.data.keys.length} href="/?page=clients" />
       </div>

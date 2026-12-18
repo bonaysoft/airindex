@@ -128,9 +128,10 @@ type Mode = 'edit' | 'connect' | 'disconnect' | 'delete'
 
 export function ManageIndexer({ source, done }: { source: Source; done: (closed?: boolean) => void }) {
   const [mode, setMode] = useState<Mode>('edit')
-  const [probe, setProbe] = useState(source.probe ?? 'Ubuntu')
+  const channel = source.platform.startsWith('telegram:')
+  const [probe, setProbe] = useState(source.probe ?? (channel ? '' : 'Ubuntu'))
   const network = useQuery(exitsQuery)
-  const site = source.platform.startsWith('bt:')
+  const site = channel || source.platform.startsWith('bt:')
   const m = messages()
   const t = m.manage
   const check = useMutation({ mutationFn: () => diagnoseIndexer(source.id, site ? probe : undefined) })
@@ -234,6 +235,7 @@ export function ManageIndexer({ source, done }: { source: Source; done: (closed?
             <Input
               id="manage-probe"
               aria-label={t.testQuery}
+              placeholder={channel ? t.testQuery : undefined}
               maxLength={160}
               value={probe}
               onChange={(e) => {

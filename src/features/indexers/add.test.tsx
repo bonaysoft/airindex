@@ -201,3 +201,55 @@ test('[spec: indexers/public-music] activate a public source without opening acc
   expect(add).not.toHaveBeenCalled()
   cache.clear()
 })
+
+test('[spec: telegram/configure] a channel needs a title and a fresh test after any edit', async () => {
+  const cache = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity } } })
+  cache.setQueryData(['cardigann'], { sites: [] })
+  const fetcher = vi.spyOn(globalThis, 'fetch').mockResolvedValue(Response.json({ token: 'tested' }))
+  mount(
+    <QueryClientProvider client={cache}>
+      <Dialog open>
+        <AddIndexer
+          directory={[]}
+          routes={{}}
+          sources={[]}
+          exits={['direct']}
+          synced={false}
+          initial={{ kind: 'public', category: '', query: '' }}
+          lock={vi.fn()}
+          finish={vi.fn()}
+          done={vi.fn()}
+        />
+      </Dialog>
+    </QueryClientProvider>,
+  )
+  click('Telegram')
+  function enter(id: string, text: string) {
+    const input = host.querySelector<HTMLInputElement>(`#indexer-${id}`)!
+    act(() => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, text)
+      input.dispatchEvent(new Event('input', { bubbles: true }))
+    })
+  }
+  enter('channel', '@My_Channel')
+  expect(button('Test').disabled).toBe(true)
+  enter('probe', '测试电影')
+  enter('channel', '1invalid')
+  expect(button('Test').disabled).toBe(true)
+  enter('channel', '@My_Channel')
+  expect(button('Test').disabled).toBe(false)
+  await act(async () => {
+    host.querySelector('form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }))
+    await vi.waitFor(() => expect(fetcher).toHaveBeenCalledOnce())
+  })
+  expect(JSON.parse(String(fetcher.mock.calls[0][1]?.body))).toEqual({
+    platform: 'telegram:my_channel',
+    exit: 'direct',
+    probe: '测试电影',
+  })
+  expect(button('Save').disabled).toBe(false)
+  enter('channel', 'second')
+  expect(button('Test').disabled).toBe(false)
+  expect(host.textContent).not.toContain('Test passed')
+  cache.clear()
+})
