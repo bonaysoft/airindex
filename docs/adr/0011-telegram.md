@@ -14,4 +14,4 @@ A share uses the existing Torznab item with a stable provider and share ID as it
 
 ## Consequences
 
-A share is a discovery result. Only the receiving client can check access, inspect the file tree and transfer selected files using the destination account. NabMux never requests those credentials. Channel markup and search coverage are upstream dependencies. A missing channel or an unexpected page is reported as a source failure.
+A share is a discovery result. NabMux confirms a readable, nonempty public root listing at search time. Only the receiving client checks access with the destination account, inspects the file tree and transfers selected files. NabMux never requests those credentials. Channel markup and search coverage are upstream dependencies. A missing channel or an unexpected page is reported as a source failure.

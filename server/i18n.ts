@@ -27,6 +27,7 @@ const en = {
     incomplete: 'This indexer cannot provide the full track.',
     account_mismatch: 'Account verification failed. Reconnect the account.',
     tracker_conflict: 'This site is already added on this exit. Manage the existing indexer instead.',
+    channel_empty: 'No verified share or magnet found in the sampled posts.',
     tracker_login: 'Signing in to the site failed or expired. Sign in again.',
     tunnel:
       'The tunnel cannot reach the target service. Check the network exit. NabMux did not switch to a direct connection.',
@@ -73,6 +74,7 @@ const zh: typeof en = {
     incomplete: '当前索引器无法提供完整歌曲。',
     account_mismatch: '账号验证失败，请重新连接账号。',
     tracker_conflict: '这个出口已添加该站点，请管理已有索引器。',
+    channel_empty: '所检查的帖子中没有通过验证的网盘分享或磁力链接。',
     tracker_login: '站点登录失败或已过期，请重新登录。',
     tunnel: '隧道无法连接目标服务，请检查网络出口。未切换到直连。',
   },

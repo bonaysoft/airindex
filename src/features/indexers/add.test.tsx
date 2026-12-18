@@ -9,6 +9,10 @@ import { choices, enableBatch } from './choices'
 import { MusicDirectory } from './music'
 import { definitionRow } from './rows'
 
+vi.mock('../../../shared/telegram-channels.json', () => ({
+  default: ['movies1', 'movies2', 'movies3', 'movies4', 'saved1'],
+}))
+
 const definition = (id: string, name: string): Definition => ({
   id: 'bt:NabMux:1:' + id,
   name,
@@ -224,6 +228,7 @@ test('[spec: telegram/configure] a channel needs a title and a fresh test after 
     </QueryClientProvider>,
   )
   click('Telegram')
+  click('Add manually')
   function enter(id: string, text: string) {
     const input = host.querySelector<HTMLInputElement>(`#indexer-${id}`)!
     act(() => {
@@ -251,5 +256,76 @@ test('[spec: telegram/configure] a channel needs a title and a fresh test after 
   enter('channel', 'second')
   expect(button('Test').disabled).toBe(false)
   expect(host.textContent).not.toContain('Test passed')
+  cache.clear()
+})
+
+test('[spec: telegram/bulk] test the selection three at a time, skip existing channels and retry only failures', async () => {
+  const cache = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity } } })
+  cache.setQueryData(['cardigann'], { sites: [] })
+  const finish = vi.fn()
+  const lock = vi.fn()
+  const tests: string[] = []
+  const saves: string[] = []
+  const channels = (await import('../../../shared/telegram-channels.json')).default
+  const saved = channels.slice(4).map((name) => ({ ...source(a), platform: 'telegram:' + name, enabled: false }))
+  const ids = channels.slice(0, 4).map((name) => 'telegram:' + name)
+  let release!: () => void
+  const gate = new Promise<void>((resolve) => {
+    release = resolve
+  })
+  vi.spyOn(globalThis, 'fetch').mockImplementation(async (url, options) => {
+    const body = JSON.parse(String(options?.body))
+    if (url === '/admin/indexer-tests') {
+      expect(body).toEqual({ platform: expect.any(String), exit: 'direct' })
+      tests.push(body.platform)
+      await gate
+      if (body.platform === ids[0] && tests.length <= 4)
+        return Response.json({ detail: 'No verified link' }, { status: 502 })
+      return Response.json({ token: body.platform })
+    }
+    saves.push(body.token)
+    return Response.json({ ...source(a), platform: body.token }, { status: 201 })
+  })
+  mount(
+    <QueryClientProvider client={cache}>
+      <Dialog open>
+        <AddIndexer
+          directory={[]}
+          routes={{}}
+          sources={saved}
+          exits={['direct']}
+          synced={false}
+          initial={{ kind: 'telegram', category: '', query: '' }}
+          lock={lock}
+          finish={finish}
+          done={vi.fn()}
+        />
+      </Dialog>
+    </QueryClientProvider>,
+  )
+  expect(host.textContent).toContain('PanSou')
+  expect(host.querySelectorAll('input[type=checkbox]')).toHaveLength(4)
+  click('Select all')
+  expect(host.querySelectorAll('input:checked')).toHaveLength(4)
+  await act(async () => {
+    button('Add selected').click()
+    await vi.waitFor(() => expect(tests).toEqual(ids.slice(0, 3)))
+  })
+  expect(button('Music').disabled).toBe(true)
+  expect(host.textContent).toContain('Testing and enabling 0 / 4')
+  await act(async () => {
+    release()
+    await vi.waitFor(() => expect(lock).toHaveBeenCalledWith(false))
+  })
+  expect(host.textContent).toContain('No verified link')
+  expect(host.textContent).toContain('3 added · 1 failed')
+  expect(host.querySelectorAll('input:checked')).toHaveLength(1)
+  expect(saves).toEqual(ids.slice(1))
+  await act(async () => {
+    button('Retry selected').click()
+    await vi.waitFor(() => expect(finish).toHaveBeenCalledWith(4, 'telegram'))
+  })
+  expect(tests).toEqual([...ids, ids[0]])
+  expect(saves).toEqual([...ids.slice(1), ids[0]])
   cache.clear()
 })

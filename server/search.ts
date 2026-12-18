@@ -8,6 +8,7 @@ import { connection, type rows } from './indexers'
 import { currentRevision, TunnelError, withExit } from './network'
 import { MusicResourceUnavailableError, type SearchTrack } from './providers'
 import { searchCache } from './search-cache'
+import { confirmed } from './share-check'
 import { batchSize, musicCategory, sourceBatches } from './source-order'
 import { withRecovery } from './source-recovery'
 import { searchChannel, type TelegramResult, telegram } from './telegram'
@@ -187,9 +188,32 @@ export async function matches(c: C) {
   for (let i = 0; i < Math.max(...lists.map((list) => list.length)); i++) {
     for (const list of lists) if (list[i]) hits.push(list[i])
   }
+  const exits = new Map(active.map((row) => [row.id, row.exit_name]))
+  const checked = new Map<string, Promise<boolean>>()
+  const deadline = Date.now() + 12000
+  const available = await Promise.all(
+    hits.map(({ track, source }) => {
+      if (!('delivery' in track) || track.delivery !== 'cloudshare') return true
+      const exit = exits.get(source)!
+      const identity = JSON.stringify([exit, track.id, track.passcode])
+      const existing = checked.get(identity)
+      if (existing) return existing
+      const slot = nextSlot++ % slots.length
+      const check = slots[slot]
+        .then(() => {
+          const remaining = deadline - Date.now()
+          return remaining > 0 && withExit(c, exit, () => confirmed(track, Math.min(remaining, 6000)))
+        })
+        .catch(() => false)
+      checked.set(identity, check)
+      slots[slot] = check.then(() => {})
+      return check
+    }),
+  )
   const seen = new Set<string>()
   return {
-    hits: hits.filter(({ track }) => {
+    hits: hits.filter(({ track }, index) => {
+      if (!available[index]) return false
       if (!('delivery' in track)) return true
       if (seen.has(track.id)) return false
       seen.add(track.id)

@@ -8,6 +8,8 @@ import { DialogDescription, DialogHeader, DialogTitle } from '@/shared/ui/dialog
 import { Loading, Problem } from '@/shared/ui/feedback'
 import { Input } from '@/shared/ui/input'
 import { catalog, category as categoryEnum } from '../../../shared/catalog'
+import channels from '../../../shared/telegram-channels.json'
+import { ChannelDirectory } from './channels'
 import { type Choice, choices, enableBatch, selectable } from './choices'
 import { Monogram, RowText, rowClass, Section, SyncNotice } from './directory'
 import { messages } from './messages'
@@ -166,7 +168,7 @@ export function AddIndexer({
   done: (s: Source) => void
   initial: AddState
   lock: (busy: boolean) => void
-  finish: (count: number) => void
+  finish: (count: number, kind?: 'telegram' | 'public') => void
 }) {
   const cache = useQueryClient()
   const t = messages().add
@@ -195,7 +197,7 @@ export function AddIndexer({
     public: sites.data && visible(items, '', 'public').length,
     private: sites.data && visible(items, '', 'private').length,
     music: music.length,
-    telegram: undefined,
+    telegram: channels.length,
   }
   const matching = visible(items, query, kind)
   const rows = visible(items, query, kind, category || undefined)
@@ -224,6 +226,7 @@ export function AddIndexer({
     },
     onSettled: () => lock(false),
   })
+  const [addingChannels, setAddingChannels] = useState(false)
   const busy = batch.isPending
   function open(item: Choice) {
     const { action, saved } = item
@@ -257,7 +260,19 @@ export function AddIndexer({
 
   let pane: ReactNode
   if (kind === 'telegram') {
-    pane = <Setup key="telegram" exits={exits} done={done} />
+    pane = (
+      <ChannelDirectory
+        channels={channels}
+        sources={sources}
+        exits={exits}
+        done={done}
+        finish={(count) => finish(count, 'telegram')}
+        lock={(value) => {
+          setAddingChannels(value)
+          lock(value)
+        }}
+      />
+    )
   } else if (view.type === 'setup') {
     const d = view.definition
     pane = (
@@ -426,7 +441,7 @@ export function AddIndexer({
                 type="button"
                 key={value}
                 aria-pressed={active}
-                disabled={busy}
+                disabled={busy || addingChannels}
                 onClick={() => pick(value)}
                 className={cn(
                   'flex min-w-0 flex-1 items-center gap-2.5 rounded-lg px-2.5 py-2 text-left transition-colors outline-none focus-visible:ring-3 focus-visible:ring-ring/50 disabled:opacity-60 sm:flex-none',

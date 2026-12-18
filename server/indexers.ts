@@ -12,7 +12,7 @@ import { localeOf, Problem } from './i18n'
 import { adapters, nativeAccount } from './native'
 import { checkExit, exitInput, tunnelExits, withExit } from './network'
 import type { ConnectedMusicAccount } from './providers'
-import { searchChannel, telegram } from './telegram'
+import { probeChannel, telegram } from './telegram'
 export function assertTrackerExit(c: C, platform: string, exit: string) {
   if (!platform.startsWith('bt:')) return
   const rule = lookupSite(platform)
@@ -137,7 +137,7 @@ export async function testIndexer(c: C) {
         c,
         row.exit_name,
         async () => {
-          if (!(await searchChannel(row.platform, input.probe)).length) throw new HTTPException(502)
+          await probeChannel(row.platform, input.probe)
           if ((await instance(c, row.id)).revision !== row.revision) throw new HTTPException(410)
           return { id: row.id, exit: row.exit_name }
         },
@@ -184,8 +184,7 @@ export async function testIndexer(c: C) {
   const { platform, exit, account, probe } = input
   if (platform.startsWith('telegram:')) {
     if (account !== undefined) throw new HTTPException(400)
-    const results = await withExit(c, exit, () => searchChannel(platform, probe))
-    if (!results.length) throw new HTTPException(502)
+    await withExit(c, exit, () => probeChannel(platform, probe))
     return {
       token: await seal(c, 'tested', { id: uuid7(), platform, exit, credentials: null, exp: Date.now() + 600000 }),
     }

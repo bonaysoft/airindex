@@ -91,11 +91,15 @@ Use only accounts and content you have permission to access. Treat private torre
 
 ## Public Telegram channels
 
-In **Indexers → Add indexer → Telegram**, enter a public channel username and a title from a post with a supported link. Test and save each channel separately. No Telegram session or external search service is required. Searches use the public web results page for each channel. Only titles on that page are considered. A channel can omit, remove or republish a post.
+Open **Indexers → Add indexer → Telegram**. Select individual channels or choose **Select all**, then **Add selected**. NabMux skips configured channels and checks up to six recent shares per channel. A channel needs a publicly readable share listing or a magnet before it is saved. Failed channels stay selected for retry. **Add manually** lets you test another channel with a title from a post.
+
+The suggestions come from [PanSou's default configuration](https://github.com/fish2018/pansou/blob/main/config/config.go) and [deployment example](https://github.com/fish2018/pansou/blob/main/README.md). A weekly job proposes changes for review. Run `node scripts/sync/telegram.mjs` to refresh the bundled list in a fork. No Telegram account or external search service is required. Updating suggestions leaves configured channels alone.
+
+NabMux searches the public web results page for each channel. It rechecks share access on every search, including cached posts. A provider must return a nonempty root listing with a file or folder identifier. Expired links, missing or rejected codes, challenges, timeouts and unverified candidates are omitted. A busy provider or a slow network can reduce coverage. A readable folder does not guarantee that a specific file is present or that your account can save it.
 
 In **Clients**, create a dedicated key and select **Cloud shares** only for applications that understand share pages. Existing keys and default new keys allow torrents and HTTP audio. To change a client's selection, issue a new key and revoke its previous one.
 
-Use the same Torznab address and search modes. For a share, read `link`, `guid` and the Torznab attributes `protocol=cloudshare`, `provider` (quark, 115, aliyundrive, baidu or 123pan) and optional `passcode`. These attributes extend the feed. There is no torrent enclosure. Keep access codes out of logs. A result does not guarantee the link is still usable. The client checks the files and handles any transfer. Magnets carry `protocol=torrent` and `magneturl`. Use the GUID to merge repeated results across batches.
+Use the same Torznab address and search modes. For a share, read `link`, `guid` and the Torznab attributes `protocol=cloudshare`, `provider` (quark, 115, aliyundrive, baidu or 123pan) and optional `passcode`. These attributes extend the feed. There is no torrent enclosure. Keep access codes out of logs. The client checks file selection and transfer permissions again at import time. Magnets carry `protocol=torrent` and `magneturl`. Use the GUID to merge repeated results across batches.
 
 ## Torznab API
 

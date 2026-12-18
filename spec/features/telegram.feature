@@ -26,3 +26,23 @@ Feature: Search public Telegram channels from NabMux
     When a client searches
     Then duplicate links appear once in the response and healthy results survive a channel failure
     And a failed channel is reported separately from an empty search
+
+  @telegram/verified
+  Scenario: Only confirmed shares appear
+    When a client or the console searches public channels
+    Then a cloud share appears only after its provider confirms access to a nonempty listing
+    And expired, empty, locked, unreachable and inconclusive shares are excluded even on repeated searches
+    And a rejected share does not suppress a working result or magnet
+
+  @telegram/directory
+  Scenario: Refresh public channel suggestions
+    When maintainers synchronize the PanSou channel list
+    Then the console offers a deduplicated list of valid public usernames without contacting PanSou at runtime
+    And an unavailable or malformed upstream cannot erase the working list
+
+  @telegram/bulk
+  Scenario: Add selected channels together
+    When an administrator selects all suggested channels and adds them
+    Then existing channels are skipped and only channels with a usable recent result are saved
+    And progress and failures are shown separately so failed channels can be retried
+    And manual channel setup stays available
