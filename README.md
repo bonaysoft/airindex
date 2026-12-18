@@ -97,9 +97,11 @@ The suggestions come from [PanSou's default configuration](https://github.com/fi
 
 NabMux searches the public web results page for each channel. It rechecks share access on every search, including cached posts. A provider must return a nonempty root listing with a file or folder identifier. Expired links, missing or rejected codes, challenges, timeouts and unverified candidates are omitted. A busy provider or a slow network can reduce coverage. A readable folder does not guarantee that a specific file is present or that your account can save it.
 
+PikPak needs a file listing in the public share page. Xunlei may reject guest access or require an interactive challenge. NabMux skips those results. A recognized provider alone does not guarantee results.
+
 In **Clients**, create a dedicated key and select **Cloud shares** only for applications that understand share pages. Existing keys and default new keys allow torrents and HTTP audio. To change a client's selection, issue a new key and revoke its previous one.
 
-Use the same Torznab address and search modes. For a share, read `link`, `guid` and the Torznab attributes `protocol=cloudshare`, `provider` (quark, 115, aliyundrive, baidu or 123pan) and optional `passcode`. These attributes extend the feed. There is no torrent enclosure. Keep access codes out of logs. The client checks file selection and transfer permissions again at import time. Magnets carry `protocol=torrent` and `magneturl`. Use the GUID to merge repeated results across batches.
+Use the same Torznab address and search modes. For a share, read `link`, `guid` and the Torznab attributes `protocol=cloudshare`, `provider` (quark, 115, aliyundrive, baidu, 123pan, tianyi, mobile, uc, xunlei, pikpak or guangya) and optional `passcode`. These attributes extend the feed. There is no torrent enclosure. Keep access codes out of logs. The client checks file selection and transfer permissions again at import time. Magnets carry `protocol=torrent` and `magneturl`. Use the GUID to merge repeated results across batches.
 
 ## Torznab API
 

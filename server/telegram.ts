@@ -9,6 +9,14 @@ export function telegram(platform: string) {
 
 const hosts = new Map([
   ['pan.quark.cn', 'quark'],
+  ['drive.uc.cn', 'uc'],
+  ['pan.xunlei.com', 'xunlei'],
+  ['mypikpak.com', 'pikpak'],
+  ['guangyapan.com', 'guangya'],
+  ['cloud.189.cn', 'tianyi'],
+  ['yun.139.com', 'mobile'],
+  ['caiyun.139.com', 'mobile'],
+  ['caiyun.feixin.10086.cn', 'mobile'],
   ['115.com', '115'],
   ['115cdn.com', '115'],
   ['anxia.com', '115'],
@@ -31,10 +39,44 @@ function resource(raw: string, context: string): Resource | undefined {
   if (uri) return { delivery: 'magnet', id: uri.split('&')[0].toLowerCase(), url: uri }
   const url = URL.parse(raw)
   if (!url || !/^https?:$/.test(url.protocol) || url.username || url.password || url.port) return
-  const provider = hosts.get(url.hostname.replace(/^www\./, ''))
-  const code = /^\/s\/([\w-]{3,128})\/?$/.exec(url.pathname)?.[1]
-  if (!provider || !code) return
+  const host = url.hostname.replace(/^www\./, '')
+  const provider = hosts.get(host)
+  if (!provider) return
+  let code: string | undefined
+  let embedded: string | undefined
+  let canonical: string
+  if (provider === 'mobile') {
+    const path = url.pathname + url.hash
+    embedded = new URLSearchParams(url.hash.split('?')[1]).get('pwd') ?? undefined
+    if (host === 'yun.139.com') code = /^\/shareweb\/?#\/w\/i\/(\w+)\/?(?:\?.*)?$/.exec(path)?.[1]
+    else if (host === 'caiyun.139.com')
+      code = url.pathname === '/m/i' ? url.search.slice(1).split('&')[0] : /^\/w\/i\/(\w+)\/?$/.exec(url.pathname)?.[1]
+    else code = /^\/(\w+)\/?$/.exec(url.pathname)?.[1]
+    canonical = 'https://yun.139.com/shareweb/#/w/i/' + code
+  } else if (provider === 'tianyi') {
+    let path: string
+    try {
+      path = decodeURIComponent(url.pathname === '/' ? url.hash.slice(1) : url.pathname)
+    } catch {
+      return
+    }
+    const match = /^\/t\/(\w+)\/?(?:[（(]访问码[:：](\w+)[）)])?$/.exec(path)
+    code = path === '/web/share' ? (url.searchParams.get('code') ?? undefined) : match?.[1]
+    embedded = match?.[2]
+    canonical = 'https://cloud.189.cn/t/' + code
+  } else if (provider === 'pikpak') {
+    code = /^\/s\/([\w-]+)(?:\/[\w-]+)?\/?$/.exec(url.pathname)?.[1]
+    canonical = 'https://mypikpak.com/s/' + code
+  } else {
+    code = /^\/s\/([\w-]+)\/?$/.exec(url.pathname)?.[1]
+    canonical = 'https://' + (provider === '123pan' ? 'www.123865.com' : url.hostname) + url.pathname
+  }
+  if (!code || !/^[\w-]{3,128}$/.test(code)) return
   const passcode = [
+    embedded,
+    url.searchParams.get('accessCode'),
+    url.searchParams.get('shareCode'),
+    url.searchParams.get('pass_code'),
     url.searchParams.get('pwd'),
     url.searchParams.get('password'),
     url.searchParams.get('receive_code'),
@@ -46,7 +88,7 @@ function resource(raw: string, context: string): Resource | undefined {
     delivery: 'cloudshare',
     id: provider + ':' + code,
     provider,
-    url: 'https://' + (provider === '123pan' ? 'www.123865.com' : url.hostname) + url.pathname,
+    url: canonical,
     passcode: passcode ?? undefined,
   }
 }
@@ -96,17 +138,23 @@ export function parseChannel(html: string, q?: string) {
         .replace(/^(?:名称|片名|标题)\s*[:：]\s*/, '')
         .trim()
         .slice(0, 350)
-    const title = heading(lines.find((line) => !/^📅|^\d{1,2}月\d{1,2}日$/.test(line)) ?? '')
+    const title = heading(lines.find((line) => !/^📅|^\d{1,2}月\d{1,2}日$|^(?:https?:\/\/|magnet:)/i.test(line)) ?? '')
     const entries = lines
       .map((line, index) => {
         const links = [...line.matchAll(/(?:https?:\/\/|magnet:\?)[^\s<>"，。；【】（）]+/gi)]
         return { line, links, index }
       })
       .filter((entry) => entry.links.length)
+    const preceding = entries.map(({ index }) => lines[index - 1] ?? '')
+    const digest =
+      entries.length > 1 &&
+      entries.every(({ line }) => /^(?:链接\s*[:：]\s*)?https?:/i.test(line)) &&
+      preceding.every((line) => heading(line) && !/https?:|magnet:|提取码|访问码|描述[:：]/i.test(line))
     const inline = entries.filter(({ line }) => words(heading(line)).length >= 5 && !/[:：]$/.test(heading(line)))
     for (const entry of entries) {
       const { line, links, index } = entry
-      const label = inline.length > 1 && inline.includes(entry) ? heading(line) : title
+      const label =
+        inline.length > 1 && inline.includes(entry) ? heading(line) : digest ? heading(lines[index - 1]) : title
       if (!label || !words(label).includes(query)) continue
       const name = markers(label)
       const tv = /(?:S\d{1,4}(?:E\d+)?(?![a-z0-9])|\b\d+x\d+\b|剧集|连续剧|全\d+集|\d+季|更新至)/i.test(name)

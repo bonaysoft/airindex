@@ -55,3 +55,12 @@ Feature: Search public Telegram channels from NabMux
     Then every enabled channel is queried independently of the storage services it uses
     And an unavailable channel or batch cannot hide verified results from other channels
     And the console reports channel reachability separately from share availability
+
+  @telegram/drives
+  Scenario: Search all eleven drives
+    Given matching Telegram posts with Tianyi, China Mobile, UC, Xunlei, PikPak and Guangya public shares
+    When a client searches with cloud share delivery enabled
+    Then each supported link retains its provider, stable identity, usable URL and extraction code
+    And only a readable nonempty file or folder listing qualifies, including for protected shares
+    And invalid codes, expired or blocked shares, unknown responses and lookalike domains are excluded
+    And the original five providers and magnets keep their existing behavior

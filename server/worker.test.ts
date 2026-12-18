@@ -9,6 +9,7 @@ import type { Env } from './auth'
 import { type C, digest, open, seal } from './auth'
 import { musicFetch } from './network'
 import { MusicResourceUnavailableError } from './providers'
+import * as shareCheck from './share-check'
 import app from './worker'
 
 vi.mock('../artifacts/rules.json', async (original) => {
@@ -2268,6 +2269,63 @@ test('[spec: telegram/videos] one post delivers distinct shares and a magnet in 
       ]),
     })
   } finally {
+    upstream.mockRestore()
+  }
+})
+
+test('[spec: telegram/drives] carry each verified provider and passcode from Telegram to Torznab', async () => {
+  const { cookie } = await fresh()
+  const drives = [
+    ['tianyi', 'https://cloud.189.cn/t/AbC1234DefG', 'aB12'],
+    ['mobile', 'https://yun.139.com/shareweb/#/w/i/AbC1234DefG', 'bC23'],
+    ['uc', 'https://drive.uc.cn/s/AbC1234DefG', 'cD34'],
+    ['xunlei', 'https://pan.xunlei.com/s/AbC1234DefG', 'dE45'],
+    ['pikpak', 'https://mypikpak.com/s/AbC1234DefG', 'eF56'],
+    ['guangya', 'https://www.guangyapan.com/s/AbC1234DefG', 'fG67'],
+  ]
+  const links = drives.map(([name, url, pwd]) =>
+    name === 'xunlei' ? `<a href="${url}?pwd=${pwd}">迅雷</a>` : `<a href="${url}">${name}</a> 提取码：${pwd}`,
+  )
+  const upstream = telegramUpstream({
+    channel: () =>
+      new Response(`<section class="tgme_channel_history"><div class="tgme_widget_message_text">
+      ${movieTitle} 2160p<br/>${links.join('<br/>')}<br/>
+      <a href="https://drive.uc.cn.example.org/s/other">仿冒链接</a></div></section>`),
+  })
+  const check = vi.spyOn(shareCheck, 'confirmed').mockResolvedValue(true)
+  try {
+    const id = await saveChannel(cookie)
+    const key = await clientKey(cookie, ['cloudshare'])
+    const search = async (credential = key) => {
+      const response = await call(`/api?t=movie&q=${movieTitle}&indexer=${id}`, undefined, credential)
+      expect(response.status).toBe(200)
+      return (await response.text()).match(/<item>.*?<\/item>/gs) ?? []
+    }
+    expect(await search(await clientKey(cookie, ['torrent']))).toEqual([])
+    expect(check).not.toHaveBeenCalled()
+    const items = await search()
+    expect(items).toHaveLength(drives.length)
+    expect(check).toHaveBeenCalledTimes(drives.length)
+    for (const [name, url, passcode] of drives) {
+      const item = items.find((value) => value.includes(`name="provider" value="${name}"`))
+      expect(item).toContain(`<link>${url}</link>`)
+      expect(item).toContain(`name="passcode" value="${passcode}"`)
+      expect(item).toContain('name="protocol" value="cloudshare"')
+      expect(item).not.toContain('<enclosure')
+      expect(check.mock.calls.map(([share]) => share)).toContainEqual(
+        expect.objectContaining({ provider: name, url, passcode }),
+      )
+    }
+    const guids = (feed: string[]) => new Set(feed.map((item) => /<guid[^>]*>([^<]+)<\/guid>/.exec(item)?.[1]))
+    expect(guids(items).size).toBe(drives.length)
+    expect(guids(items)).not.toContain(undefined)
+    expect(guids(await search())).toEqual(guids(items))
+    check.mockResolvedValue(false)
+    expect(await search()).toEqual([])
+    const consoleResults = await call(`/admin/search?q=${movieTitle}&indexer=${id}`, undefined, '', cookie)
+    expect(await consoleResults.json()).toMatchObject({ items: [] })
+  } finally {
+    check.mockRestore()
     upstream.mockRestore()
   }
 })
