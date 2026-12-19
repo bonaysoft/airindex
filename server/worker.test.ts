@@ -2238,6 +2238,79 @@ test('[spec: telegram/clients] each key limits capabilities and releases even wh
   }
 })
 
+test('[spec: torznab/protocols] declare served protocols and filter a search by one protocol', async () => {
+  const { cookie, key } = await fresh()
+  const upstream = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+    const url = new URL(input instanceof Request ? input.url : String(input))
+    if (url.origin === 'https://drive-pc.quark.cn' && url.pathname.endsWith('/sharepage/token'))
+      return Response.json({ status: 200, code: 0, data: { stoken: 'ok' } })
+    if (url.origin === 'https://drive-pc.quark.cn' && url.pathname.endsWith('/sharepage/detail'))
+      return Response.json({ status: 200, code: 0, data: { list: [{ fid: 'abc' }] } })
+    if (url.origin === 'https://api.aliyundrive.com') {
+      if (url.pathname === '/v2/share_link/get_share_token') return Response.json({ share_token: 'ok' })
+      if (url.pathname === '/adrive/v2/file/list_by_share') return Response.json({ items: [{ file_id: 'abc' }] })
+    }
+    if (url.origin === 'https://t.me')
+      return telegramPage(url.pathname.slice(3), url.searchParams.get('q') === movieTitle ? movieTitle : '')
+    if (url.hostname === 'linuxtracker.org') return new Response(html)
+    if (url.pathname === '/advancedsearch.php') return Response.json(docs)
+    return new Response(torrent)
+  })
+  const save = async (platform: string) => {
+    const proof = await call('/admin/indexer-tests', { platform, exit: 'direct' }, '', cookie)
+    expect(proof.status).toBe(200)
+    const saved = await call('/admin/indexers', await proof.json(), '', cookie)
+    expect(saved.status).toBe(201)
+    return ((await saved.json()) as { id: string }).id
+  }
+  try {
+    await add(cookie)
+    await saveChannel(cookie)
+    await save(linux)
+    const allKey = await clientKey(cookie, ['torrent', 'http', 'cloudshare'])
+    const shareKey = await clientKey(cookie, ['cloudshare'])
+    const torrentKey = await clientKey(cookie, ['torrent'])
+    const advertised = async (key: string) => {
+      const caps = await (await call('/api?t=caps', undefined, key)).text()
+      return /<routing\b[^>]*\bprotocols="([^"]*)"/.exec(caps)?.[1]
+    }
+    expect(await advertised(allKey)).toBe('torrent,http,cloudshare')
+    expect(await advertised(shareKey)).toBe('cloudshare')
+    expect(await advertised(torrentKey)).toBe('torrent')
+    expect(await advertised(key)).toBe('torrent,http')
+    provider.qq.mockClear()
+    upstream.mockClear()
+    const shares = await call(`/api?t=movie&q=${movieTitle}&protocol=cloudshare`, undefined, allKey)
+    expect(shares.status).toBe(200)
+    const shareXml = await shares.text()
+    expect(shareXml).toContain(quarkShare)
+    expect(shareXml).toContain('www.alipan.com')
+    expect(shareXml).not.toContain('magnet:')
+    expect(provider.qq).not.toHaveBeenCalled()
+    expect(
+      upstream.mock.calls.map(([input]) => new URL(input instanceof Request ? input.url : String(input)).hostname),
+    ).not.toContain('linuxtracker.org')
+    const torrentXml = await (await call(`/api?t=movie&q=${movieTitle}&protocol=torrent`, undefined, allKey)).text()
+    expect(torrentXml).toContain(magnetLink)
+    expect(torrentXml).not.toMatch(/cloudshare|pan\.quark|alipan/)
+    provider.qq.mockClear()
+    const httpXml = await (await call('/api?t=music&q=Song&protocol=http', undefined, allKey)).text()
+    expect(httpXml).toContain('QQ Song')
+    expect(httpXml).toContain('name="protocol" value="http"')
+    expect(httpXml).not.toMatch(/magnet:|cloudshare|pan\.quark/)
+    expect(await (await call(`/api?t=movie&q=${movieTitle}&protocol=cloudshare`, undefined, torrentKey)).text())
+      .not.toContain('<item>')
+    const ids = (xml: string) => [...xml.matchAll(/<guid[^>]*>([^<]+)<\/guid>/g)].map((m) => m[1]).sort()
+    const first = await (await call(`/api?t=movie&q=${movieTitle}&protocol=cloudshare&batch=0`, undefined, allKey)).text()
+    const second = await (await call(`/api?t=movie&q=${movieTitle}&protocol=cloudshare&batch=0`, undefined, allKey)).text()
+    expect(ids(first).length).toBeGreaterThan(0)
+    expect(ids(first)).toEqual(ids(second))
+    expect((await call(`/api?t=movie&q=${movieTitle}&protocol=bogus`, undefined, allKey)).status).toBe(400)
+  } finally {
+    upstream.mockRestore()
+  }
+})
+
 test('[spec: telegram/videos] one post delivers distinct shares and a magnet in the matching movie or episode search', async () => {
   const { cookie } = await fresh()
   const upstream = telegramUpstream()

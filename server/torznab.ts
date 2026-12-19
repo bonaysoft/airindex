@@ -1,6 +1,6 @@
 import { HTTPException } from 'hono/http-exception'
 import { z } from 'zod'
-import { allows, type C } from './auth'
+import { allows, type C, protocols } from './auth'
 import { groups, site } from './cardigann'
 import { lookupSite } from './cardigann/registry'
 import { musicIds } from './definitions'
@@ -10,19 +10,29 @@ import { telegram } from './telegram'
 
 export const sourceId = z.enum(musicIds)
 const selector = z.union([sourceId, z.uuidv7()]).optional()
+const protocolParam = z.enum(protocols).optional()
+type Protocol = (typeof protocols)[number]
+function serves(platform: string, protocol: Protocol) {
+  if (telegram(platform)) return protocol !== 'http'
+  if (platform.startsWith('bt:')) return protocol === 'torrent'
+  return protocol === 'http'
+}
 
 export async function enabled(c: C) {
   const filter = selector.parse(c.req.query('source'))
   const requested = selector.parse(c.req.query('indexer'))
+  const protocol = protocolParam.parse(c.req.query('protocol'))
   const platform = sourceId.safeParse(filter).data
   if (requested && filter && !platform && requested !== filter) throw new HTTPException(400)
   const exact = requested ?? (platform ? undefined : filter)
   const instances = (await rows(c)).filter(
     (row) =>
       row.status === 'enabled' &&
-      (telegram(row.platform)
-        ? allows(c, 'cloudshare') || allows(c, 'torrent')
-        : allows(c, row.platform.startsWith('bt:') ? 'torrent' : 'http')) &&
+      (protocol
+        ? serves(row.platform, protocol) && allows(c, protocol)
+        : telegram(row.platform)
+          ? allows(c, 'cloudshare') || allows(c, 'torrent')
+          : allows(c, row.platform.startsWith('bt:') ? 'torrent' : 'http')) &&
       (!row.platform.startsWith('bt:') || !!lookupSite(row.platform)) &&
       (!exact || row.id === exact) &&
       (!platform || row.platform === platform) &&
@@ -31,7 +41,7 @@ export async function enabled(c: C) {
         !site(row.platform).login ||
         row.credentials_encrypted),
   )
-  return { instances, exact, platform }
+  return { instances, exact, platform, protocol }
 }
 
 export function categories(platform: string) {
@@ -46,6 +56,9 @@ export function categories(platform: string) {
 export async function capabilities(c: C) {
   const { instances } = await enabled(c)
   const audio = instances.some((row) => !telegram(row.platform) && !row.platform.startsWith('bt:'))
+  const served = (['torrent', 'http', 'cloudshare'] as const).filter(
+    (protocol) => allows(c, protocol) && instances.some((row) => serves(row.platform, protocol)),
+  )
   const codes = new Map(instances.flatMap((row) => categories(row.platform)).map(({ code, cat }) => [code, cat]))
   const category = groups.flatMap((name, i) => {
     const id = (i + 1) * 1000
@@ -85,6 +98,7 @@ export async function capabilities(c: C) {
       '@_batchSize': batchSize,
       '@_kinds': kinds.join(','),
       '@_direct': audio ? 'yes' : 'no',
+      '@_protocols': served.join(','),
     },
     limits: { '@_max': 300, '@_default': 100 },
     searching: {

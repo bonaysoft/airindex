@@ -71,7 +71,7 @@ export async function matches(c: C) {
     .join(' ')
     .trim()
   if (!q || q.length > 160) throw new HTTPException(400)
-  const { instances, exact, platform } = await enabled(c)
+  const { instances, exact, platform, protocol } = await enabled(c)
   const video = videoFilter(c, q)
   const prefix = /^(netease|qqmusic|kuwo):(?:track:)?[\w-]+$/.exec(q)?.[1]
   if (prefix && platform && prefix !== platform) throw new HTTPException(400)
@@ -158,11 +158,12 @@ export async function matches(c: C) {
   const lists = pages.map((page, i) => {
     if (page.status === 'fulfilled')
       return page.value.filter(({ track }) => {
-        if (
-          'delivery' in track &&
-          (!allows(c, track.delivery === 'magnet' ? 'torrent' : 'cloudshare') || !accepts(cat, track.category[0]))
-        )
-          return false
+        if ('delivery' in track) {
+          const delivery = track.delivery === 'magnet' ? 'torrent' : 'cloudshare'
+          if ((protocol && delivery !== protocol) || !allows(c, delivery) || !accepts(cat, track.category[0]))
+            return false
+          return video.matches(track.title)
+        }
         if ('category' in track && musicTracker) return track.category.some(musicCategory)
         if ('category' in track && mode === 'book') return track.category.some((code) => code === 7000 || code === 7020)
         return video.matches(track.title)

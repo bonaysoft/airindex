@@ -59,6 +59,14 @@ Feature: Search enabled indexers from one client endpoint
     Then it can tell which of movie, series, song, album, ebook and audiobook are available
     And a client asking for a single recording without batching still receives recordings only
 
+  @torznab/protocols
+  Scenario: A client searches one protocol at a time
+    Given enabled torrent, music and Telegram sources
+    When a client reads capabilities and searches with one protocol parameter
+    Then capabilities list only the protocols the key and enabled sources allow
+    And each search returns only items of that protocol and contacts no source that cannot serve it
+    And a key that does not allow a protocol receives none of its results
+
   @torznab/recovery
   Scenario: A failing source rests while other sources stay searchable
     Given a source has failed twice in succession
